@@ -184,6 +184,10 @@ const QUIET: &[(&str, &str)] = &[
         "GET /entity/{id}",
         "a redirect to the entity's data or page, by `Accept`",
     ),
+    (
+        "action=wbparsevalue",
+        "a value from the text sent, and whether an entity it names is there",
+    ),
     ("GET /healthz", "a health check"),
     ("GET /account", "the caller's own account"),
     ("GET /account/preferences", "the caller's own preferences"),
@@ -861,6 +865,31 @@ fn dict(pairs: &[(&'static str, String)]) -> Dict {
     pairs.iter().cloned().collect()
 }
 
+/// Values that name the confidential item: as an entity, and as a quantity's unit.
+fn value_bundles(f: &Fixtures) -> Vec<Dict> {
+    [
+        (
+            "wikibase-entityid",
+            json!({"entity-type": "item", "id": f.entity}),
+        ),
+        ("quantity", json!({"amount": "+1", "unit": f.entity})),
+    ]
+    .into_iter()
+    .map(|(kind, value)| {
+        dict(&[
+            (
+                "datavalue",
+                json!({"type": kind, "value": value}).to_string(),
+            ),
+            ("datatype", "wikibase-item".to_string()),
+            ("values", f.entity.clone()),
+            ("validate", "1".to_string()),
+            ("generate", "text/html".to_string()),
+        ])
+    })
+    .collect()
+}
+
 /// The dictionaries the Action API's modules are filled from: one fixture, addressed one
 /// way, in each.
 fn bundles(f: &Fixtures) -> Vec<Dict> {
@@ -918,6 +947,7 @@ fn bundles(f: &Fixtures) -> Vec<Dict> {
             ("entity", id.clone()),
         ]));
     }
+    out.extend(value_bundles(f));
     // Searches: a word of each body, and the opening letters of each name, none of them
     // a whole token.
     for (word, ns) in [

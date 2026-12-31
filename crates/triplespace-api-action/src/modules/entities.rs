@@ -1,7 +1,8 @@
 //! `wbgetentities` (wikibase-compat §4.0–4.1; 0009 §4; 0017 §1; 0044 §1): entities by
 //! ID, with `props` and `languages`; `missing` for an absent local or foreign ID, an
 //! empty entity for a valid keyed ID no graph holds, `invalid-entity-id` for anything
-//! that is not an ID. `titles` with `sites` is not served (no sitelinks in the milestone).
+//! that is not an ID; and by the pages they have as sitelinks, with `sites` and `titles`
+//! (0026 §7), a page no item has being `missing` under a negative key.
 
 use scatter_keyed::keyed::KeyedRegistry;
 use scatter_wikibase_fusion::badges::BadgeRegistry;
@@ -13,6 +14,7 @@ use triplespace_projections::badges::ClassWalk;
 use crate::api::Ctx;
 use crate::edit;
 use crate::entity_json;
+use crate::modules::sitelinks::{Asked, SiteFilter, items_of};
 use crate::response::{ApiError, ApiResponse};
 use scatter_wikibase_ids::TriplespaceId as _;
 use triplespace_projections::read;
@@ -38,12 +40,7 @@ pub fn parse_id(text: &str) -> Result<EntityId, ApiError> {
     } else {
         t.to_string()
     };
-    let invalid = |why: String| {
-        ApiError::new(
-            "invalid-entity-id",
-            format!("Invalid entity ID \"{text}\": {why}"),
-        )
-    };
+    let invalid = |why: String| invalid_id(text, &why);
     if let Some((kt, key)) = t.split_once(':')
         && let Some(def) = KeyedRegistry::default_registry().by_name(kt)
     {
@@ -59,6 +56,15 @@ pub fn parse_id(text: &str) -> Result<EntityId, ApiError> {
     EntityId::parse(&upper).map_err(|e| invalid(e.to_string()))
 }
 
+/// `invalid-entity-id`: a text that is no ID here, and why.
+fn invalid_id(text: &str, why: &str) -> ApiError {
+    ApiError::says(
+        "invalid-entity-id",
+        "wikibase-api-invalid-entity-id",
+        &[&text, &why],
+    )
+}
+
 /// Whether a client may read an entity of this form: a local one, a foreign one of a
 /// registered provider, a keyed one.
 pub(crate) fn check_form(
@@ -72,16 +78,13 @@ pub(crate) fn check_form(
         && KeyedRegistry::default_registry().by_name(prefix).is_none()
         && registry.parse_foreign_id(id.as_str()).is_err()
     {
-        return Err(ApiError::new(
-            "invalid-entity-id",
-            format!("\"{}\" names no keyed type or entity source.", id.as_str()),
+        return Err(invalid_id(
+            id.as_str(),
+            "it names no keyed type or entity source.",
         ));
     }
     if id.form() == IdForm::Foreign && registry.parse_foreign_id(id.as_str()).is_err() {
-        return Err(ApiError::new(
-            "invalid-entity-id",
-            format!("\"{}\" names no registered provider.", id.as_str()),
-        ));
+        return Err(invalid_id(id.as_str(), "it names no registered provider."));
     }
     Ok(())
 }
@@ -238,39 +241,139 @@ async fn version_plan(
     Ok(Some(plan))
 }
 
-/// The `ids` of a `wbgetentities` request, at most 50.
-fn asked_ids(ctx: &Ctx) -> Result<Vec<String>, ApiError> {
-    let ids = ctx.params.list("ids");
-    if ids.is_empty() {
-        if ctx.params.get("titles").is_some() {
-            return Err(ApiError::new(
-                "param-missing",
-                "Lookup by sites and titles is not served; use ids.",
-            ));
+/// What a `wbgetentities` request asks for.
+struct Wanted {
+    /// The entities: those `ids` names, then those that have the pages asked for.
+    ids: Vec<String>,
+    /// The pages no entity the caller may read has.
+    missing: Vec<Asked>,
+    /// A title `normalize` changed: as given, and as asked for.
+    normalized: Option<(String, String)>,
+}
+
+/// `toomanyvalues`, for a parameter that takes 50.
+pub(super) fn too_many(name: &str) -> ApiError {
+    ApiError::says(
+        "toomanyvalues",
+        "paramvalidator-toomanyvalues",
+        &[&name, &50],
+    )
+    .with("parameter", json!(name))
+    .with("limit", json!(50))
+}
+
+/// The `ids` of a `wbgetentities` request, and the pages its `sites` and `titles` pair up
+/// (mediawiki-compat §4), each at most 50.
+async fn wanted(ctx: &Ctx) -> Result<Wanted, ApiError> {
+    let [ids, sites, titles] = ["ids", "sites", "titles"].map(|n| (n, ctx.params.list(n)));
+    for (name, list) in [&ids, &sites, &titles] {
+        if list.len() > 50 {
+            return Err(too_many(name));
         }
+    }
+    let (mut ids, sites, titles) = (ids.1, sites.1, titles.1);
+    if ids.is_empty() && (sites.is_empty() || titles.is_empty()) {
         return Err(ApiError::new(
             "param-missing",
             "Either provide the item \"ids\" or pairs of \"sites\" and \"titles\" for corresponding pages.",
         ));
     }
-    if ids.len() > 50 {
-        return Err(ApiError::new(
-            "toomanyvalues",
-            "Too many values supplied for parameter \"ids\". The limit is 50.",
-        )
-        .with("parameter", json!("ids"))
-        .with("limit", json!(50)));
+    let mut out = Wanted {
+        ids: Vec::new(),
+        missing: Vec::new(),
+        normalized: None,
+    };
+    if !sites.is_empty() && !titles.is_empty() {
+        let pairs = sites.len().max(titles.len());
+        if sites.len() != titles.len() && sites.len() != 1 && titles.len() != 1 {
+            return Err(ApiError::new(
+                "params-illegal",
+                "Must request one site, one title, or an equal number of sites and titles.",
+            ));
+        }
+        let normalize = ctx.params.flag("normalize");
+        if normalize && pairs > 1 {
+            return Err(ApiError::new(
+                "params-illegal",
+                "Normalize is only allowed if exactly one site and one page have been given.",
+            ));
+        }
+        let mut asked = Vec::with_capacity(pairs);
+        for (site, title) in sites.iter().cycle().zip(titles.iter().cycle()).take(pairs) {
+            let mut a = Asked::new("sites", site, title)?;
+            if normalize {
+                a = a.normalized();
+                if a.title != *title {
+                    out.normalized = Some((title.clone(), a.title.clone()));
+                }
+            }
+            asked.push(a);
+        }
+        for (a, id) in asked.iter().zip(items_of(ctx, &asked).await?) {
+            match id {
+                Some(id) => ids.push(id.to_string()),
+                None => out.missing.push(a.clone()),
+            }
+        }
     }
-    Ok(ids)
+    let mut seen = std::collections::BTreeSet::new();
+    ids.retain(|id| seen.insert(id.clone()));
+    out.ids = ids;
+    Ok(out)
+}
+
+/// Triplespace's: the visibility of each restricted local entity served, for the site's
+/// Restricted pill (19 §1.3); empty where every entity is public.
+async fn restricted(
+    ctx: &Ctx,
+    entries: &[(String, Value)],
+) -> Result<serde_json::Map<String, Value>, ApiError> {
+    let mut visibility = serde_json::Map::new();
+    for (key, v) in entries {
+        if v.get("missing").is_some() || !v.get("id").is_some_and(|i| i == key) {
+            continue;
+        }
+        let Ok(id) = parse_id(key) else { continue };
+        if id.form() == IdForm::Foreign {
+            continue;
+        }
+        let chain = triplespace_projections::acl_read::held_entity_chain(
+            &ctx.reader(),
+            &ctx.tenant.slug,
+            id.as_str(),
+        )
+        .await
+        .map_err(ApiError::internal)?;
+        if let Some(vis) = crate::pages::visibility_of(&chain) {
+            visibility.insert(key.clone(), vis);
+        }
+    }
+    Ok(visibility)
 }
 
 /// Runs `wbgetentities`.
 pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
-    let ids = asked_ids(ctx)?;
+    ctx.caller.require("read")?;
+    let Wanted {
+        ids,
+        missing,
+        normalized,
+    } = wanted(ctx).await?;
     let props = ctx.params.list("props");
     let languages = ctx.params.list("languages");
-    ctx.caller.require("read")?;
-    let Some(plan) = version_plan(ctx, &ids, &props).await? else {
+    let sites = SiteFilter::of(&ctx.params.list("sitefilter"))?;
+    // Another item can come to have a page without a change to the one that had it, so no
+    // purge reaches an answer that a page chose: no shared cache keeps one.
+    if ctx.params.get("titles").is_some() {
+        ctx.cache_class = crate::http_cache::Keep::Private;
+    }
+    // A page no item has gives the answer no version: it is tagged by its body.
+    let plan = if missing.is_empty() {
+        version_plan(ctx, &ids, &props).await?
+    } else {
+        Some(None)
+    };
+    let Some(plan) = plan else {
         // Answered `304` by the same test (`http_cache::respond_tagged`): never sent.
         return Ok(ApiResponse::ok(json!({"success": 1})));
     };
@@ -308,6 +411,7 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 badges.insert(key, found);
             }
             entity_json::filter(&mut v, &props, &languages);
+            sites.apply(&mut v);
         }
         // Keyed by the canonical ID, as Wikibase keys by the normalized one; a redirect
         // by its target's, as Wikibase keys a redirected entity.
@@ -320,32 +424,20 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         };
         entries.push((key, v));
     }
-    // Triplespace's: the visibility of each restricted local entity served, for the
-    // site's Restricted pill (19 §1.3); absent where every entity is public.
-    let mut visibility = serde_json::Map::new();
-    for (key, v) in &entries {
-        if v.get("missing").is_some() || !v.get("id").is_some_and(|i| i == key) {
-            continue;
-        }
-        let Ok(id) = parse_id(key) else { continue };
-        if id.form() == IdForm::Foreign {
-            continue;
-        }
-        let chain = triplespace_projections::acl_read::held_entity_chain(
-            &ctx.reader(),
-            &ctx.tenant.slug,
-            id.as_str(),
-        )
-        .await
-        .map_err(ApiError::internal)?;
-        if let Some(vis) = crate::pages::visibility_of(&chain) {
-            visibility.insert(key.clone(), vis);
-        }
+    let visibility = restricted(ctx, &entries).await?;
+    for (n, page) in missing.into_iter().enumerate() {
+        entries.push((
+            format!("-{}", n + 1),
+            json!({"site": page.site, "title": page.title, "missing": ""}),
+        ));
     }
     let mut out = json!({
         "entities": entity_json::entities_object(entries),
         "success": 1,
     });
+    if let Some((from, to)) = normalized {
+        out["normalized"] = json!({"n": {"from": from, "to": to}});
+    }
     if !visibility.is_empty() {
         out["ts-visibility"] = Value::Object(visibility);
     }

@@ -5,9 +5,10 @@
 //! - `GET|POST {script path}/api.php` — [`api::handle`]: `action=query` with
 //!   `meta=siteinfo|tokens|userinfo`, `action=login` (bot passwords, 0024 §4),
 //!   `action=clientlogin` (primary accounts, 0007 §3), `action=logout`, `wbgetentities`,
-//!   `wbsearchentities`, and the write modules `wbeditentity`, `wbcreateclaim`,
+//!   `wbsearchentities`, `wbparsevalue`, `wbformatvalue`, and the write modules `wbeditentity`, `wbcreateclaim`,
 //!   `wbsetclaim`, `wbremoveclaims`, `wbsetlabel`, `wbsetdescription`, `wbsetaliases`,
-//!   `wbsetqualifier`, `wbremovequalifiers`, `wbsetreference`, `wbremovereferences`;
+//!   `wbsetqualifier`, `wbremovequalifiers`, `wbsetreference`, `wbremovereferences`,
+//!   `wbsetsitelink`, `wblinktitles`;
 //!   `list=recentchanges`, `list=usercontribs`, `list=logevents` ([`modules::changes`]);
 //!   `prop=revisions` ([`modules::revisions`]).
 //! - `GET /wiki/Special:EntityData/{id}.json` and `GET /entity/{id}` (0001 §1; 0002 §4).
@@ -43,7 +44,9 @@ pub mod l0;
 pub mod l1_entry;
 pub mod l1_purge;
 pub mod l1_vis;
+pub mod languages;
 pub mod mediawiki_xml;
+pub mod message;
 pub mod modules;
 pub mod pages;
 pub mod params;

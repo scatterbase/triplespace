@@ -79,6 +79,7 @@ async fn context(app: App, origin: Origin, headers: &HeaderMap) -> Result<Ctx, R
         get: false,
         if_none_match: None,
         version_etag: None,
+        module: "main".into(),
     })
 }
 

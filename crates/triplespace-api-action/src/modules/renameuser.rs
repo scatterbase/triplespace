@@ -37,14 +37,12 @@ async fn account(ctx: &Ctx) -> Result<(String, ShownActor), ApiError> {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("userid", id))?;
         let key = actors::account_by_user_id(ctx.db(), tenant, n, true)
             .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchuserid", format!("There is no user with ID {n}."))
-            })?;
+            .ok_or_else(|| ApiError::says("nosuchuserid", "apierror-nosuchuserid", &[&n]))?;
         let shown = crate::activity::shown(ctx, &key).await?;
         return Ok((key, shown));
     }
     let name = ctx.params.required("user")?;
-    let none = || ApiError::new("nosuchuser", format!("The user \"{name}\" does not exist."));
+    let none = || ApiError::says("nosuchuser", "ts-apierror-nosuchuser", &[&name]);
     let key = actors::registered_by_name(ctx.db(), tenant, &UserName::normalize(name))
         .await?
         .ok_or_else(none)?;

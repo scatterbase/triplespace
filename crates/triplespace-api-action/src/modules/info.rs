@@ -529,7 +529,7 @@ pub async fn allpages(
     {
         response.warn(
             "allpages",
-            "The entity namespaces list no document pages; list entities with wbsearchentities.",
+            ApiError::warning("ts-apiwarn-allpages-entities", &[]),
         );
     }
     let mut out = Vec::new();

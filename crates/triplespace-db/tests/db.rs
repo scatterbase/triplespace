@@ -166,6 +166,7 @@ async fn the_large_view_tables_vacuum_after_a_hundredth() {
             "view.entity",
             "view.entity_source",
             "view.identifier",
+            "view.sitelink",
             "view.term"
         ]
     );

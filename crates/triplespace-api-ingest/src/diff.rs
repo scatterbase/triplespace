@@ -218,6 +218,7 @@ pub fn diff(
                 SitelinkPatch {
                     title: link.title.clone(),
                     badges: link.badges.clone(),
+                    url: link.url.clone(),
                 },
             );
         }

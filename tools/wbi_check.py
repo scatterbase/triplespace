@@ -130,6 +130,32 @@ def main():
         return f"{len(item.labels.values)} labels, {n} claims, lastrevid {item.lastrevid}; WBI's JSON equals the server's"
     step(f"read: item.get({a.item}) and its JSON through WBI", read)
 
+    def get_claims():
+        claims = state["item"].claims.claims
+        prop = max(claims, key=lambda p: len(claims[p]), default=None)
+        if prop is None:
+            raise RuntimeError(f"{a.item} has no statement to ask for")
+        fresh = wbi.item.new()
+        fresh.id = a.item
+        got = fresh.get_claims(property=prop).claims.claims
+        want, mine = ({p: sorted(c.id for c in cs) for p, cs in m.items()}
+                      for m in ({prop: claims[prop]}, got))
+        if mine != want:
+            raise RuntimeError(f"wbgetclaims gives {mine}, item.get() {want}")
+        return f"{len(want[prop])} statements of {prop}"
+    def parse_values():
+        good, bad = wbi_helpers.parse_value(["12±0.5", "twelve"], datatype="quantity", validate=True)
+        want = {"amount": "+12", "unit": "1", "upperBound": "+12.5", "lowerBound": "+11.5"}
+        if good.get("value") != want or "valid" not in good:
+            raise RuntimeError(f"parse_value gives {good}")
+        if "error" not in bad or bad["messages"][0]["name"] != "wikibase-parse-error-quantity":
+            raise RuntimeError(f"parse_value of a word gives {bad}")
+        return "12±0.5 is read and valid; 'twelve' is an error beside it"
+    step("read: wbi_helpers.parse_value, with validate", parse_values)
+
+    step("read: wbgetclaims for one property, through WBI's item.get_claims", get_claims,
+         skip="item" not in state)
+
     def find_properties():
         def datatype_of(pid):
             try:
@@ -326,6 +352,22 @@ def main():
             raise RuntimeError(f"{new.id} not read back")
         return f"{new.id}" + (f" (floor {a.item_floor})" if a.item_floor else "")
     step("write: new item above the counter floor", new_item, skip=skip_w)
+
+    def sitelink():
+        title = f"Wbi item {stamp}"
+        new = wbi.item.new()
+        new.labels.set(language="en", value=f"wbi linked item {stamp}")
+        new.sitelinks.set(site="enwiki", title=title)
+        new = new.write(summary="wbi_check: new item with a sitelink")
+        if wbi.item.get(entity_id=new.id).sitelinks.get("enwiki").title != title:
+            raise RuntimeError(f"{new.id}'s sitelink is not read back")
+        found = wbi_helpers.mediawiki_api_call_helper(
+            data={"action": "wbgetentities", "sites": "enwiki", "titles": title, "props": "info"},
+            allow_anonymous=True)["entities"]
+        if list(found) != [new.id]:
+            raise RuntimeError(f"enwiki:{title} is on {list(found)}, not {new.id}")
+        return f"{new.id} has enwiki:{title}, and is found by it"
+    step("write: new item with a sitelink, found by site and title", sitelink, skip=skip_w)
 
     step("write: new property above the counter floor",
          lambda: create_property("string", f"wbi property {stamp}")

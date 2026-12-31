@@ -57,6 +57,11 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A99](0012-api-requirements.md#a99-a-loads-record-has-a-change-view) | 2026-12-05 | A load's record has a change view |
 | [0012 A100](0012-api-requirements.md#a100-the-referrers-route-lists-referrers-with-their-roles) | 2026-12-08 | The referrers route lists referrers with their roles |
 | [0012 A102](0012-api-requirements.md#a102-the-record-route-gives-a-hidden-part-to-the-group-the-hiding-leaves-it-to) | 2026-12-29 | The record route gives a hidden part to the group the hiding leaves it to |
+| [0012 A104](0012-api-requirements.md#a104-wbgetclaims-is-served) | 2026-12-31 | `wbgetclaims` is served |
+| [0012 A105](0012-api-requirements.md#a105-the-languages-of-a-term-are-a-registry-file) | 2026-12-31 | The languages of a term are a registry file |
+| [0012 A106](0012-api-requirements.md#a106-wblinktitles-is-served) | 2026-12-31 | `wblinktitles` is served |
+| [0012 A107](0012-api-requirements.md#a107-wbparsevalue-and-wbformatvalue-are-served) | 2026-12-31 | `wbparsevalue` and `wbformatvalue` are served |
+| [0012 A110](0012-api-requirements.md#a110-what-building-errorformat-settled) | 2026-12-31 | What building `errorformat` settled |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |
@@ -140,6 +145,9 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0024 A38](0024-subsidiary-accounts.md#a38-a-change-to-a-signing-key-waits-for-the-writes-it-signs) | 2026-12-28 | A change to a signing key waits for the writes it signs |
 | [0024 A40](0024-subsidiary-accounts.md#a40-an-accounts-public-links-are-counted-in-the-link-class) | 2026-12-30 | An account's public links are counted in the `link` class |
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
+| [0026 A11](0026-sitelinks.md#a11-the-sitelink-table-is-keyed-by-url-and-entity-and-a-lookup-decides-who-has-a-page) | 2026-12-31 | The sitelink table is keyed by URL and entity, and a lookup decides who has a page |
+| [0026 A12](0026-sitelinks.md#a12-a-link-in-the-log-keeps-a-url-its-site-and-title-do-not-give) | 2026-12-31 | A link in the log keeps a URL its site and title do not give |
+| [0026 A13](0026-sitelinks.md#a13-a-mirrors-sitelink-can-be-replaced-and-removing-it-is-refused) | 2026-12-31 | A mirror's sitelink can be replaced, and removing it is refused |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
 | [0032 A23](0032-sparql-update-stream.md#a23-an-erased-entity-leaves-the-stream-as-a-hidden-one-does-in-the-erasures-unit-of-work) | 2026-12-24 | An erased entity leaves the stream as a hidden one does, in the erasure's unit of work |
@@ -159,6 +167,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0034 A20](0034-frontend-stack.md#a20-the-headers-search-box-suggests-on-codexs-lookup) | 2026-11-15 | The header's search box suggests, on Codex's Lookup |
 | [0035 A17](0035-adopting-a-wikibase.md#a17-an-adoption-run-again-writes-nothing-back-that-was-erased-here) | 2026-12-30 | An adoption run again writes nothing back that was erased here |
 | [0035 A18](0035-adopting-a-wikibase.md#a18-an-erased-thread-is-known-as-a-jobs-by-the-time-between-the-jobs-start-and-its-end) | 2026-12-31 | An erased thread is known as a job's by the time between the job's start and its end |
+| [0035 A19](0035-adopting-a-wikibase.md#a19-an-adopted-entitys-modified-is-its-revisions-own-time) | 2026-12-31 | An adopted entity's `modified` is its revision's own time |
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
 | [0039 A26](0039-files-and-media.md#a26-an-erased-tenants-blob-scope-goes-whole) | 2026-12-19 | An erased tenant's blob scope goes whole |

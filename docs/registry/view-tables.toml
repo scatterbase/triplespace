@@ -171,6 +171,14 @@ hide = "read-time"
 why = "The external identifiers an entity's statements give, from its composition, which replaces them with the entity's terms (`entities`); a lookup by identifier answers a hidden entity as it answers none."
 
 [[table]]
+name = "sitelink"
+owner = "triplespace-projections::entities"
+holds = ["content"]
+erase = { rederive = "entities" }
+hide = "read-time"
+why = "An entity's sitelinks by the URL each names, with their titles and badges, from its composition, which replaces them with the entity's terms, as an erasure does in its unit of work (`entities`); a lookup by site and title answers a hidden entity as it answers none, and a write refused because a hidden entity has the page does not name it (`sitelinks::holders`)."
+
+[[table]]
 name = "match_key"
 holds = []
 why = "Nothing writes it yet: the uniqueness of designated identifier properties (0002 §8.5) is not built, so the table has no row and no part of any record. It names no owner, so `cargo xtask sql` refuses a statement that writes it. Whoever builds its writer names the owner here and says what its rows hold and how an erasure and a hiding reach them, as `identifier` does for the values they are drawn from."

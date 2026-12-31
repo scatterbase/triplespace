@@ -317,8 +317,8 @@ async fn check(
 /// The refusal for a source the caller may not know of.
 fn moderation_missing(ctx: &Ctx) -> ApiError {
     match ctx.params.get("fromid") {
-        Some(n) => ApiError::new("nosuchpageid", format!("There is no page with ID {n}.")),
-        None => ApiError::new("missingtitle", "The page you specified doesn't exist."),
+        Some(n) => ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n]),
+        None => ApiError::says("missingtitle", "apierror-missingtitle", &[]),
     }
 }
 
@@ -337,9 +337,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("fromid", id))?;
         pages::by_id(ctx.db(), &tenant, &pages::Hidden::NONE, n)
             .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchpageid", format!("There is no page with ID {n}."))
-            })?
+            .ok_or_else(|| ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n]))?
     } else {
         let name = ctx.params.required("from")?;
         if pages::names_entity(&site, name) {
@@ -349,7 +347,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
         pages::by_title(ctx.db(), &tenant, &pages::Hidden::NONE, &t)
             .await?
-            .ok_or_else(|| ApiError::new("missingtitle", "The page you specified doesn't exist."))?
+            .ok_or_else(|| ApiError::says("missingtitle", "apierror-missingtitle", &[]))?
     };
     // A source the caller may not read is missing before anything else is said of the
     // request (09 §5.3): a missing or bad `to`, or a right the caller lacks, would

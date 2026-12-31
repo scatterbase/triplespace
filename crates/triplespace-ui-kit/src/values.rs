@@ -5,8 +5,8 @@
 //! (`12 Q11573`; 0106 A7); a time is a year, a month or a day (`1969`,
 //! `1969-07`, `1969-07-20`, a leading `-` for BCE), at that precision in the proleptic
 //! Gregorian calendar; monolingual text is `text@lang`; a coordinate is `lat, lon` in
-//! decimal degrees on Earth. Anything else waits for `wbparsevalue`, and is refused with
-//! the type named.
+//! decimal degrees on Earth. Anything else, `wbparsevalue`'s other forms among it, is refused
+//! with the type named.
 
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::value::{DataType, ValueType};

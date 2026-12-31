@@ -21,6 +21,8 @@ use triplespace_projections::pages::TenantNames;
 use crate::api::Ctx;
 use crate::app::Mode;
 use crate::auth::set_cookie;
+use crate::languages::TERM_LANGUAGES;
+use crate::modules::values;
 use crate::response::{ApiError, ApiResponse};
 
 /// Runs `action=query`.
@@ -33,6 +35,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     // Whether the answer holds the text of one of the wiki's Interface pages.
     let mut overridden = false;
     for meta in ctx.params.list("meta") {
+        ctx.module = format!("query+{meta}");
         match meta.as_str() {
             "siteinfo" => overridden |= siteinfo(ctx, &mut query).await?,
             "tokens" => tokens(ctx, &mut query, &mut response).await?,
@@ -48,10 +51,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             "authmanagerinfo" => super::account::authmanagerinfo(ctx, &mut query).await?,
             "notifications" => super::notifications::meta(ctx, &mut query).await?,
             "allmessages" => overridden |= allmessages(ctx, &mut query).await?,
-            other => response.warn(
-                "query",
-                &format!("Unrecognized value for parameter \"meta\": {other}."),
-            ),
+            other => response.warn("query", ApiError::unrecognized_value("meta", other)),
         }
     }
     // `meta=siteinfo` alone changes only with configuration, which no purge touches, so
@@ -89,10 +89,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if let Some(g) = &generator
         && !GENERATORS.iter().any(|(n, _)| n == g)
     {
-        response.warn(
-            "query",
-            &format!("Unrecognized value for parameter \"generator\": {g}."),
-        );
+        response.warn("query", ApiError::unrecognized_value("generator", g));
     }
     if let Some(g) = generator.filter(|g| GENERATORS.iter().any(|(n, _)| n == g)) {
         let Some(saved) = run_generator(ctx, &g, &mut body, &mut response).await? else {
@@ -110,6 +107,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let props = ctx.params.list("prop");
     run_props(ctx, props, &mut query, &mut body, &mut response).await?;
     for l in ctx.params.list("list") {
+        ctx.module = format!("query+{l}");
         match l.as_str() {
             "recentchanges" => {
                 super::changes::recentchanges(ctx, &mut query, &mut body, &mut response).await?;
@@ -157,12 +155,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             "categorymembers" => {
                 super::export::categorymembers(ctx, &mut query, &mut body, false).await?;
             }
-            other => response.warn(
-                "query",
-                &format!("Unrecognized value for parameter \"list\": {other}."),
-            ),
+            other => response.warn("query", ApiError::unrecognized_value("list", other)),
         }
     }
+    "query".clone_into(&mut ctx.module);
     if ctx.params.flag("export") {
         super::export::export(ctx, &mut query, &mut response).await?;
     }
@@ -200,6 +196,7 @@ async fn run_props(
     // `prop=revisions` lists its pages first, so `prop=info` adds its fields to them.
     props.sort_by_key(|p| p != "revisions");
     for p in props {
+        ctx.module = format!("query+{p}");
         match p.as_str() {
             // An answer that tells its reader a hidden part is that reader's alone,
             // whatever else the query asks (03 §10.1; 0126 A63).
@@ -216,10 +213,7 @@ async fn run_props(
             "info" => super::info::info(ctx, query).await?,
             "imageinfo" => super::imageinfo::run(ctx, query).await?,
             "templates" => super::info::templates(ctx, query).await?,
-            other => response.warn(
-                "query",
-                &format!("Unrecognized value for parameter \"prop\": {other}."),
-            ),
+            other => response.warn("query", ApiError::unrecognized_value("prop", other)),
         }
     }
     if !query.contains_key("pages") && super::pageset::asked(ctx) {
@@ -246,6 +240,7 @@ async fn run_generator(
     ctx.params = saved.with_prefix_as(&format!("g{prefix}"), prefix);
     let mut listed = Map::new();
     let mut listed_body = Map::new();
+    ctx.module = format!("query+{name}");
     let run = match name {
         "allpages" => super::info::allpages(ctx, &mut listed, &mut listed_body, response).await,
         "categorymembers" => {
@@ -332,10 +327,7 @@ async fn tokens(
             t if TOKEN_TYPES.contains(&t) => {
                 out.insert(format!("{t}token"), json!(ctx.caller.token(&ctx.app, t)));
             }
-            other => response.warn(
-                "tokens",
-                &format!("Unrecognized value for parameter \"type\": {other}."),
-            ),
+            other => response.warn("tokens", ApiError::unrecognized_value("type", other)),
         }
     }
     query.insert("tokens".into(), Value::Object(out));
@@ -703,249 +695,6 @@ pub const TOKEN_TYPES: &[&str] = &[
     "rollback",
     "userrights",
     "watch",
-];
-
-/// Language codes the term API accepts, for `paraminfo` (Wikibase lists every
-/// MediaWiki language; clients such as Pywikibot refuse a code not in the list). The
-/// ISO 639-1 codes, `mul`, and the variant codes Wikibase terms commonly use.
-pub const TERM_LANGUAGES: &[&str] = &[
-    "mul",
-    "aa",
-    "ab",
-    "ae",
-    "af",
-    "ak",
-    "am",
-    "an",
-    "ar",
-    "as",
-    "av",
-    "ay",
-    "az",
-    "ba",
-    "be",
-    "bg",
-    "bi",
-    "bm",
-    "bn",
-    "bo",
-    "br",
-    "bs",
-    "ca",
-    "ce",
-    "ch",
-    "co",
-    "cr",
-    "cs",
-    "cu",
-    "cv",
-    "cy",
-    "da",
-    "de",
-    "dv",
-    "dz",
-    "ee",
-    "el",
-    "en",
-    "eo",
-    "es",
-    "et",
-    "eu",
-    "fa",
-    "ff",
-    "fi",
-    "fj",
-    "fo",
-    "fr",
-    "fy",
-    "ga",
-    "gd",
-    "gl",
-    "gn",
-    "gu",
-    "gv",
-    "ha",
-    "he",
-    "hi",
-    "ho",
-    "hr",
-    "ht",
-    "hu",
-    "hy",
-    "hz",
-    "ia",
-    "id",
-    "ie",
-    "ig",
-    "ii",
-    "ik",
-    "io",
-    "is",
-    "it",
-    "iu",
-    "ja",
-    "jv",
-    "ka",
-    "kg",
-    "ki",
-    "kj",
-    "kk",
-    "kl",
-    "km",
-    "kn",
-    "ko",
-    "kr",
-    "ks",
-    "ku",
-    "kv",
-    "kw",
-    "ky",
-    "la",
-    "lb",
-    "lg",
-    "li",
-    "ln",
-    "lo",
-    "lt",
-    "lu",
-    "lv",
-    "mg",
-    "mh",
-    "mi",
-    "mk",
-    "ml",
-    "mn",
-    "mr",
-    "ms",
-    "mt",
-    "my",
-    "na",
-    "nb",
-    "nd",
-    "ne",
-    "ng",
-    "nl",
-    "nn",
-    "no",
-    "nr",
-    "nv",
-    "ny",
-    "oc",
-    "oj",
-    "om",
-    "or",
-    "os",
-    "pa",
-    "pi",
-    "pl",
-    "ps",
-    "pt",
-    "qu",
-    "rm",
-    "rn",
-    "ro",
-    "ru",
-    "rw",
-    "sa",
-    "sc",
-    "sd",
-    "se",
-    "sg",
-    "si",
-    "sk",
-    "sl",
-    "sm",
-    "sn",
-    "so",
-    "sq",
-    "sr",
-    "ss",
-    "st",
-    "su",
-    "sv",
-    "sw",
-    "ta",
-    "te",
-    "tg",
-    "th",
-    "ti",
-    "tk",
-    "tl",
-    "tn",
-    "to",
-    "tr",
-    "ts",
-    "tt",
-    "tw",
-    "ty",
-    "ug",
-    "uk",
-    "ur",
-    "uz",
-    "ve",
-    "vi",
-    "vo",
-    "wa",
-    "wo",
-    "xh",
-    "yi",
-    "yo",
-    "za",
-    "zh",
-    "zu",
-    "ast",
-    "azb",
-    "bar",
-    "be-tarask",
-    "ceb",
-    "ckb",
-    "de-at",
-    "de-ch",
-    "de-formal",
-    "en-ca",
-    "en-gb",
-    "es-419",
-    "eml",
-    "fil",
-    "frr",
-    "gsw",
-    "hak",
-    "hsb",
-    "ilo",
-    "jbo",
-    "kab",
-    "ksh",
-    "lmo",
-    "lzh",
-    "min",
-    "nan",
-    "nap",
-    "nds",
-    "nds-nl",
-    "pms",
-    "pnb",
-    "pt-br",
-    "sco",
-    "scn",
-    "sh",
-    "simple",
-    "sr-ec",
-    "sr-el",
-    "szl",
-    "tt-cyrl",
-    "tt-latn",
-    "vec",
-    "war",
-    "yue",
-    "zh-cn",
-    "zh-hans",
-    "zh-hant",
-    "zh-hk",
-    "zh-mo",
-    "zh-my",
-    "zh-sg",
-    "zh-tw",
-    "zxx",
 ];
 
 /// The main page's title under the registry's name: the project namespace's `Home`,
@@ -1364,10 +1113,7 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<bool,
                 t["interface"] = crate::interface::Overrides::from_pages(&pages).report();
                 query.insert("triplespace".into(), t);
             }
-            other => ctx.warn(
-                "siteinfo",
-                format!("Unrecognized value for parameter \"siprop\": {other}."),
-            ),
+            other => ctx.warn("siteinfo", ApiError::unrecognized_value("siprop", other)),
         }
     }
     // A private tenant answers an outsider with its name, language and theme, that it is
@@ -1887,7 +1633,7 @@ fn module_parameters(name: &str) -> Vec<Value> {
         ))],
         "wbsearchentities" => vec![
             Value::Object(parameter(0, "search", json!("string"))),
-            Value::Object(parameter(1, "language", json!(TERM_LANGUAGES))),
+            Value::Object(parameter(1, "language", json!(*TERM_LANGUAGES))),
             Value::Object(parameter(2, "strictlanguage", json!("boolean"))),
             Value::Object(with_default(
                 parameter(3, "type", entity_types),
@@ -2269,6 +2015,20 @@ fn module_parameters(name: &str) -> Vec<Value> {
         .enumerate()
         .map(|(i, (n, t))| Value::Object(parameter(i, n, t)))
         .collect(),
+        "wbgetclaims" => vec![
+            Value::Object(parameter(0, "entity", json!("string"))),
+            Value::Object(parameter(1, "property", json!("string"))),
+            Value::Object(parameter(2, "claim", json!("string"))),
+            Value::Object(parameter(
+                3,
+                "rank",
+                json!(["deprecated", "normal", "preferred"]),
+            )),
+            Value::Object(with_default(
+                multi(parameter(4, "props", json!(["references"])), 50),
+                json!("references"),
+            )),
+        ],
         "wbgetentities" => vec![
             Value::Object(multi(parameter(0, "ids", json!("string")), 50)),
             Value::Object(with_default(
@@ -2279,6 +2039,7 @@ fn module_parameters(name: &str) -> Vec<Value> {
                         json!([
                             "info",
                             "sitelinks",
+                            "sitelinks/urls",
                             "aliases",
                             "labels",
                             "descriptions",
@@ -2290,8 +2051,75 @@ fn module_parameters(name: &str) -> Vec<Value> {
                 ),
                 json!("info|sitelinks|aliases|labels|descriptions|claims|datatype"),
             )),
-            Value::Object(multi(parameter(2, "languages", json!(TERM_LANGUAGES)), 50)),
+            Value::Object(multi(parameter(2, "languages", json!(*TERM_LANGUAGES)), 50)),
+            Value::Object(multi(parameter(3, "sites", json!("string")), 50)),
+            Value::Object(multi(parameter(4, "titles", json!("string")), 50)),
+            Value::Object(parameter(5, "normalize", json!("boolean"))),
+            Value::Object(multi(parameter(6, "sitefilter", json!("string")), 50)),
         ],
+        "wbparsevalue" => {
+            let parsers: Vec<&str> = [values::DATA_TYPES, values::OLD_PARSERS].concat();
+            let mut parser = parameter(2, "parser", json!(parsers));
+            parser.insert("deprecated".into(), json!(true));
+            let mut texts = multi(parameter(3, "values", json!("string")), 50);
+            texts.insert("required".into(), json!(true));
+            vec![
+                Value::Object(parameter(0, "datatype", json!(values::DATA_TYPES))),
+                Value::Object(parameter(1, "property", json!("string"))),
+                Value::Object(parser),
+                Value::Object(texts),
+                Value::Object(parameter(4, "options", json!("text"))),
+                Value::Object(parameter(5, "validate", json!("boolean"))),
+            ]
+        }
+        "wbformatvalue" => {
+            let mut datavalue = parameter(1, "datavalue", json!("text"));
+            datavalue.insert("required".into(), json!(true));
+            vec![
+                Value::Object(with_default(
+                    parameter(0, "generate", json!(values::FORMATS)),
+                    json!("text/x-wiki"),
+                )),
+                Value::Object(datavalue),
+                Value::Object(parameter(2, "datatype", json!(values::DATA_TYPES))),
+                Value::Object(parameter(3, "property", json!("string"))),
+                Value::Object(parameter(4, "options", json!("text"))),
+            ]
+        }
+        "wbsetsitelink" => [
+            ("id", json!("string")),
+            ("new", json!(["item"])),
+            ("site", json!("string")),
+            ("title", json!("string")),
+            ("baserevid", json!("integer")),
+            ("summary", json!("string")),
+            ("tags", json!("tags")),
+            ("token", json!("string")),
+            ("bot", json!("boolean")),
+            ("linksite", json!("string")),
+            ("linktitle", json!("string")),
+            ("linkurl", json!("string")),
+            ("badges", json!("string")),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (n, t))| {
+            let p = parameter(i, n, t);
+            Value::Object(if n == "badges" { multi(p, 50) } else { p })
+        })
+        .collect(),
+        "wblinktitles" => [
+            ("tosite", json!("string")),
+            ("totitle", json!("string")),
+            ("fromsite", json!("string")),
+            ("fromtitle", json!("string")),
+            ("token", json!("string")),
+            ("bot", json!("boolean")),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (n, t))| Value::Object(parameter(i, n, t)))
+        .collect(),
         _ => Vec::new(),
     }
 }
@@ -2324,6 +2152,11 @@ pub fn paraminfo_modules(requested: &[String]) -> Vec<Value> {
                 format.insert("submodules".into(), json!({"json": "json"}));
                 let mut maxlag = parameter(2, "maxlag", json!("integer"));
                 maxlag.insert("default".into(), Value::Null);
+                let names = crate::message::ErrorFormat::NAMES;
+                let mut errorformat = parameter(4, "errorformat", json!(names));
+                errorformat.insert("default".into(), json!("bc"));
+                let mut errorlang = parameter(5, "errorlang", json!("string"));
+                errorlang.insert("default".into(), json!("uselang"));
                 paraminfo_module(
                     "main",
                     "main",
@@ -2333,6 +2166,9 @@ pub fn paraminfo_modules(requested: &[String]) -> Vec<Value> {
                         Value::Object(format),
                         Value::Object(maxlag),
                         Value::Object(parameter(3, "formatversion", json!(["1", "2", "latest"]))),
+                        Value::Object(errorformat),
+                        Value::Object(errorlang),
+                        Value::Object(parameter(6, "errorsuselocal", json!("boolean"))),
                     ],
                 )
             }

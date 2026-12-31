@@ -1,0 +1,5756 @@
+[
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "values": "1994-02-08|1994-2-8|+1994-02-08T00:00:00Z|1994-02-08T12:30:00Z|1994-02|1994|-44|-0044|44 BC|44 BCE|44 B.C.|100 AD|100 CE|8 February 1994|February 8, 1994|Feb 8 1994|8 Feb 1994|8. February 1994|8th February 1994|1994 February 8|February 1994|1994 Feb|8.2.1994|8/2/1994|2/8/1994|13/2/1994|2/13/1994|1994/02/08|1994.02.08|15 March 44 BC|4 July 1776|1 January 1583|31 December 1582|15 October 1582|4 October 1582|1582-10-04|1500|1583|1582|99|5|0|12000|123456|2 million BC|13 billion BCE|1994-13-01|1994-02-30|00:00"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-time",
+    "info": "The time value is malformed."
+   },
+   "results": [
+    {
+     "raw": "1994-02-08",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994-2-8",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "+1994-02-08T00:00:00Z",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994-02-08T12:30:00Z",
+     "value": {
+      "time": "+1994-02-08T12:30:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 13,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994-02",
+     "value": {
+      "time": "+1994-02-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "-44",
+     "value": {
+      "time": "-0044-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "-0044",
+     "value": {
+      "time": "-0044-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "44 BC",
+     "value": {
+      "time": "-0044-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "44 BCE",
+     "value": {
+      "time": "-0044-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "44 B.C.",
+     "value": {
+      "time": "-0044-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "100 AD",
+     "value": {
+      "time": "+0100-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "100 CE",
+     "value": {
+      "time": "+0100-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8 February 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "February 8, 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "Feb 8 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8 Feb 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8. February 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8th February 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994 February 8",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "February 1994",
+     "value": {
+      "time": "+1994-02-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994 Feb",
+     "value": {
+      "time": "+1994-02-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8.2.1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8/2/1994",
+     "value": {
+      "time": "+1994-08-02T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "2/8/1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "13/2/1994",
+     "value": {
+      "time": "+1994-02-13T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "2/13/1994",
+     "value": {
+      "time": "+1994-02-13T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994/02/08",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994.02.08",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "15 March 44 BC",
+     "value": {
+      "time": "-0044-03-15T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "4 July 1776",
+     "value": {
+      "time": "+1776-07-04T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1 January 1583",
+     "value": {
+      "time": "+1583-01-01T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "31 December 1582",
+     "value": {
+      "time": "+1582-12-31T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "15 October 1582",
+     "value": {
+      "time": "+1582-10-15T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "4 October 1582",
+     "value": {
+      "time": "+1582-10-04T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1582-10-04",
+     "value": {
+      "time": "+1582-10-04T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1500",
+     "value": {
+      "time": "+1500-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1583",
+     "value": {
+      "time": "+1583-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1582",
+     "value": {
+      "time": "+1582-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "99",
+     "value": {
+      "time": "+0099-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "5",
+     "value": {
+      "time": "+0005-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "0",
+     "value": {
+      "time": "+0000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "12000",
+     "value": {
+      "time": "+12000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 6,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "123456",
+     "value": {
+      "time": "+123456-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "2 million BC",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "13 billion BCE",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "1994-13-01",
+     "value": {
+      "time": "+1994-01-13T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994-02-30",
+     "value": {
+      "time": "+1994-02-30T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "00:00",
+     "value": {
+      "time": "+0000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "values": "1994-02-08 (Julian)|1994-02-08 Julian|1994-02-08 Gregorian|1994 (Gregorian)|8 february 1994|FEBRUARY 1994|Sept 1994|Sep 1994|1994-00-00|1994-02-00|+1994-00-00T00:00:00Z|+1994-02-00T00:00:00Z|+0000001994-02-08T00:00:00Z|-0044-03-15T00:00:00Z|-44-03-15|2001-02-03 04:05|20010203| 1994 |1994  |08-02-1994|8-2-1994|02-1994|2/1994|8 2 1994|1994-1995|today|10000 BC|1,994|1 000 000|2000000 BC|8 février 1994|8. Februar 1994|1.1.2000|12.11.10|32 January 2000|29 February 1900"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-time",
+    "info": "The time value is malformed."
+   },
+   "results": [
+    {
+     "raw": "1994-02-08 (Julian)",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994-02-08 Julian",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994-02-08 Gregorian",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994 (Gregorian)",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "8 february 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "FEBRUARY 1994",
+     "value": {
+      "time": "+1994-02-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "Sept 1994",
+     "value": {
+      "time": "+1994-09-01T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "Sep 1994",
+     "value": {
+      "time": "+1994-09-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994-00-00",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994-02-00",
+     "value": {
+      "time": "+1994-02-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "+1994-00-00T00:00:00Z",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "+1994-02-00T00:00:00Z",
+     "value": {
+      "time": "+1994-02-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "+0000001994-02-08T00:00:00Z",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "-0044-03-15T00:00:00Z",
+     "value": {
+      "time": "-0044-03-15T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "-44-03-15",
+     "value": {
+      "time": "-0044-03-15T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "2001-02-03 04:05",
+     "value": {
+      "time": "+2001-02-03T04:05:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 13,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "20010203",
+     "value": {
+      "time": "+20010203-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": " 1994 ",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994  ",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "08-02-1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8-2-1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "02-1994",
+     "value": {
+      "time": "+1994-02-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "2/1994",
+     "value": {
+      "time": "+1994-02-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8 2 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994-1995",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "today",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "10000 BC",
+     "value": {
+      "time": "-10000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 5,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1,994",
+     "value": {
+      "time": "+0994-01-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1 000 000",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "2000000 BC",
+     "value": {
+      "time": "-2000000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 3,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8 février 1994",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "8. Februar 1994",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "1.1.2000",
+     "value": {
+      "time": "+2000-01-01T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "12.11.10",
+     "value": {
+      "time": "+0010-11-12T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "32 January 2000",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "29 February 1900",
+     "value": {
+      "time": "+1900-02-29T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "values": "1980's|19th century|1st century BC|2nd millennium|100 years ago|about 1994|c. 1994|1994?|80s|1800s|2000s|1980s|1980s BCE|19. century|19. century CE|2. century BCE|2. millennium|1. millennium BCE|10,000 years BCE|10000 years BCE|100,000 years BCE|2 million years BCE|20 million years CE|200 million years BCE|13 billion years BCE"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-time",
+    "info": "The time value is malformed."
+   },
+   "results": [
+    {
+     "raw": "1980's",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "19th century",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "1st century BC",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "2nd millennium",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "100 years ago",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "about 1994",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "c. 1994",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "1994?",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "80s",
+     "value": {
+      "time": "+0080-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 8,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1800s",
+     "value": {
+      "time": "+1800-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 8,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "2000s",
+     "value": {
+      "time": "+2000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 8,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1980s",
+     "value": {
+      "time": "+1980-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 8,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1980s BCE",
+     "value": {
+      "time": "-1980-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 8,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "19. century",
+     "value": {
+      "time": "+1900-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 7,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "19. century CE",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "2. century BCE",
+     "value": {
+      "time": "-0200-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 7,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "2. millennium",
+     "value": {
+      "time": "+2000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 6,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1. millennium BCE",
+     "value": {
+      "time": "-1000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 6,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "10,000 years BCE",
+     "value": {
+      "time": "-10000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 5,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "10000 years BCE",
+     "value": {
+      "time": "-10000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 5,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "100,000 years BCE",
+     "value": {
+      "time": "-100000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 4,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "2 million years BCE",
+     "value": {
+      "time": "-2000000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 3,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "20 million years CE",
+     "value": {
+      "time": "+20000000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 2,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "200 million years BCE",
+     "value": {
+      "time": "-200000000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 1,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "13 billion years BCE",
+     "value": {
+      "time": "-13000000000-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 0,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{\"precision\":9}",
+   "values": "1994-02-08|1994-02|1994"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "1994-02-08",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994-02",
+     "value": {
+      "time": "+1994-02-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{\"precision\":7}",
+   "values": "1994-02-08|1994"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "1994-02-08",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 7,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 7,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{\"precision\":14}",
+   "values": "1994-02-08"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "1994-02-08",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 14,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{\"precision\":14}",
+   "validate": "1",
+   "values": "1994-02-08"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-too-high",
+    "info": "Out of range, must be no higher than 11"
+   },
+   "results": [
+    {
+     "raw": "1994-02-08",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 14,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-too-high",
+       "parameters": [
+        "{{formatnum:11|LOSSLESS}}",
+        "{{formatnum:14|LOSSLESS}}"
+       ],
+       "html": "Out of range, must be no higher than 11"
+      }
+     ],
+     "validation-errors": [
+      "too-high"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{\"precision\":15}",
+   "values": "1994-02-08"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-time",
+    "info": "The time value is malformed."
+   },
+   "results": [
+    {
+     "raw": "1994-02-08",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{\"precision\":\"day\"}",
+   "values": "1994-02-08"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-time",
+    "info": "The time value is malformed."
+   },
+   "results": [
+    {
+     "raw": "1994-02-08",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{\"calendar\": \"http://www.wikidata.org/entity/Q1985786\"}",
+   "values": "1994-02-08|1994"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "1994-02-08",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1994",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{\"calendar\":\"Julian\"}",
+   "values": "1994-02-08"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "1994-02-08",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985786"
+     },
+     "type": "time"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{\"lang\":\"de\"}",
+   "values": "8. Februar 1994|Februar 1994|8 February 1994|8.2.1994|44 v. Chr."
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-time",
+    "info": "The time value is malformed."
+   },
+   "results": [
+    {
+     "raw": "8. Februar 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "Februar 1994",
+     "value": {
+      "time": "+1994-02-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 10,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8 February 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "8.2.1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "44 v. Chr.",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{\"lang\":\"fr\"}",
+   "values": "8 février 1994|1er mars 1994|44 av. J.-C."
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-time",
+    "info": "The time value is malformed."
+   },
+   "results": [
+    {
+     "raw": "8 février 1994",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    },
+    {
+     "raw": "1er mars 1994",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "44 av. J.-C.",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "validate": "1",
+   "values": "1994-02-08|1994|1994-02-30|2 million BC|99999|foo"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-time",
+    "info": "The time value is malformed."
+   },
+   "results": [
+    {
+     "raw": "1994-02-08",
+     "value": {
+      "time": "+1994-02-08T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time",
+     "valid": true
+    },
+    {
+     "raw": "1994",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time",
+     "valid": true
+    },
+    {
+     "raw": "1994-02-30",
+     "value": {
+      "time": "+1994-02-30T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time",
+     "valid": true
+    },
+    {
+     "raw": "2 million BC",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "99999",
+     "value": {
+      "time": "+99999-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time",
+     "valid": true
+    },
+    {
+     "raw": "foo",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "quantity",
+   "values": "12|+12|-12|−12|12.5|012|0|-0|+0.0|.5|5.|1,234|1,234.5|1,23|12,5|1 234|1.234,5|1e3|1.5e3|1.5e-3|1.5E3|1.5x10^3|12+-0.5|12±0.5|12 ± 0.5|12+/-0.5|12.5+-1|12+-0|12!|12~|12.5~|1200~|12?|12 kg|12kg|10%|1.5(3)|12.0|12.50| 12 |twelve|--12|1e|1e3+-10|100+-10%|12+-|0.000001|123456789012345678901234567890"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-quantity",
+    "info": "The quantity value is malformed."
+   },
+   "results": [
+    {
+     "raw": "12",
+     "value": {
+      "amount": "+12",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "+12",
+     "value": {
+      "amount": "+12",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "-12",
+     "value": {
+      "amount": "-12",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "−12",
+     "value": {
+      "amount": "-12",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12.5",
+     "value": {
+      "amount": "+12.5",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "012",
+     "value": {
+      "amount": "+12",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "0",
+     "value": {
+      "amount": "+0",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "-0",
+     "value": {
+      "amount": "+0",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "+0.0",
+     "value": {
+      "amount": "+0.0",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": ".5",
+     "value": {
+      "amount": "+0.5",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "5.",
+     "value": {
+      "amount": "+5",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1,234",
+     "value": {
+      "amount": "+1234",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1,234.5",
+     "value": {
+      "amount": "+1234.5",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1,23",
+     "value": {
+      "amount": "+123",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12,5",
+     "value": {
+      "amount": "+125",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1 234",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "1.234,5",
+     "value": {
+      "amount": "+1.2345",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1e3",
+     "value": {
+      "amount": "+1000",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1.5e3",
+     "value": {
+      "amount": "+1500",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1.5e-3",
+     "value": {
+      "amount": "+0.0015",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1.5E3",
+     "value": {
+      "amount": "+1500",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1.5x10^3",
+     "value": {
+      "amount": "+1500",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12+-0.5",
+     "value": {
+      "amount": "+12",
+      "unit": "1",
+      "upperBound": "+12.5",
+      "lowerBound": "+11.5"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12±0.5",
+     "value": {
+      "amount": "+12",
+      "unit": "1",
+      "upperBound": "+12.5",
+      "lowerBound": "+11.5"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12 ± 0.5",
+     "value": {
+      "amount": "+12",
+      "unit": "1",
+      "upperBound": "+12.5",
+      "lowerBound": "+11.5"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12+/-0.5",
+     "value": {
+      "amount": "+12",
+      "unit": "1",
+      "upperBound": "+12.5",
+      "lowerBound": "+11.5"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12.5+-1",
+     "value": {
+      "amount": "+12.5",
+      "unit": "1",
+      "upperBound": "+13.5",
+      "lowerBound": "+11.5"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12+-0",
+     "value": {
+      "amount": "+12",
+      "unit": "1",
+      "upperBound": "+12",
+      "lowerBound": "+12"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12!",
+     "value": {
+      "amount": "+12",
+      "unit": "1",
+      "upperBound": "+12",
+      "lowerBound": "+12"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12~",
+     "value": {
+      "amount": "+12",
+      "unit": "1",
+      "upperBound": "+12.5",
+      "lowerBound": "+11.5"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12.5~",
+     "value": {
+      "amount": "+12.5",
+      "unit": "1",
+      "upperBound": "+12.55",
+      "lowerBound": "+12.45"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1200~",
+     "value": {
+      "amount": "+1200",
+      "unit": "1",
+      "upperBound": "+1200.5",
+      "lowerBound": "+1199.5"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12?",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "12 kg",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "12kg",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "10%",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "1.5(3)",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "12.0",
+     "value": {
+      "amount": "+12.0",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12.50",
+     "value": {
+      "amount": "+12.50",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": " 12 ",
+     "value": {
+      "amount": "+12",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "twelve",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "--12",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "1e",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "1e3+-10",
+     "value": {
+      "amount": "+1000",
+      "unit": "1",
+      "upperBound": "+1010",
+      "lowerBound": "+990"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "100+-10%",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "12+-",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    },
+    {
+     "raw": "0.000001",
+     "value": {
+      "amount": "+0.000001",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "123456789012345678901234567890",
+     "value": {
+      "amount": "+123456789012345678901234567890",
+      "unit": "1"
+     },
+     "type": "quantity"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "quantity",
+   "options": "{\"unit\":\"http://www.wikidata.org/entity/Q11573\"}",
+   "values": "12|12 kg"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-quantity",
+    "info": "The quantity value is malformed."
+   },
+   "results": [
+    {
+     "raw": "12",
+     "value": {
+      "amount": "+12",
+      "unit": "http://www.wikidata.org/entity/Q11573"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12 kg",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "quantity",
+   "options": "{\"unit\":\"Q11573\"}",
+   "values": "12"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "12",
+     "value": {
+      "amount": "+12",
+      "unit": "Q11573"
+     },
+     "type": "quantity"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "quantity",
+   "options": "{\"unit\":\"Q11573\"}",
+   "validate": "1",
+   "values": "12"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-not-allowed",
+    "info": "Illegal value: Q11573"
+   },
+   "results": [
+    {
+     "raw": "12",
+     "value": {
+      "amount": "+12",
+      "unit": "Q11573"
+     },
+     "type": "quantity",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-not-allowed",
+       "parameters": [
+        "Q11573"
+       ],
+       "html": "Illegal value: Q11573"
+      },
+      {
+       "name": "wikibase-validator-url-scheme-missing",
+       "parameters": [
+        "Q11573"
+       ],
+       "html": "This URL misses a scheme like \"https://\": Q11573"
+      }
+     ],
+     "validation-errors": [
+      "not-allowed",
+      "url-scheme-missing"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "quantity",
+   "options": "{\"lang\":\"de\"}",
+   "values": "1.234,5|1,234.5|12,5"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "1.234,5",
+     "value": {
+      "amount": "+1234.5",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "1,234.5",
+     "value": {
+      "amount": "+1.2345",
+      "unit": "1"
+     },
+     "type": "quantity"
+    },
+    {
+     "raw": "12,5",
+     "value": {
+      "amount": "+12.5",
+      "unit": "1"
+     },
+     "type": "quantity"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "quantity",
+   "validate": "1",
+   "values": "12|x"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-quantity",
+    "info": "The quantity value is malformed."
+   },
+   "results": [
+    {
+     "raw": "12",
+     "value": {
+      "amount": "+12",
+      "unit": "1"
+     },
+     "type": "quantity",
+     "valid": true
+    },
+    {
+     "raw": "x",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Malformed quantity",
+     "expected-format": "quantity",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-quantity",
+       "parameters": [],
+       "html": "The quantity value is malformed."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "globe-coordinate",
+   "values": "45.5, -122.6|45.5 -122.6|45.5,-122.6|45, -122|45.50, -122.60|45.5° N, 122.6° W|45.5 N, 122.6 W|45.5N 122.6W|N45.5 W122.6|45° 30' N, 122° 36' W|45°30'N 122°36'W|45°30′00″N 122°36′00″W|45° 30' 15\" N, 122° 36' 20\" W|45° 30' 15.5\" N, 122° 36' 20.25\" W|45° 30.5' N, 122° 36.25' W|45 30 15 N, 122 36 20 W|S 45, E 122|95, 0|0, 200|0, 0|-45.5, 122.6|45.5; -122.6|45.5/-122.6|45.123456, -122.654321|45|foo|0, 361|90, 180|90.1, 0|45° 30' -122° 36'|122.6 W, 45.5 N"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error",
+    "info": "Malformed value."
+   },
+   "results": [
+    {
+     "raw": "45.5, -122.6",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45.5 -122.6",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45.5,-122.6",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45, -122",
+     "value": {
+      "latitude": 45,
+      "longitude": -122,
+      "altitude": null,
+      "precision": 1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45.50, -122.60",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45.5° N, 122.6° W",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45.5 N, 122.6 W",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45.5N 122.6W",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "N45.5 W122.6",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45° 30' N, 122° 36' W",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.016666666666666666,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45°30'N 122°36'W",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.016666666666666666,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45°30′00″N 122°36′00″W",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.0002777777777777778,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45° 30' 15\" N, 122° 36' 20\" W",
+     "value": {
+      "latitude": 45.50416666666667,
+      "longitude": -122.60555555555555,
+      "altitude": null,
+      "precision": 0.0002777777777777778,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45° 30' 15.5\" N, 122° 36' 20.25\" W",
+     "value": {
+      "latitude": 45.504305555555554,
+      "longitude": -122.605625,
+      "altitude": null,
+      "precision": 2.777777777777778e-06,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45° 30.5' N, 122° 36.25' W",
+     "value": {
+      "latitude": 45.50833333333333,
+      "longitude": -122.60416666666667,
+      "altitude": null,
+      "precision": 0.0002777777777777778,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45 30 15 N, 122 36 20 W",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The format of the coordinate could not be determined.",
+     "expected-format": "globe-coordinate",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    },
+    {
+     "raw": "S 45, E 122",
+     "value": {
+      "latitude": -45,
+      "longitude": 122,
+      "altitude": null,
+      "precision": 1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "95, 0",
+     "value": {
+      "latitude": 95,
+      "longitude": 0,
+      "altitude": null,
+      "precision": 1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "0, 200",
+     "value": {
+      "latitude": 0,
+      "longitude": 200,
+      "altitude": null,
+      "precision": 1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "0, 0",
+     "value": {
+      "latitude": 0,
+      "longitude": 0,
+      "altitude": null,
+      "precision": 1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "-45.5, 122.6",
+     "value": {
+      "latitude": -45.5,
+      "longitude": 122.6,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45.5; -122.6",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The format of the coordinate could not be determined.",
+     "expected-format": "globe-coordinate",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    },
+    {
+     "raw": "45.5/-122.6",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The format of the coordinate could not be determined.",
+     "expected-format": "globe-coordinate",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    },
+    {
+     "raw": "45.123456, -122.654321",
+     "value": {
+      "latitude": 45.123456,
+      "longitude": -122.654321,
+      "altitude": null,
+      "precision": 1e-06,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The format of the coordinate could not be determined.",
+     "expected-format": "globe-coordinate",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    },
+    {
+     "raw": "foo",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The format of the coordinate could not be determined.",
+     "expected-format": "globe-coordinate",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    },
+    {
+     "raw": "0, 361",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The format of the coordinate could not be determined.",
+     "expected-format": "globe-coordinate",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    },
+    {
+     "raw": "90, 180",
+     "value": {
+      "latitude": 90,
+      "longitude": 180,
+      "altitude": null,
+      "precision": 1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "90.1, 0",
+     "value": {
+      "latitude": 90.1,
+      "longitude": 0,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "45° 30' -122° 36'",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.016666666666666666,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    },
+    {
+     "raw": "122.6 W, 45.5 N",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The format of the coordinate could not be determined.",
+     "expected-format": "globe-coordinate",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "globe-coordinate",
+   "options": "{\"precision\":0.1}",
+   "values": "45.123, -122.654"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "45.123, -122.654",
+     "value": {
+      "latitude": 45.123,
+      "longitude": -122.654,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "globe-coordinate",
+   "options": "{\"globe\":\"http://www.wikidata.org/entity/Q405\"}",
+   "values": "1.5, 2.5"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "1.5, 2.5",
+     "value": {
+      "latitude": 1.5,
+      "longitude": 2.5,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q405"
+     },
+     "type": "globecoordinate"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "globe-coordinate",
+   "validate": "1",
+   "values": "45.5, -122.6|0, 200|95, 0"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "45.5, -122.6",
+     "value": {
+      "latitude": 45.5,
+      "longitude": -122.6,
+      "altitude": null,
+      "precision": 0.1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate",
+     "valid": true
+    },
+    {
+     "raw": "0, 200",
+     "value": {
+      "latitude": 0,
+      "longitude": 200,
+      "altitude": null,
+      "precision": 1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate",
+     "valid": true
+    },
+    {
+     "raw": "95, 0",
+     "value": {
+      "latitude": 95,
+      "longitude": 0,
+      "altitude": null,
+      "precision": 1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate",
+     "valid": true
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "monolingualtext",
+   "values": "Hallo"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error",
+    "info": "Malformed value."
+   },
+   "results": [
+    {
+     "raw": "Hallo",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "Cannot construct a MonolingualTextValue without a language code.",
+     "expected-format": "monolingual-text",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "monolingualtext",
+   "options": "{\"valuelang\":\"de\"}",
+   "values": "Hallo| Hallo "
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "Hallo",
+     "value": {
+      "text": "Hallo",
+      "language": "de"
+     },
+     "type": "monolingualtext"
+    },
+    {
+     "raw": " Hallo ",
+     "value": {
+      "text": "Hallo",
+      "language": "de"
+     },
+     "type": "monolingualtext"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "monolingualtext",
+   "options": "{\"valuelang\":\"xx-nope\"}",
+   "values": "Hallo"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "Hallo",
+     "value": {
+      "text": "Hallo",
+      "language": "xx-nope"
+     },
+     "type": "monolingualtext"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "monolingualtext",
+   "options": "{\"valuelang\":\"xx-nope\"}",
+   "validate": "1",
+   "values": "Hallo"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-not-a-language",
+    "info": "\"xx-nope\" is not a known language code."
+   },
+   "results": [
+    {
+     "raw": "Hallo",
+     "value": {
+      "text": "Hallo",
+      "language": "xx-nope"
+     },
+     "type": "monolingualtext",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-not-a-language",
+       "parameters": [
+        "xx-nope"
+       ],
+       "html": "\"xx-nope\" is not a known language code."
+      }
+     ],
+     "validation-errors": [
+      "not-a-language"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "string",
+   "values": "foo| foo |a  b|a\tb"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "foo",
+     "value": "foo",
+     "type": "string"
+    },
+    {
+     "raw": " foo ",
+     "value": "foo",
+     "type": "string"
+    },
+    {
+     "raw": "a  b",
+     "value": "a  b",
+     "type": "string"
+    },
+    {
+     "raw": "a\tb",
+     "value": "a b",
+     "type": "string"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "string",
+   "validate": "1",
+   "values": "foo| foo |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-too-long",
+    "info": "Must be no more than 1,500 characters long"
+   },
+   "results": [
+    {
+     "raw": "foo",
+     "value": "foo",
+     "type": "string",
+     "valid": true
+    },
+    {
+     "raw": " foo ",
+     "value": "foo",
+     "type": "string",
+     "valid": true
+    },
+    {
+     "raw": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-too-long",
+       "parameters": [
+        "{{formatnum:1500|LOSSLESS}}",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."
+       ],
+       "html": "Must be no more than 1,500 characters long"
+      }
+     ],
+     "validation-errors": [
+      "too-long"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "external-id",
+   "values": "foo| foo "
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "foo",
+     "value": "foo",
+     "type": "string"
+    },
+    {
+     "raw": " foo ",
+     "value": "foo",
+     "type": "string"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "url",
+   "values": "https://example.org/|example.org| https://example.org/a b "
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "https://example.org/",
+     "value": "https://example.org/",
+     "type": "string"
+    },
+    {
+     "raw": "example.org",
+     "value": "example.org",
+     "type": "string"
+    },
+    {
+     "raw": " https://example.org/a b ",
+     "value": "https://example.org/a b",
+     "type": "string"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "url",
+   "validate": "1",
+   "values": "https://example.org/|example.org|https://example.org/a b|javascript:alert(1)|mailto:a@example.org"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-url-scheme-missing",
+    "info": "This URL misses a scheme like \"https://\": example.org"
+   },
+   "results": [
+    {
+     "raw": "https://example.org/",
+     "value": "https://example.org/",
+     "type": "string",
+     "valid": true
+    },
+    {
+     "raw": "example.org",
+     "value": "example.org",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-url-scheme-missing",
+       "parameters": [
+        "example.org"
+       ],
+       "html": "This URL misses a scheme like \"https://\": example.org"
+      }
+     ],
+     "validation-errors": [
+      "url-scheme-missing"
+     ]
+    },
+    {
+     "raw": "https://example.org/a b",
+     "value": "https://example.org/a b",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-bad-url",
+       "parameters": [
+        "https://example.org/a b"
+       ],
+       "html": "URLs are not allowed to contain certain characters like spaces or square brackets: <a rel=\"nofollow\" class=\"external free\" href=\"https://example.org/a\">https://example.org/a</a> b"
+      }
+     ],
+     "validation-errors": [
+      "bad-url"
+     ]
+    },
+    {
+     "raw": "javascript:alert(1)",
+     "value": "javascript:alert(1)",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-bad-url-scheme",
+       "parameters": [
+        "javascript"
+       ],
+       "html": "An URL scheme \"javascript\" is not supported."
+      }
+     ],
+     "validation-errors": [
+      "bad-url-scheme"
+     ]
+    },
+    {
+     "raw": "mailto:a@example.org",
+     "value": "mailto:a@example.org",
+     "type": "string",
+     "valid": true
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "commonsMedia",
+   "values": "Example.jpg|File:Example.jpg"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "Example.jpg",
+     "value": "Example.jpg",
+     "type": "string"
+    },
+    {
+     "raw": "File:Example.jpg",
+     "value": "File:Example.jpg",
+     "type": "string"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "commonsMedia",
+   "validate": "1",
+   "values": "Example.jpg|File:Example.jpg|No such file 9f8e7d.jpg|no extension"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-illegal-file-chars",
+    "info": "File names are not allowed to contain characters like colons or slashes"
+   },
+   "results": [
+    {
+     "raw": "Example.jpg",
+     "value": "Example.jpg",
+     "type": "string",
+     "valid": true
+    },
+    {
+     "raw": "File:Example.jpg",
+     "value": "File:Example.jpg",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-illegal-file-chars",
+       "parameters": [
+        "File:Example.jpg"
+       ],
+       "html": "File names are not allowed to contain characters like colons or slashes"
+      }
+     ],
+     "validation-errors": [
+      "illegal-file-chars"
+     ]
+    },
+    {
+     "raw": "No such file 9f8e7d.jpg",
+     "value": "No such file 9f8e7d.jpg",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-no-such-media",
+       "parameters": [
+        "No such file 9f8e7d.jpg"
+       ],
+       "html": "The file \"No such file 9f8e7d.jpg\" does not exist on <a class=\"external text\" href=\"https://commons.wikimedia.org/\">Wikimedia Commons</a>."
+      }
+     ],
+     "validation-errors": [
+      "no-such-media"
+     ]
+    },
+    {
+     "raw": "no extension",
+     "value": "no extension",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-check-file-type",
+       "parameters": [
+        "no extension"
+       ],
+       "html": "File extension is missing."
+      }
+     ],
+     "validation-errors": [
+      "check-file-type"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "wikibase-item",
+   "values": "Q42|q42| Q42 |P31|L1|42|Douglas Adams|http://www.wikidata.org/entity/Q42"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error",
+    "info": "Malformed value."
+   },
+   "results": [
+    {
+     "raw": "Q42",
+     "value": {
+      "entity-type": "item",
+      "numeric-id": 42,
+      "id": "Q42"
+     },
+     "type": "wikibase-entityid"
+    },
+    {
+     "raw": "q42",
+     "value": {
+      "entity-type": "item",
+      "numeric-id": 42,
+      "id": "Q42"
+     },
+     "type": "wikibase-entityid"
+    },
+    {
+     "raw": " Q42 ",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The serialization \" Q42 \" is not recognized by the configured id builders",
+     "expected-format": "entity-id-value",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    },
+    {
+     "raw": "P31",
+     "value": {
+      "entity-type": "property",
+      "numeric-id": 31,
+      "id": "P31"
+     },
+     "type": "wikibase-entityid"
+    },
+    {
+     "raw": "L1",
+     "value": {
+      "entity-type": "lexeme",
+      "numeric-id": 1,
+      "id": "L1"
+     },
+     "type": "wikibase-entityid"
+    },
+    {
+     "raw": "42",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The serialization \"42\" is not recognized by the configured id builders",
+     "expected-format": "entity-id-value",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    },
+    {
+     "raw": "Douglas Adams",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The serialization \"Douglas Adams\" is not recognized by the configured id builders",
+     "expected-format": "entity-id-value",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    },
+    {
+     "raw": "http://www.wikidata.org/entity/Q42",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The serialization \"http://www.wikidata.org/entity/Q42\" is not recognized by the configured id builders",
+     "expected-format": "entity-id-value",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "wikibase-item",
+   "validate": "1",
+   "values": "Q42|P31|Q999999999999"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-bad-entity-type",
+    "info": "Unexpected entity type property"
+   },
+   "results": [
+    {
+     "raw": "Q42",
+     "value": {
+      "entity-type": "item",
+      "numeric-id": 42,
+      "id": "Q42"
+     },
+     "type": "wikibase-entityid",
+     "valid": true
+    },
+    {
+     "raw": "P31",
+     "value": {
+      "entity-type": "property",
+      "numeric-id": 31,
+      "id": "P31"
+     },
+     "type": "wikibase-entityid",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-bad-entity-type",
+       "parameters": [
+        "property"
+       ],
+       "html": "Unexpected entity type property"
+      }
+     ],
+     "validation-errors": [
+      "bad-entity-type"
+     ]
+    },
+    {
+     "raw": "Q999999999999",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The serialization \"Q999999999999\" is not recognized by the configured id builders",
+     "expected-format": "entity-id-value",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "wikibase-item",
+   "validate": "1",
+   "values": "Q2000000000"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-no-such-entity",
+    "info": "[[Q2000000000|Q2000000000]] not found"
+   },
+   "results": [
+    {
+     "raw": "Q2000000000",
+     "value": {
+      "entity-type": "item",
+      "numeric-id": 2000000000,
+      "id": "Q2000000000"
+     },
+     "type": "wikibase-entityid",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-no-such-entity",
+       "parameters": [
+        "[[Q2000000000|Q2000000000]]"
+       ],
+       "html": "<a href=\"/w/index.php?title=Q2000000000&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"Q2000000000 (page does not exist)\">Q2000000000</a> not found"
+      }
+     ],
+     "validation-errors": [
+      "no-such-entity"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "url",
+   "validate": "1",
+   "values": "http://|ftp://example.org/|//example.org/|urn:isbn:0451450523|https://example.org/[a]|HTTPS://example.org/|tel:+1|https://example.org/é"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-bad-url",
+    "info": "URLs are not allowed to contain certain characters like spaces or square brackets: http://"
+   },
+   "results": [
+    {
+     "raw": "http://",
+     "value": "http://",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-bad-url",
+       "parameters": [
+        "http://"
+       ],
+       "html": "URLs are not allowed to contain certain characters like spaces or square brackets: http://"
+      }
+     ],
+     "validation-errors": [
+      "bad-url"
+     ]
+    },
+    {
+     "raw": "ftp://example.org/",
+     "value": "ftp://example.org/",
+     "type": "string",
+     "valid": true
+    },
+    {
+     "raw": "//example.org/",
+     "value": "//example.org/",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-url-scheme-missing",
+       "parameters": [
+        "//example.org/"
+       ],
+       "html": "This URL misses a scheme like \"https://\": //example.org/"
+      }
+     ],
+     "validation-errors": [
+      "url-scheme-missing"
+     ]
+    },
+    {
+     "raw": "urn:isbn:0451450523",
+     "value": "urn:isbn:0451450523",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-bad-url-scheme",
+       "parameters": [
+        "urn"
+       ],
+       "html": "An URL scheme \"urn\" is not supported."
+      }
+     ],
+     "validation-errors": [
+      "bad-url-scheme"
+     ]
+    },
+    {
+     "raw": "https://example.org/[a]",
+     "value": "https://example.org/[a]",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-bad-url",
+       "parameters": [
+        "https://example.org/[a]"
+       ],
+       "html": "URLs are not allowed to contain certain characters like spaces or square brackets: <a rel=\"nofollow\" class=\"external free\" href=\"https://example.org/\">https://example.org/</a>[a]"
+      }
+     ],
+     "validation-errors": [
+      "bad-url"
+     ]
+    },
+    {
+     "raw": "HTTPS://example.org/",
+     "value": "HTTPS://example.org/",
+     "type": "string",
+     "valid": true
+    },
+    {
+     "raw": "tel:+1",
+     "value": "tel:+1",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-bad-url-scheme",
+       "parameters": [
+        "tel"
+       ],
+       "html": "An URL scheme \"tel\" is not supported."
+      }
+     ],
+     "validation-errors": [
+      "bad-url-scheme"
+     ]
+    },
+    {
+     "raw": "https://example.org/é",
+     "value": "https://example.org/é",
+     "type": "string",
+     "valid": true
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "commonsMedia",
+   "validate": "1",
+   "values": "a/b.jpg|Example.nope|Exam#ple.jpg|.jpg"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-illegal-file-chars",
+    "info": "File names are not allowed to contain characters like colons or slashes"
+   },
+   "results": [
+    {
+     "raw": "a/b.jpg",
+     "value": "a/b.jpg",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-illegal-file-chars",
+       "parameters": [
+        "a/b.jpg"
+       ],
+       "html": "File names are not allowed to contain characters like colons or slashes"
+      }
+     ],
+     "validation-errors": [
+      "illegal-file-chars"
+     ]
+    },
+    {
+     "raw": "Example.nope",
+     "value": "Example.nope",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-no-such-media",
+       "parameters": [
+        "Example.nope"
+       ],
+       "html": "The file \"Example.nope\" does not exist on <a class=\"external text\" href=\"https://commons.wikimedia.org/\">Wikimedia Commons</a>."
+      }
+     ],
+     "validation-errors": [
+      "no-such-media"
+     ]
+    },
+    {
+     "raw": "Exam#ple.jpg",
+     "value": "Exam#ple.jpg",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-illegal-file-chars",
+       "parameters": [
+        "Exam#ple.jpg"
+       ],
+       "html": "File names are not allowed to contain characters like colons or slashes"
+      }
+     ],
+     "validation-errors": [
+      "illegal-file-chars"
+     ]
+    },
+    {
+     "raw": ".jpg",
+     "value": ".jpg",
+     "type": "string",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-no-such-media",
+       "parameters": [
+        ".jpg"
+       ],
+       "html": "The file \".jpg\" does not exist on <a class=\"external text\" href=\"https://commons.wikimedia.org/\">Wikimedia Commons</a>."
+      }
+     ],
+     "validation-errors": [
+      "no-such-media"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "quantity",
+   "options": "{\"unit\":\"http://www.wikidata.org/entity/Q11573\"}",
+   "validate": "1",
+   "values": "12"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "12",
+     "value": {
+      "amount": "+12",
+      "unit": "http://www.wikidata.org/entity/Q11573"
+     },
+     "type": "quantity",
+     "valid": true
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "quantity",
+   "options": "{\"unit\":\"http://example.org/Q1\"}",
+   "validate": "1",
+   "values": "12"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-not-allowed",
+    "info": "Illegal value: http://example.org/Q1"
+   },
+   "results": [
+    {
+     "raw": "12",
+     "value": {
+      "amount": "+12",
+      "unit": "http://example.org/Q1"
+     },
+     "type": "quantity",
+     "valid": false,
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-not-allowed",
+       "parameters": [
+        "http://example.org/Q1"
+       ],
+       "html": "Illegal value: <a rel=\"nofollow\" class=\"external free\" href=\"http://example.org/Q1\">http://example.org/Q1</a>"
+      },
+      {
+       "name": "wikibase-validator-bad-prefix",
+       "parameters": [
+        "http://example.org/Q1",
+        "http://www.wikidata.org/entity/"
+       ],
+       "html": "Bad value <a rel=\"nofollow\" class=\"external free\" href=\"http://example.org/Q1\">http://example.org/Q1</a>, expected it to begin with <a class=\"external free\" data-mw-original-href=\"http://www.wikidata.org/entity/\" href=\"https://www.wikidata.org/entity/\">http://www.wikidata.org/entity/</a>"
+      }
+     ],
+     "validation-errors": [
+      "not-allowed",
+      "bad-prefix"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "validate": "1",
+   "formatversion": "1",
+   "values": "1994|x"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-time",
+    "info": "The time value is malformed."
+   },
+   "results": [
+    {
+     "raw": "1994",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time",
+     "valid": ""
+    },
+    {
+     "raw": "x",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": {
+        "*": "The time value is malformed."
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "url",
+   "validate": "1",
+   "formatversion": "1",
+   "values": "example.org"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-validator-url-scheme-missing",
+    "info": "This URL misses a scheme like \"https://\": example.org"
+   },
+   "results": [
+    {
+     "raw": "example.org",
+     "value": "example.org",
+     "type": "string",
+     "error": "ValidationError",
+     "messages": [
+      {
+       "name": "wikibase-validator-url-scheme-missing",
+       "parameters": [
+        "example.org"
+       ],
+       "html": {
+        "*": "This URL misses a scheme like \"https://\": example.org"
+       }
+      }
+     ],
+     "validation-errors": [
+      "url-scheme-missing"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "wikibase-property",
+   "values": "P31|p31|Q42"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "P31",
+     "value": {
+      "entity-type": "property",
+      "numeric-id": 31,
+      "id": "P31"
+     },
+     "type": "wikibase-entityid"
+    },
+    {
+     "raw": "p31",
+     "value": {
+      "entity-type": "property",
+      "numeric-id": 31,
+      "id": "P31"
+     },
+     "type": "wikibase-entityid"
+    },
+    {
+     "raw": "Q42",
+     "value": {
+      "entity-type": "item",
+      "numeric-id": 42,
+      "id": "Q42"
+     },
+     "type": "wikibase-entityid"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "math",
+   "values": "x^2"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "x^2",
+     "value": "x^2",
+     "type": "string"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "nonsense",
+   "values": "x"
+  },
+  "response": {
+   "error": {
+    "code": "badvalue",
+    "info": "Unrecognized value for parameter \"datatype\": nonsense.",
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "parser": "time",
+   "values": "1994"
+  },
+  "response": {
+   "warnings": {
+    "main": {
+     "warnings": "Subscribe to the mediawiki-api-announce mailing list at <https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/> for notice of API deprecations and breaking changes. Use [[Special:ApiFeatureUsage]] to see usage of deprecated features by your application."
+    },
+    "wbparsevalue": {
+     "warnings": "The parameter \"parser\" has been deprecated."
+    }
+   },
+   "results": [
+    {
+     "raw": "1994",
+     "value": {
+      "time": "+1994-00-00T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 9,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "parser": "globecoordinate",
+   "values": "1, 2"
+  },
+  "response": {
+   "warnings": {
+    "main": {
+     "warnings": "Subscribe to the mediawiki-api-announce mailing list at <https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/> for notice of API deprecations and breaking changes. Use [[Special:ApiFeatureUsage]] to see usage of deprecated features by your application."
+    },
+    "wbparsevalue": {
+     "warnings": "The parameter \"parser\" has been deprecated."
+    }
+   },
+   "results": [
+    {
+     "raw": "1, 2",
+     "value": {
+      "latitude": 1,
+      "longitude": 2,
+      "altitude": null,
+      "precision": 1,
+      "globe": "http://www.wikidata.org/entity/Q2"
+     },
+     "type": "globecoordinate"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "parser": "wikibase-entityid",
+   "values": "Q42|x"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error",
+    "info": "Malformed value."
+   },
+   "warnings": {
+    "main": {
+     "warnings": "Subscribe to the mediawiki-api-announce mailing list at <https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/> for notice of API deprecations and breaking changes. Use [[Special:ApiFeatureUsage]] to see usage of deprecated features by your application."
+    },
+    "wbparsevalue": {
+     "warnings": "The parameter \"parser\" has been deprecated."
+    }
+   },
+   "results": [
+    {
+     "raw": "Q42",
+     "value": {
+      "entity-type": "item",
+      "numeric-id": 42,
+      "id": "Q42"
+     },
+     "type": "wikibase-entityid"
+    },
+    {
+     "raw": "x",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The serialization \"x\" is not recognized by the configured id builders",
+     "expected-format": "entity-id-value",
+     "messages": [
+      {
+       "name": "wikibase-parse-error",
+       "parameters": [],
+       "html": "Malformed value."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "parser": "null",
+   "values": "x"
+  },
+  "response": {
+   "warnings": {
+    "main": {
+     "warnings": "Subscribe to the mediawiki-api-announce mailing list at <https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/> for notice of API deprecations and breaking changes. Use [[Special:ApiFeatureUsage]] to see usage of deprecated features by your application."
+    },
+    "wbparsevalue": {
+     "warnings": "The parameter \"parser\" has been deprecated."
+    }
+   },
+   "results": [
+    {
+     "raw": "x",
+     "value": "x",
+     "type": "unknown"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "property": "P569",
+   "values": "1952-03-11"
+  },
+  "response": {
+   "results": [
+    {
+     "raw": "1952-03-11",
+     "value": {
+      "time": "+1952-03-11T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time"
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "property": "P569",
+   "validate": "1",
+   "values": "1952-03-11|x"
+  },
+  "response": {
+   "error": {
+    "code": "wikibase-parse-error-time",
+    "info": "The time value is malformed."
+   },
+   "results": [
+    {
+     "raw": "1952-03-11",
+     "value": {
+      "time": "+1952-03-11T00:00:00Z",
+      "timezone": 0,
+      "before": 0,
+      "after": 0,
+      "precision": 11,
+      "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+     },
+     "type": "time",
+     "valid": true
+    },
+    {
+     "raw": "x",
+     "error": "ValueParsers\\ParseException",
+     "error-info": "The value is not recognized by the configured parsers",
+     "expected-format": "time",
+     "messages": [
+      {
+       "name": "wikibase-parse-error-time",
+       "parameters": [],
+       "html": "The time value is malformed."
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "property": "P999999",
+   "values": "x"
+  },
+  "response": {
+   "error": {
+    "code": "param-illegal",
+    "info": "Invalid Property ID.",
+    "messages": [
+     {
+      "name": "wikibase-api-invalid-property-id",
+      "parameters": [],
+      "html": "Invalid Property ID."
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "property": "Q42",
+   "values": "x"
+  },
+  "response": {
+   "error": {
+    "code": "param-illegal",
+    "info": "Invalid Property ID.",
+    "messages": [
+     {
+      "name": "wikibase-api-invalid-property-id",
+      "parameters": [],
+      "html": "Invalid Property ID."
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "property": "x",
+   "values": "x"
+  },
+  "response": {
+   "error": {
+    "code": "param-illegal",
+    "info": "Invalid Property ID.",
+    "messages": [
+     {
+      "name": "wikibase-api-invalid-property-id",
+      "parameters": [],
+      "html": "Invalid Property ID."
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "property": "P569",
+   "datatype": "time",
+   "values": "1952"
+  },
+  "response": {
+   "error": {
+    "code": "invalidparammix",
+    "info": "The parameters \"datatype\" and \"property\" can not be used together.",
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "parser": "string",
+   "values": "1952"
+  },
+  "response": {
+   "error": {
+    "code": "invalidparammix",
+    "info": "The parameters \"datatype\" and \"parser\" can not be used together.",
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   },
+   "warnings": {
+    "main": {
+     "warnings": "Subscribe to the mediawiki-api-announce mailing list at <https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/> for notice of API deprecations and breaking changes. Use [[Special:ApiFeatureUsage]] to see usage of deprecated features by your application."
+    },
+    "wbparsevalue": {
+     "warnings": "The parameter \"parser\" has been deprecated."
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "values": "x"
+  },
+  "response": {
+   "error": {
+    "code": "param-illegal",
+    "info": "A datatype was expected, but it is either missing or not recognized.",
+    "messages": [
+     {
+      "name": "wikibase-api-not-recognized-datatype",
+      "parameters": [],
+      "html": "A datatype was expected, but it is either missing or not recognized."
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "{",
+   "values": "1952"
+  },
+  "response": {
+   "error": {
+    "code": "malformed-options",
+    "info": "Malformed options parameter",
+    "messages": [
+     {
+      "name": "wikibase-api-malformed-options",
+      "parameters": [
+       "Malformed options parameter"
+      ],
+      "html": "Malformed options parameter"
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "time",
+   "options": "3",
+   "values": "1952"
+  },
+  "response": {
+   "error": {
+    "code": "malformed-options",
+    "info": "Malformed options parameter",
+    "messages": [
+     {
+      "name": "wikibase-api-malformed-options",
+      "parameters": [
+       "Malformed options parameter"
+      ],
+      "html": "Malformed options parameter"
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "string",
+   "values": "foo||bar"
+  },
+  "response": {
+   "error": {
+    "code": "missingparam",
+    "info": "The \"values\" parameter must be set.",
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "string",
+   "values": ""
+  },
+  "response": {
+   "results": []
+  }
+ },
+ {
+  "request": {
+   "action": "wbparsevalue",
+   "datatype": "string"
+  },
+  "response": {
+   "error": {
+    "code": "missingparam",
+    "info": "The \"values\" parameter must be set.",
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"hello <b> [[x]] & '''y'''\"}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "hello <b> [[x]] & '''y'''"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"hello <b> [[x]] & '''y'''\"}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "hello &lt;b&gt; [[x]] &amp; &apos;&apos;&apos;y&apos;&apos;&apos;"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"hello <b> [[x]] & '''y'''\"}",
+   "generate": "text/x-wiki"
+  },
+  "response": {
+   "result": "hello &#60;b&#62; &#91;&#91;x&#93;&#93; &#38; &#39;&#39;&#39;y&#39;&#39;&#39;"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"http://acme.org\"}",
+   "generate": "text/plain",
+   "datatype": "url"
+  },
+  "response": {
+   "result": "http://acme.org"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"http://acme.org\"}",
+   "generate": "text/html",
+   "datatype": "url"
+  },
+  "response": {
+   "result": "<a rel=\"nofollow\" class=\"external free\" href=\"http://acme.org\">http://acme.org</a>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"http://acme.org\"}",
+   "generate": "text/x-wiki",
+   "datatype": "url"
+  },
+  "response": {
+   "result": "http://acme.org"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"Example.jpg\"}",
+   "generate": "text/plain",
+   "datatype": "commonsMedia"
+  },
+  "response": {
+   "result": "Example.jpg"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"Example.jpg\"}",
+   "generate": "text/html",
+   "datatype": "commonsMedia"
+  },
+  "response": {
+   "result": "<a class=\"extiw\" href=\"//commons.wikimedia.org/wiki/File:Example.jpg\">Example.jpg</a>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"Example.jpg\"}",
+   "generate": "text/x-wiki",
+   "datatype": "commonsMedia"
+  },
+  "response": {
+   "result": "[[File:Example.jpg|frameless]]"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"113230702\"}",
+   "generate": "text/plain",
+   "property": "P214"
+  },
+  "response": {
+   "result": "113230702"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"113230702\"}",
+   "generate": "text/html",
+   "property": "P214"
+  },
+  "response": {
+   "result": "<a class=\"wb-external-id external\" href=\"https://viaf.org/en/viaf/113230702\" rel=\"nofollow\">113230702</a>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"113230702\"}",
+   "generate": "text/x-wiki",
+   "property": "P214"
+  },
+  "response": {
+   "result": "[https://viaf.org/en/viaf/113230702 113230702]"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"abc\"}",
+   "generate": "text/html",
+   "datatype": "external-id"
+  },
+  "response": {
+   "result": "abc"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"Data:Example.map\"}",
+   "generate": "text/html",
+   "datatype": "geo-shape"
+  },
+  "response": {
+   "result": "<a class=\"extiw\" href=\"https://commons.wikimedia.org/wiki/Data:Example.map\">Data:Example.map</a>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"Data:Example.map\"}",
+   "generate": "text/x-wiki",
+   "datatype": "geo-shape"
+  },
+  "response": {
+   "result": "[https://commons.wikimedia.org/wiki/Data:Example.map Data:Example.map]"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q42\"}}",
+   "generate": "text/plain",
+   "datatype": "wikibase-item"
+  },
+  "response": {
+   "result": "Douglas Adams"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q42\"}}",
+   "generate": "text/html",
+   "datatype": "wikibase-item"
+  },
+  "response": {
+   "result": "<a title=\"Q42\" href=\"/wiki/Q42\">Douglas Adams</a>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q42\"}}",
+   "generate": "text/x-wiki",
+   "datatype": "wikibase-item"
+  },
+  "response": {
+   "result": "[[Q42|Douglas Adams]]"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q42\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "Douglas Adams"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q42\"}}",
+   "generate": "text/plain",
+   "options": "{\"lang\":\"ja\"}"
+  },
+  "response": {
+   "result": "ダグラス・アダムズ"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q42\"}}",
+   "generate": "text/html",
+   "options": "{\"lang\":\"ja\"}"
+  },
+  "response": {
+   "result": "<a title=\"Q42\" href=\"/wiki/Q42\">ダグラス・アダムズ</a>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q999999999999\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "error": {
+    "code": "param-illegal",
+    "info": "An illegal set of parameters have been used.",
+    "messages": [
+     {
+      "name": "wikibase-api-param-illegal",
+      "parameters": [],
+      "html": "An illegal set of parameters have been used."
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q999999999999\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "error": {
+    "code": "param-illegal",
+    "info": "An illegal set of parameters have been used.",
+    "messages": [
+     {
+      "name": "wikibase-api-param-illegal",
+      "parameters": [],
+      "html": "An illegal set of parameters have been used."
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q999999999999\"}}",
+   "generate": "text/x-wiki"
+  },
+  "response": {
+   "error": {
+    "code": "param-illegal",
+    "info": "An illegal set of parameters have been used.",
+    "messages": [
+     {
+      "name": "wikibase-api-param-illegal",
+      "parameters": [],
+      "html": "An illegal set of parameters have been used."
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q2000000000\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "Q2000000000"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q2000000000\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "Q2000000000 <span class=\"wb-entity-undefinedinfo\">(Deleted Item)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"item\", \"id\": \"Q2000000000\"}}",
+   "generate": "text/x-wiki"
+  },
+  "response": {
+   "result": "[[Q2000000000]]"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"wikibase-entityid\", \"value\": {\"entity-type\": \"property\", \"id\": \"P31\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "<a title=\"Property:P31\" href=\"/wiki/Property:P31\">instance of</a>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "14 March 1879"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "14 March 1879<sup class=\"wb-calendar-name\">Gregorian</sup>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/html; disposition=verbose"
+  },
+  "response": {
+   "result": "14 March 1879<sup class=\"wb-calendar-name\">Gregorian</sup>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/x-wiki"
+  },
+  "response": {
+   "result": "14 March 1879"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain",
+   "options": "{\"showcalendar\":\"auto\"}"
+  },
+  "response": {
+   "result": "14 March 1879 (Gregorian)"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain",
+   "options": "{\"showcalendar\":true}"
+  },
+  "response": {
+   "result": "14 March 1879 (Gregorian)"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain",
+   "options": "{\"lang\":\"de\"}"
+  },
+  "response": {
+   "result": "14. März 1879"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "14 March 1879"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "14 March 1879<sup class=\"wb-calendar-name\">Julian</sup>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1500-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "14 March 1500"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1500-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "14 March 1500<sup class=\"wb-calendar-name\">Gregorian</sup>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1500-03-14T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "14 March 1500"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 10, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "March 1879"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 9, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "1879"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-0044-03-15T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "15 March 44 BCE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-0044-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 9, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "44 BCE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1980-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 8, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "1980s"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1987-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 8, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "1980s"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-0044-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 8, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "40s BCE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1850-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 7, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "19. century"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1900-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 7, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "19. century"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1901-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 7, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "20. century"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-0044-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 7, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "1. century BCE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1850-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 6, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "2. millennium"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-0044-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 6, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "1. millennium BCE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-10000-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 5, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "10000 years BCE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-100000-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 4, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "100000 years BCE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-2000000-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 3, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "2 million years BCE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-13000000000-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 0, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "13 billion years BCE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+20000-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 5, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "20000 years CE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T12:30:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 13, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "+1879-03-14T12:30:00Z"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+1234567.50\", \"unit\": \"1\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "1,234,567.50"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+1234567.50\", \"unit\": \"1\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "1,234,567.50"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+1234567.50\", \"unit\": \"1\"}}",
+   "generate": "text/html; disposition=verbose"
+  },
+  "response": {
+   "result": "1,234,567.50"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"-12\", \"unit\": \"1\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "−12"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+1234.5\", \"unit\": \"1\", \"upperBound\": \"+1235.0\", \"lowerBound\": \"+1234.0\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "1,234.5±0.5"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+1234.5\", \"unit\": \"1\", \"upperBound\": \"+1235.0\", \"lowerBound\": \"+1234.0\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "1,234.5±0.5"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+1234.5\", \"unit\": \"1\", \"upperBound\": \"+1235.0\", \"lowerBound\": \"+1234.0\"}}",
+   "generate": "text/html; disposition=verbose"
+  },
+  "response": {
+   "result": "1,234.5±0.5"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+10\", \"unit\": \"1\", \"upperBound\": \"+12\", \"lowerBound\": \"+9\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "10±2"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+10\", \"unit\": \"1\", \"upperBound\": \"+12\", \"lowerBound\": \"+9\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "10±2"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+10\", \"unit\": \"1\", \"upperBound\": \"+10\", \"lowerBound\": \"+10\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "10±0"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+12.345\", \"unit\": \"1\", \"upperBound\": \"+12.845\", \"lowerBound\": \"+11.845\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "12.345±0.5"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+12\", \"unit\": \"http://www.wikidata.org/entity/Q11573\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "12 metre"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+12\", \"unit\": \"http://www.wikidata.org/entity/Q11573\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "12 <span class=\"wb-unit\">metre</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+12\", \"unit\": \"http://www.wikidata.org/entity/Q11573\"}}",
+   "generate": "text/x-wiki"
+  },
+  "response": {
+   "result": "12 metre"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+12\", \"unit\": \"http://www.wikidata.org/entity/Q11573\"}}",
+   "generate": "text/plain",
+   "options": "{\"lang\":\"de\"}"
+  },
+  "response": {
+   "result": "12 Meter"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+1234.5\", \"unit\": \"1\"}}",
+   "generate": "text/plain",
+   "options": "{\"lang\":\"de\"}"
+  },
+  "response": {
+   "result": "1.234,5"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"quantity\", \"value\": {\"amount\": \"+0.000001\", \"unit\": \"1\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "0.000001"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"globecoordinate\", \"value\": {\"latitude\": 45.5, \"longitude\": -122.6, \"precision\": 0.1, \"globe\": \"http://www.wikidata.org/entity/Q2\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "45°30'N, 122°36'W"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"globecoordinate\", \"value\": {\"latitude\": 45.5, \"longitude\": -122.6, \"precision\": 0.1, \"globe\": \"http://www.wikidata.org/entity/Q2\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "45°30&apos;N, 122°36&apos;W"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"globecoordinate\", \"value\": {\"latitude\": 45.5, \"longitude\": -122.6, \"precision\": 0.1, \"globe\": \"http://www.wikidata.org/entity/Q2\"}}",
+   "generate": "text/x-wiki"
+  },
+  "response": {
+   "result": "45°30&#39;N, 122°36&#39;W"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"globecoordinate\", \"value\": {\"latitude\": 45.5, \"longitude\": -122.6, \"precision\": 1, \"globe\": \"http://www.wikidata.org/entity/Q2\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "46°N, 123°W"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"globecoordinate\", \"value\": {\"latitude\": 45.51234, \"longitude\": -122.61234, \"precision\": 0.0002777777777777778, \"globe\": \"http://www.wikidata.org/entity/Q2\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "45°30'44\"N, 122°36'44\"W"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"globecoordinate\", \"value\": {\"latitude\": 45.51234, \"longitude\": -122.61234, \"precision\": 0.016666666666666666, \"globe\": \"http://www.wikidata.org/entity/Q2\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "45°31'N, 122°37'W"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"globecoordinate\", \"value\": {\"latitude\": 45.51234, \"longitude\": -122.61234, \"precision\": 0.0001, \"globe\": \"http://www.wikidata.org/entity/Q2\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "45°30'44.3\"N, 122°36'44.3\"W"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"globecoordinate\", \"value\": {\"latitude\": 45.51234, \"longitude\": -122.61234, \"precision\": 1e-06, \"globe\": \"http://www.wikidata.org/entity/Q2\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "45°30'44.424\"N, 122°36'44.424\"W"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"globecoordinate\", \"value\": {\"latitude\": 45.51234, \"longitude\": -122.61234, \"precision\": null, \"globe\": \"http://www.wikidata.org/entity/Q2\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "45°30'44\"N, 122°36'44\"W"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"globecoordinate\", \"value\": {\"latitude\": 0, \"longitude\": 0, \"precision\": 1, \"globe\": \"http://www.wikidata.org/entity/Q2\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "0°N, 0°E"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"Hallo <i>\", \"language\": \"de\"}}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "result": "Hallo <i>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"Hallo <i>\", \"language\": \"de\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "<span lang=\"de\" class=\"wb-monolingualtext-value\">Hallo &lt;i&gt;</span> <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(German)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"Hallo <i>\", \"language\": \"de\"}}",
+   "generate": "text/html; disposition=verbose"
+  },
+  "response": {
+   "result": "<span lang=\"de\" class=\"wb-monolingualtext-value\">Hallo &lt;i&gt;</span> <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(German)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"Hallo <i>\", \"language\": \"de\"}}",
+   "generate": "text/x-wiki"
+  },
+  "response": {
+   "result": "<span lang=\"de\">Hallo &#60;i&#62;</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": 5}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "error": {
+    "code": "param-illegal",
+    "info": "An illegal set of parameters have been used.",
+    "messages": [
+     {
+      "name": "wikibase-api-param-illegal",
+      "parameters": [],
+      "html": "An illegal set of parameters have been used."
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"nonsense\", \"value\": \"x\"}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "error": {
+    "code": "param-illegal",
+    "info": "An illegal set of parameters have been used.",
+    "messages": [
+     {
+      "name": "wikibase-api-param-illegal",
+      "parameters": [],
+      "html": "An illegal set of parameters have been used."
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"value\": \"x\"}",
+   "generate": "text/plain"
+  },
+  "response": {
+   "error": {
+    "code": "baddatavalue",
+    "info": "DataValue type is missing",
+    "messages": [
+     {
+      "name": "wikibase-api-baddatavalue",
+      "parameters": [
+       "DataValue type is missing"
+      ],
+      "html": "DataValue type is missing"
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{",
+   "generate": "text/plain"
+  },
+  "response": {
+   "error": {
+    "code": "baddatavalue",
+    "info": "Failed to decode datavalue",
+    "messages": [
+     {
+      "name": "wikibase-api-baddatavalue",
+      "parameters": [
+       "Failed to decode datavalue"
+      ],
+      "html": "Failed to decode datavalue"
+     }
+    ],
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"x\"}",
+   "generate": "text/plain",
+   "datatype": "time"
+  },
+  "response": {
+   "result": "x"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"x\"}",
+   "generate": "text/plain",
+   "property": "P999999"
+  },
+  "response": {
+   "result": "x (Property P999999 not found, cannot determine the data type to use.)"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"x\"}",
+   "generate": "text/plain",
+   "property": "P569"
+  },
+  "response": {
+   "result": "x (The value's type \"string\" does not match Property's type \"time\".)"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"x\"}",
+   "generate": "text/html",
+   "property": "P569"
+  },
+  "response": {
+   "result": "x <span class=\"error wb-format-error\">The value's type \"string\" does not match Property's type \"time\".</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"x\"}",
+   "generate": "text/x-wiki",
+   "property": "P569"
+  },
+  "response": {
+   "result": "x <span class=\"error wb-format-error\">The value's type \"string\" does not match Property's type \"time\".</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"x\"}",
+   "generate": "text/html",
+   "property": "P999999"
+  },
+  "response": {
+   "result": "x <span class=\"error wb-format-error\">Property P999999 not found, cannot determine the data type to use.</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"x\"}",
+   "generate": "text/plain",
+   "property": "Q42"
+  },
+  "response": {
+   "error": {
+    "code": "internal_api_error_TypeError",
+    "info": "[03d8750b-5c13-4a4c-b45a-4557f25fee6b] Caught exception of type TypeError",
+    "errorclass": "TypeError"
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"a b/c\"}",
+   "generate": "text/html",
+   "property": "P214"
+  },
+  "response": {
+   "result": "<a class=\"wb-external-id external\" href=\"https://viaf.org/en/viaf/a%20b/c\" rel=\"nofollow\">a b/c</a>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"a b/c\"}",
+   "generate": "text/x-wiki",
+   "property": "P214"
+  },
+  "response": {
+   "result": "[https://viaf.org/en/viaf/a%20b/c a b/c]"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"Data:Example.tab\"}",
+   "generate": "text/html",
+   "datatype": "tabular-data"
+  },
+  "response": {
+   "result": "<a class=\"extiw\" href=\"https://commons.wikimedia.org/wiki/Data:Example.tab\">Data:Example.tab</a>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1879-03-14T12:30:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 13, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "+1879-03-14T12:30:00Z<sup class=\"wb-calendar-name\">Gregorian</sup>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1980-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 9, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "1980"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1582-01-01T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "1 January 1582<sup class=\"wb-calendar-name\">Julian</sup>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1990-01-01T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "1 January 1990"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1990-01-01T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "1 January 1990<sup class=\"wb-calendar-name\">Julian</sup>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1990-01-01T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 11, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/plain",
+   "options": "{\"showcalendar\":\"auto\"}"
+  },
+  "response": {
+   "result": "1 January 1990"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1000-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 9, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "1000"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"+1700-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 9, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "1700"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-0044-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 9, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985786\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "44 BCE"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"time\", \"value\": {\"time\": \"-0044-00-00T00:00:00Z\", \"timezone\": 0, \"before\": 0, \"after\": 0, \"precision\": 9, \"calendarmodel\": \"http://www.wikidata.org/entity/Q1985727\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "44 BCE<sup class=\"wb-calendar-name\">Gregorian</sup>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"x\"}",
+   "generate": "text/plain",
+   "property": "P214",
+   "datatype": "string"
+  },
+  "response": {
+   "error": {
+    "code": "invalidparammix",
+    "info": "The parameters \"datatype\" and \"property\" can not be used together.",
+    "docref": "See https://www.wikidata.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+   }
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"string\", \"value\": \"x\"}",
+   "generate": "text/plain",
+   "options": "{"
+  },
+  "response": {
+   "result": "x"
+  }
+ }
+]

@@ -2,7 +2,8 @@
 //! editor wants it and handing the difference to [`crate::edit`]: `wbeditentity`,
 //! `wbcreateclaim`, `wbsetclaim`, `wbremoveclaims`, `wbsetlabel`, `wbsetdescription`,
 //! `wbsetaliases`, `wbsetqualifier`, `wbremovequalifiers`, `wbsetreference`,
-//! `wbremovereferences`. Every one is POST-only, takes `token`, `summary`, `tags`, `bot`
+//! `wbremovereferences`; and, through [`super::sitelinks`], `wbsetsitelink` and
+//! `wblinktitles`. Every one is POST-only, takes `token`, `summary`, `tags`, `bot`
 //! and `baserevid`, and answers with `success: 1` and the new `lastrevid`.
 
 use std::collections::BTreeMap;
@@ -26,24 +27,20 @@ use crate::response::{ApiError, ApiResponse};
 use scatter_wikibase_ids::TriplespaceId as _;
 
 /// The subject of a write and what it was before.
-struct Subject {
-    id: EntityId,
-    before: Option<Current>,
+pub(super) struct Subject {
+    pub(super) id: EntityId,
+    pub(super) before: Option<Current>,
     /// The state the edit starts from: the resolved state, or an empty entity for a new
     /// or absent one.
-    base: Entity,
+    pub(super) base: Entity,
 }
 
-fn no_such_entity(id: &str) -> ApiError {
-    ApiError::new(
-        "no-such-entity",
-        format!("Could not find an entity with the ID \"{id}\"."),
-    )
-    .with("id", json!(id))
+pub(crate) fn no_such_entity(id: &str) -> ApiError {
+    ApiError::says("no-such-entity", "wikibase-api-no-such-entity", &[&id]).with("id", json!(id))
 }
 
 /// Loads an existing subject; a valid keyed ID no graph holds starts empty (0009 §4).
-async fn existing(ctx: &Ctx, id: EntityId) -> Result<Subject, ApiError> {
+pub(super) async fn existing(ctx: &Ctx, id: EntityId) -> Result<Subject, ApiError> {
     let before = edit::current(ctx, &id).await?;
     // An entity the caller may not read does not exist for it (09 §5.3); one it may read
     // is edited under the ACLs along its chain (09 §4.4, §5.5).
@@ -128,16 +125,11 @@ async fn enforce_new(ctx: &Ctx, entity_type: &EntityType) -> Result<(), ApiError
 }
 
 /// The entity a statement GUID names.
-fn guid_entity(guid: &str) -> Result<(StatementId, EntityId), ApiError> {
-    let sid = StatementId::parse(guid).map_err(|e| {
-        ApiError::new(
-            "invalid-guid",
-            format!("Invalid claim GUID \"{guid}\": {e}"),
-        )
-    })?;
+pub(crate) fn guid_entity(guid: &str) -> Result<(StatementId, EntityId), ApiError> {
+    let sid = StatementId::parse(guid).map_err(|e| invalid_guid(guid, &e))?;
     let id = sid
         .entity_id()
-        .ok_or_else(|| ApiError::new("invalid-guid", format!("\"{guid}\" names no entity.")))?;
+        .ok_or_else(|| invalid_guid(guid, &"it names no entity."))?;
     Ok((sid, id))
 }
 
@@ -149,18 +141,41 @@ fn statement_mut<'a>(e: &'a mut Entity, guid: &StatementId) -> Option<&'a mut St
 }
 
 fn no_such_claim(guid: &str) -> ApiError {
-    ApiError::new(
-        "no-such-claim",
-        format!("Could not find a claim with the GUID \"{guid}\"."),
-    )
+    ApiError::says("no-such-claim", "wikibase-api-no-such-claim", &[&guid])
 }
 
 /// `no-such-qualifier` or `no-such-reference`: the statement has none with that hash.
 fn no_such(what: &str, hash: &str) -> ApiError {
-    ApiError::new(
-        format!("no-such-{what}"),
-        format!("The statement has no {what} with the hash \"{hash}\"."),
-    )
+    let key = match what {
+        "reference" => "wikibase-api-no-such-reference",
+        _ => "ts-apierror-no-such-qualifier",
+    };
+    ApiError::says(format!("no-such-{what}"), key, &[&hash])
+}
+
+/// `invalid-guid`: a statement ID that is none, and why.
+fn invalid_guid(guid: &str, why: &dyn std::fmt::Display) -> ApiError {
+    ApiError::says("invalid-guid", "wikibase-api-invalid-guid", &[&guid, why])
+}
+
+/// `invalid-snak`, and why.
+fn invalid_snak(why: &str) -> ApiError {
+    ApiError::says("invalid-snak", "wikibase-api-invalid-snak", &[&why])
+}
+
+/// `invalid-claim`, and why.
+fn invalid_claim(why: &str) -> ApiError {
+    ApiError::says("invalid-claim", "ts-apierror-invalid-claim", &[&why])
+}
+
+/// `invalid-json`, and why.
+fn invalid_json(why: &str) -> ApiError {
+    ApiError::says("invalid-json", "wikibase-api-invalid-json", &[&why])
+}
+
+/// `not-recognized`, and what.
+fn not_recognized(what: &str) -> ApiError {
+    ApiError::says("not-recognized", "wikibase-api-not-recognized", &[&what])
 }
 
 /// The hasher for an entity's own hashes.
@@ -292,10 +307,7 @@ async fn canonical_keyed_values(ctx: &Ctx, entity: &mut Entity) -> Result<(), Ap
     canonical_scheme_statements(entity, &scheme_properties)?;
     let schemes = key_schemes_for(ctx, entity, &scheme_properties).await?;
     let refuse = |property: &EntityId, id: &EntityId, why: String| {
-        ApiError::new(
-            "invalid-snak",
-            format!("`{id}` is not a value `{property}` takes: {why}"),
-        )
+        invalid_snak(&format!("`{id}` is not a value `{property}` takes: {why}"))
     };
     for statement in entity.statements.values_mut().flatten() {
         let mut touched = false;
@@ -370,7 +382,7 @@ async fn canonical_keyed_values(ctx: &Ctx, entity: &mut Entity) -> Result<(), Ap
 
 /// [`save`], with `extra` operations written after the edit's in the same change set: a
 /// new item's `same-as` (05 §6.6).
-async fn save_with(
+pub(super) async fn save_with(
     ctx: &Ctx,
     subject: &Subject,
     after: &Entity,
@@ -392,6 +404,7 @@ async fn save_with(
     // A write to a statement projected onto the entity goes to its source (06 §7.6).
     let overrides =
         edit::guard_derived(ctx, &subject.id, subject.before.as_ref(), &mut stored).await?;
+    super::sitelinks::settle(ctx, subject, &mut stored, &extra).await?;
     let after = &stored;
     // A mirror's statement is corrected or replaced, never rewritten (18 §2.5).
     if let Some(before) = &subject.before {
@@ -516,6 +529,8 @@ pub async fn run(ctx: &mut Ctx, action: &str) -> Result<ApiResponse, ApiError> {
         "wbremovequalifiers" => wbremovequalifiers(ctx, &meta).await,
         "wbsetreference" => wbsetreference(ctx, &meta).await,
         "wbremovereferences" => wbremovereferences(ctx, &meta).await,
+        "wbsetsitelink" => super::sitelinks::wbsetsitelink(ctx, &meta).await,
+        "wblinktitles" => super::sitelinks::wblinktitles(ctx, &meta).await,
         other => Err(ApiError::bad_value("action", other)),
     }
 }
@@ -597,8 +612,76 @@ pub async fn reserve(
 /// `signing.reservation_ttl` where nothing sets it: the registry's 48 hours.
 const DEFAULT_RESERVATION_TTL: std::time::Duration = std::time::Duration::from_hours(48);
 
-/// The subject named by `id` / `new` (and not by `site`+`title`).
-async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool), ApiError> {
+/// A subject that does not exist yet, of a type the caller may create: under `reserved`,
+/// an ID they hold, or a newly minted one.
+pub(super) async fn new_subject(
+    ctx: &Ctx,
+    entity_type: EntityType,
+    reserved: Option<EntityId>,
+) -> Result<Subject, ApiError> {
+    // A new entity asks `createpage` as well as the `edit` every write asks: taking
+    // `createpage` from a group stops its members creating entities too (0016 A54).
+    ctx.caller.require("createpage")?;
+    // Wikibase's right for a new property (0016 §2), which `Special:NewProperty`
+    // also asks for.
+    if entity_type == EntityType::Property {
+        ctx.caller.require("property-create")?;
+    }
+    // A new entity is created inside its namespace, the local graph and the tenant,
+    // whose ACLs may restrict it (09 §4.4). It is checked there before an ID is
+    // minted, so a refused create takes none.
+    enforce_new(ctx, &entity_type).await?;
+    let id = if let Some(id) = reserved {
+        // Refused here before anything is built; the write gives the reservation up
+        // in its own unit of work, which is what decides (`edit::commit`).
+        let actor = ctx.caller.identity.actor_key.as_deref().unwrap_or_default();
+        let held = triplespace_api_ingest::reservations::holds(
+            ctx.db(),
+            &ctx.tenant.slug,
+            actor,
+            &id,
+            std::time::SystemTime::now(),
+        )
+        .await
+        .map_err(ApiError::internal)?;
+        if !held {
+            if !super::credential_requests::reserves(ctx, id.as_str()).await? {
+                return Err(edit::not_reserved(&id));
+            }
+            // 0122 A20; 25 §4.3: another issuer has carried the request out. The
+            // award stands as it is, and this issuer is told so by name.
+            let there = super::entities::entity_json(ctx, &id, id.as_str()).await?;
+            if there.get("missing").is_none() {
+                return Err(super::credential_requests::awarded(id.as_str()));
+            }
+        }
+        id
+    } else {
+        let mut cx = scatter_projection::Backend::begin(ctx.app.store()).await?;
+        let id = scatter_ingest::write::mint_entity_id(
+            ctx.app.store(),
+            &mut cx,
+            &ctx.tenant.slug,
+            entity_type.name(),
+        )
+        .await
+        .map_err(ApiError::internal)?;
+        scatter_projection::Backend::commit(ctx.app.store(), cx).await?;
+        id
+    };
+    let mut base = Entity::new(id.clone(), entity_type);
+    if base.entity_type == EntityType::Property {
+        base.datatype = Some(DataType::String);
+    }
+    Ok(Subject {
+        id,
+        before: None,
+        base,
+    })
+}
+
+/// The subject named by `id`, by `site` and `title`, or made for `new`.
+pub(super) async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool), ApiError> {
     if let Some(kind) = ctx.params.get("new") {
         let entity_type = match kind {
             "item" => EntityType::Item,
@@ -611,94 +694,39 @@ async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool), ApiError> 
             .get("id")
             .map(|id| reserved_id(id, &entity_type))
             .transpose()?;
-        // A new entity asks `createpage` as well as the `edit` every write asks: taking
-        // `createpage` from a group stops its members creating entities too (0016 A54).
-        ctx.caller.require("createpage")?;
-        // Wikibase's right for a new property (0016 §2), which `Special:NewProperty`
-        // also asks for.
-        if entity_type == EntityType::Property {
-            ctx.caller.require("property-create")?;
-        }
-        // A new entity is created inside its namespace, the local graph and the tenant,
-        // whose ACLs may restrict it (09 §4.4). It is checked there before an ID is
-        // minted, so a refused create takes none.
-        enforce_new(ctx, &entity_type).await?;
-        let id = if let Some(id) = reserved {
-            // Refused here before anything is built; the write gives the reservation up
-            // in its own unit of work, which is what decides (`edit::commit`).
-            let actor = ctx.caller.identity.actor_key.as_deref().unwrap_or_default();
-            let held = triplespace_api_ingest::reservations::holds(
-                ctx.db(),
-                &ctx.tenant.slug,
-                actor,
-                &id,
-                std::time::SystemTime::now(),
-            )
-            .await
-            .map_err(ApiError::internal)?;
-            if !held {
-                if !super::credential_requests::reserves(ctx, id.as_str()).await? {
-                    return Err(edit::not_reserved(&id));
-                }
-                // 0122 A20; 25 §4.3: another issuer has carried the request out. The
-                // award stands as it is, and this issuer is told so by name.
-                let there = super::entities::entity_json(ctx, &id, id.as_str()).await?;
-                if there.get("missing").is_none() {
-                    return Err(super::credential_requests::awarded(id.as_str()));
-                }
-            }
-            id
-        } else {
-            let mut cx = scatter_projection::Backend::begin(ctx.app.store()).await?;
-            let id = scatter_ingest::write::mint_entity_id(
-                ctx.app.store(),
-                &mut cx,
-                &ctx.tenant.slug,
-                entity_type.name(),
-            )
-            .await
-            .map_err(ApiError::internal)?;
-            scatter_projection::Backend::commit(ctx.app.store(), cx).await?;
-            id
-        };
-        let mut base = Entity::new(id.clone(), entity_type);
-        if base.entity_type == EntityType::Property {
-            base.datatype = Some(DataType::String);
-        }
-        return Ok((
-            Subject {
-                id,
-                before: None,
-                base,
-            },
-            true,
-        ));
+        return Ok((new_subject(ctx, entity_type, reserved).await?, true));
     }
-    if ctx.params.get("site").is_some() || ctx.params.get("title").is_some() {
-        return Err(ApiError::new(
-            "param-illegal",
-            "Lookup by site and title is not served; use id.",
-        ));
-    }
-    let id = parse_id(ctx.params.required("id")?)?;
+    let id = match (
+        ctx.params.get("id"),
+        ctx.params.get("site"),
+        ctx.params.get("title"),
+    ) {
+        (Some(id), None, None) => parse_id(id)?,
+        (None, Some(site), Some(title)) => super::sitelinks::subject_of(ctx, site, title).await?,
+        _ => {
+            return Err(ApiError::new(
+                "param-illegal",
+                "Either provide the item \"id\" or pairs of \"site\" and \"title\" for a corresponding page.",
+            ));
+        }
+    };
     Ok((existing(ctx, id).await?, false))
 }
 
 /// `wbeditentity`.
 async fn wbeditentity(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
-    let data: Value = serde_json::from_str(ctx.params.required("data")?).map_err(|e| {
-        ApiError::new(
-            "invalid-json",
-            format!("The \"data\" parameter is not valid JSON: {e}"),
-        )
-    })?;
+    let data: Value = serde_json::from_str(ctx.params.required("data")?)
+        .map_err(|e| invalid_json(&format!("The \"data\" parameter is not valid JSON: {e}")))?;
     let Value::Object(data) = data else {
-        return Err(ApiError::new(
-            "not-recognized",
+        return Err(not_recognized(
             "The \"data\" parameter must be a JSON object.",
         ));
     };
-    check_badges(ctx, &data).await?;
+    check_badges(ctx, &badges_named(&data)?).await?;
+    let schemes = match data.get("sitelinks") {
+        Some(_) => super::sitelinks::schemes(ctx).await?,
+        None => Vec::new(),
+    };
     let (subject, is_new) = subject_from_id_or_new(ctx).await?;
     let h = hasher(ctx, &subject.id);
     let mut current: Value = if ctx.params.flag("clear") || is_new {
@@ -708,14 +736,9 @@ async fn wbeditentity(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiErro
     } else {
         subject.base.to_value(Form::Wikibase(&h))
     };
-    merge_edit_data(&mut current, &data, &subject.id)?;
+    merge_edit_data(&mut current, &data, &subject.id, &schemes)?;
     let after = Entity::from_value(current)
-        .map_err(|e| {
-            ApiError::new(
-                "invalid-json",
-                format!("The edited entity is not valid: {e}"),
-            )
-        })?
+        .map_err(|e| invalid_json(&format!("The edited entity is not valid: {e}")))?
         .entity;
     let extra = same_as_new(ctx, &subject, is_new)
         .await?
@@ -770,23 +793,7 @@ async fn same_as_new(
 /// Refuses a sitelink whose `badges` name an item that is not a `stored` badge of the
 /// tenant's badge registry, as Wikibase refuses an item not in `badgeItems` (06 §4.1;
 /// implements 0114 §5 (A1)).
-async fn check_badges(ctx: &Ctx, data: &Map<String, Value>) -> Result<(), ApiError> {
-    let Some(links) = data.get("sitelinks") else {
-        return Ok(());
-    };
-    let named: Vec<String> = term_items(links)
-        .iter()
-        .filter(|l| !is_remove(l))
-        .flat_map(|l| {
-            l.get("badges")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .collect();
+pub(super) async fn check_badges(ctx: &Ctx, named: &[EntityId]) -> Result<(), ApiError> {
     if named.is_empty() {
         return Ok(());
     }
@@ -795,16 +802,31 @@ async fn check_badges(ctx: &Ctx, data: &Map<String, Value>) -> Result<(), ApiErr
         .map_err(ApiError::internal)?
         .map_err(|e| ApiError::new("ts-badges-local", format!("badges.local: {e}")))?;
     let allowed = registry.stored();
-    for badge in named {
-        let ok = EntityId::parse(&badge).is_ok_and(|id| allowed.contains(&id));
-        if !ok {
-            return Err(ApiError::new(
-                "not-badge",
-                format!("Only items specified in the config can be badges: {badge}."),
-            ));
-        }
+    match named.iter().find(|b| !allowed.contains(b)) {
+        Some(badge) => Err(not_badge(badge.as_str())),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+fn not_badge(badge: &str) -> ApiError {
+    ApiError::new(
+        "not-badge",
+        format!("Only items specified in the config can be badges: {badge}."),
+    )
+}
+
+/// The badges the `sitelinks` of `wbeditentity`'s `data` name, removed links aside.
+fn badges_named(data: &Map<String, Value>) -> Result<Vec<EntityId>, ApiError> {
+    data.get("sitelinks")
+        .map(term_items)
+        .unwrap_or_default()
+        .iter()
+        .filter(|l| !is_remove(l))
+        .filter_map(|l| l.get("badges").and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|b| EntityId::parse(b).map_err(|_| not_badge(b)))
+        .collect()
 }
 
 fn is_remove(v: &Value) -> bool {
@@ -817,6 +839,7 @@ fn merge_edit_data(
     current: &mut Value,
     data: &Map<String, Value>,
     id: &EntityId,
+    schemes: &[String],
 ) -> Result<(), ApiError> {
     let Value::Object(cur) = current else {
         return Err(ApiError::internal("entity JSON is not an object"));
@@ -830,10 +853,7 @@ fn merge_edit_data(
                 };
                 for item in term_items(value) {
                     let Some(lang) = item.get("language").and_then(Value::as_str) else {
-                        return Err(ApiError::new(
-                            "not-recognized",
-                            format!("A {key} entry has no language."),
-                        ));
+                        return Err(not_recognized(&format!("A {key} entry has no language.")));
                     };
                     if is_remove(&item) || item.get("value").and_then(Value::as_str) == Some("") {
                         terms.remove(lang);
@@ -916,10 +936,7 @@ fn merge_edit_data(
                         .cloned()
                         .collect(),
                     _ => {
-                        return Err(ApiError::new(
-                            "not-recognized",
-                            "\"claims\" must be an array or an object.",
-                        ));
+                        return Err(not_recognized("\"claims\" must be an array or an object."));
                     }
                 };
                 for claim in items {
@@ -945,10 +962,7 @@ fn merge_edit_data(
                     let Some(property) =
                         claim.pointer("/mainsnak/property").and_then(Value::as_str)
                     else {
-                        return Err(ApiError::new(
-                            "invalid-claim",
-                            "A claim has no main snak property.",
-                        ));
+                        return Err(invalid_claim("A claim has no main snak property."));
                     };
                     let mut claim = claim.clone();
                     if guid.is_none()
@@ -976,18 +990,8 @@ fn merge_edit_data(
             }
             "sitelinks" => {
                 let links = cur.entry("sitelinks").or_insert_with(|| json!({}));
-                let Value::Object(links) = links else {
-                    continue;
-                };
-                for item in term_items(value) {
-                    let Some(site) = item.get("site").and_then(Value::as_str) else {
-                        continue;
-                    };
-                    if is_remove(&item) || item.get("title").and_then(Value::as_str) == Some("") {
-                        links.remove(site);
-                    } else {
-                        links.insert(site.to_string(), item.clone());
-                    }
+                if let Value::Object(links) = links {
+                    super::sitelinks::merge(links, value, schemes)?;
                 }
             }
             "datatype" => {
@@ -1003,10 +1007,9 @@ fn merge_edit_data(
             }
             "type" | "pageid" | "ns" | "title" | "lastrevid" | "modified" => {}
             other => {
-                return Err(ApiError::new(
-                    "not-recognized",
-                    format!("Unknown key in \"data\": {other}."),
-                ));
+                return Err(not_recognized(&format!(
+                    "Unknown key in \"data\": {other}."
+                )));
             }
         }
     }
@@ -1041,17 +1044,14 @@ async fn snak_from_params(
     let kind = match snaktype {
         "value" => {
             let text = value.ok_or_else(|| ApiError::missing_param("value"))?;
-            let v: Value = serde_json::from_str(text).map_err(|e| {
-                ApiError::new("invalid-snak", format!("\"value\" is not valid JSON: {e}"))
-            })?;
+            let v: Value = serde_json::from_str(text)
+                .map_err(|e| invalid_snak(&format!("\"value\" is not valid JSON: {e}")))?;
             let vt = datatype
                 .as_ref()
                 .and_then(DataType::value_type)
                 .map_or("string", |t| t.name());
-            let dv: DataValue =
-                serde_json::from_value(json!({"value": v, "type": vt})).map_err(|e| {
-                    ApiError::new("invalid-snak", format!("The value does not fit {vt}: {e}"))
-                })?;
+            let dv: DataValue = serde_json::from_value(json!({"value": v, "type": vt}))
+                .map_err(|e| invalid_snak(&format!("The value does not fit {vt}: {e}")))?;
             SnakKind::Value(dv)
         }
         "somevalue" => SnakKind::SomeValue,
@@ -1175,20 +1175,16 @@ async fn wbcreateclaim(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiErr
 /// `wbsetclaim`.
 async fn wbsetclaim(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
     let claim: Value = serde_json::from_str(ctx.params.required("claim")?)
-        .map_err(|e| ApiError::new("invalid-claim", format!("\"claim\" is not valid JSON: {e}")))?;
+        .map_err(|e| invalid_claim(&format!("\"claim\" is not valid JSON: {e}")))?;
     let guid_text = claim
         .get("id")
         .and_then(Value::as_str)
-        .ok_or_else(|| ApiError::new("invalid-claim", "\"claim\" needs an \"id\"."))?
+        .ok_or_else(|| invalid_claim("\"claim\" needs an \"id\"."))?
         .to_string();
     let (guid, id) = guid_entity(&guid_text)?;
     let subject = existing(ctx, id).await?;
-    let mut statement: Statement = serde_json::from_value(claim).map_err(|e| {
-        ApiError::new(
-            "invalid-claim",
-            format!("\"claim\" is not a statement: {e}"),
-        )
-    })?;
+    let mut statement: Statement = serde_json::from_value(claim)
+        .map_err(|e| invalid_claim(&format!("\"claim\" is not a statement: {e}")))?;
     statement.id = Some(guid.clone());
     let mut after = subject.base.clone();
     let property = statement.mainsnak.property.clone();
@@ -1455,7 +1451,7 @@ async fn wbremovequalifiers(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, A
 async fn wbsetreference(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
     let (guid, id) = guid_entity(ctx.params.required("statement")?)?;
     let snaks: Value = serde_json::from_str(ctx.params.required("snaks")?)
-        .map_err(|e| ApiError::new("invalid-snak", format!("\"snaks\" is not valid JSON: {e}")))?;
+        .map_err(|e| invalid_snak(&format!("\"snaks\" is not valid JSON: {e}")))?;
     let mut groups = SnakGroups::new();
     let order: Vec<String> = ctx
         .params
@@ -1479,10 +1475,7 @@ async fn wbsetreference(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiEr
             m
         }
         _ => {
-            return Err(ApiError::new(
-                "invalid-snak",
-                "\"snaks\" must be an object or an array.",
-            ));
+            return Err(invalid_snak("\"snaks\" must be an object or an array."));
         }
     };
     let keys: Vec<String> = if order.is_empty() {
@@ -1495,7 +1488,7 @@ async fn wbsetreference(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiEr
             continue;
         };
         let parsed: Vec<Snak> = serde_json::from_value(list.clone())
-            .map_err(|e| ApiError::new("invalid-snak", format!("snaks of {p}: {e}")))?;
+            .map_err(|e| invalid_snak(&format!("snaks of {p}: {e}")))?;
         groups.entry(parse_id(&p)?).or_default().extend(parsed);
     }
     let reference = Reference {
@@ -1593,17 +1586,17 @@ mod tests {
         let id = EntityId::parse("Q6").unwrap();
         let mut cur = json!({"claims": {"P1": [st("Q6$a", "P1", "a"), st("Q6$b", "P1", "b"), st("Q6$c", "P1", "c")]}});
         let data = json!({"claims": [st("Q6$a", "P1", "A")]});
-        merge_edit_data(&mut cur, data.as_object().unwrap(), &id).unwrap();
+        merge_edit_data(&mut cur, data.as_object().unwrap(), &id, &[]).unwrap();
         assert_eq!(ids(&cur, "P1"), vec!["Q6$a=A", "Q6$b=b", "Q6$c=c"]);
         // Removed, changed and added in one edit.
         let data = json!({"claims": [{"id": "Q6$b", "remove": ""}, st("Q6$c", "P1", "C"),
             {"mainsnak": {"snaktype": "value", "property": "P1", "datatype": "string",
                 "datavalue": {"type": "string", "value": "d"}}}]});
-        merge_edit_data(&mut cur, data.as_object().unwrap(), &id).unwrap();
+        merge_edit_data(&mut cur, data.as_object().unwrap(), &id, &[]).unwrap();
         assert_eq!(ids(&cur, "P1"), vec!["Q6$a=A", "Q6$c=C", "new=d"]);
         // A statement moved to another property goes to the end of that group.
         let data = json!({"claims": [st("Q6$a", "P2", "moved")]});
-        merge_edit_data(&mut cur, data.as_object().unwrap(), &id).unwrap();
+        merge_edit_data(&mut cur, data.as_object().unwrap(), &id, &[]).unwrap();
         assert_eq!(ids(&cur, "P2"), vec!["Q6$a=moved"]);
         assert_eq!(ids(&cur, "P1"), vec!["Q6$c=C", "new=d"]);
     }

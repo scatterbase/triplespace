@@ -28,7 +28,7 @@ Property IDs differ between Wikibases, so shape detection and the rank rules ref
 
 ### 1.2 Roles bound by other ADRs
 
-*Sources: [0003](../decisions/0003-statement-ui.md) §7; [0048](../decisions/0048-notation.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A4; [0110](../decisions/0110-remote-pages-and-revisions.md) A7; [0114](../decisions/0114-badges.md) §2; [0116](../decisions/0116-inverse-properties.md) §1, §3, §9, §10.*
+*Sources: [0003](../decisions/0003-statement-ui.md) §7; [0048](../decisions/0048-notation.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A4; [0110](../decisions/0110-remote-pages-and-revisions.md) A7; [0114](../decisions/0114-badges.md) §2; [0116](../decisions/0116-inverse-properties.md) §1, §3, §9, §10; [0003](../decisions/0003-statement-ui.md) A28.*
 
 Other ADRs bind further roles the same way:
 
@@ -41,7 +41,8 @@ Other ADRs bind further roles the same way:
 - `key-scheme`, the property that restricts which keys a property of a keyed data type takes: a `wikibase-notation` property's notation schemes, a `wikibase-remote` property's host, site and kind ([0048](../decisions/0048-notation.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A7, in [04](04-entities-and-identifiers.md) §3.9);
 - `revision-of`, the `wikibase-remote` property that says which page a remote revision key belongs to ([0110](../decisions/0110-remote-pages-and-revisions.md) A4, in [04](04-entities-and-identifiers.md) §3.11);
 - `instance-of` and `subclass-of`, the class statements a `class` badge is read from (`WDP31` and `WDP279` on an instance that mirrors Wikidata) ([0114](../decisions/0114-badges.md) §2, in §6.2);
-- `inverse-property`, the property whose statements on a property declare its inverses (Wikidata's P1696); `subproperty-of`, the property that declares the wider property a property narrows (Wikidata's P1647); `transitive-class`, the item that is the class of transitive properties; and `inferred-from` and `inferred-from-statement`, the properties of the reference that names a projected statement's source entity (Wikidata's P3452) and source statement ([0116](../decisions/0116-inverse-properties.md) §1, §3, §9, §10, in §7).
+- `inverse-property`, the property whose statements on a property declare its inverses (Wikidata's P1696); `subproperty-of`, the property that declares the wider property a property narrows (Wikidata's P1647); `transitive-class`, the item that is the class of transitive properties; and `inferred-from` and `inferred-from-statement`, the properties of the reference that names a projected statement's source entity (Wikidata's P3452) and source statement ([0116](../decisions/0116-inverse-properties.md) §1, §3, §9, §10, in §7);
+- `formatter-url`, the property whose value on another property says where its external identifiers link to, with `$1` for the identifier (Wikidata's P1630; [0003](../decisions/0003-statement-ui.md) A28). `wbformatvalue` ([18](18-api.md) §2.3) and a statement's value cell link an `external-id` through it: by the first value of best rank that is an `http` or `https` URL, with the identifier percent-encoded. An identifier whose property has none is plain text. Not built yet.
 
 ### 1.3 Writing a binding
 
@@ -55,7 +56,7 @@ What is built is the tenant's record and the readers that need it. The instance-
 
 ### 1.4 The role map in `siteinfo`
 
-*Sources: [0003](../decisions/0003-statement-ui.md) A22.*
+*Sources: [0003](../decisions/0003-statement-ui.md) A22; [0003](../decisions/0003-statement-ui.md) A28.*
 
 `meta=siteinfo&siprop=triplespace` reports the tenant's role map as `roles`: an object of role names, each with the list of property IDs that play it ([18](18-api.md) §2.2).
 
@@ -64,7 +65,7 @@ What is built is the tenant's record and the readers that need it. The instance-
 ```
 
 - A role's list holds first the properties the tenant's `role` record binds (§1.3), in the record's order, whatever the role is for.
-- For each role of the statement UI (§1.1) it then holds Wikidata's property in its mirrored form, once for each registry provider that copies Wikidata's properties, so `WDP585` plays `time-point` without anyone binding it. A tenant's binding adds to these; it does not replace them.
+- For each role of the statement UI (§1.1), and for `formatter-url` (§1.2), it then holds Wikidata's property in its mirrored form, once for each registry provider that copies Wikidata's properties, so `WDP585` plays `time-point` without anyone binding it. A tenant's binding adds to these; it does not replace them.
 - A role with no property is left out.
 
 The site reads the role map from here and keeps no copy: shape detection ([19](19-site-ui.md) §4.3) takes the statement UI's roles from `roles` and passes over the others. Where an API reports none, as a stock Wikibase or an earlier Triplespace does, no property plays a role, and groups take the shapes that need none (Table, Chips, List). The field arrived with `api_version` 7. A private tenant does not report it to an outsider.
@@ -203,11 +204,11 @@ The lookup never guesses: any case but the first shows a page. The site reads th
 
 ### 3.4 Where resolvers appear
 
-*Sources: [0029](../decisions/0029-resolver-namespaces.md) §4.*
+*Sources: [0029](../decisions/0029-resolver-namespaces.md) §4; [0003](../decisions/0003-statement-ui.md) A28.*
 
 - **Titles and links.** `[[DOI:10.1000/xyz]]` in a document page or a post ([10](10-pages-and-content-models.md), [14](14-discussions.md)) links to the resolver page and renders, where the lookup is unique, with the target entity's label. A `page_link` row records the link with the resolver title as its target, since the target entity may change as data changes.
 - **Search** ([19](19-site-ui.md)). Input that normalizes to a valid key of some resolver gets a "Go to" suggestion beside the keyed-type and ID suggestions the title resolver already offers ([04](04-entities-and-identifiers.md) §2.1), labelled with the resolver: "Go to the item with DOI 10.1000/xyz".
-- **The entity page.** A statement whose property is bound to a resolver shows the external link (the value cell already does this for `external-id` formatter URLs, [19](19-site-ui.md)) and a **permalink** in the resolver form, `DOI:10.1000/xyz`, which is the citable address for "the item with this DOI, whatever its ID".
+- **The entity page.** A statement whose property is bound to a resolver shows the external link (as the value cell will for an `external-id` whose property has a formatter URL, §1.2) and a **permalink** in the resolver form, `DOI:10.1000/xyz`, which is the citable address for "the item with this DOI, whatever its ID".
 - **RDF.** Nothing. A resolver page has no document node and emits no triples; the DOI is already in the main graph as the value of its property, with Wikibase's normalized form (`wdtn:`) carrying the external IRI ([wikibase-compat.md §5.5](../api/wikibase-compat.md)).
 
 ### 3.5 A resolver bound to sitelinks
@@ -247,7 +248,7 @@ Nothing else is folded: `/Foo` and `/Foo/` are different URLs, as they are to th
 **The site ID of a sitelink is its host**, in A-label form: `en.wikipedia.org`, `collections.example.museum`. This keeps both Wikibase invariants, with the host in place of the site:
 
 - **An item has at most one sitelink per host.** Writing a second is a `sitelink-conflict`, as Wikibase reports it. An item that needs two pages on one host says so with statements, not sitelinks.
-- **A normalized URL belongs to at most one item.** Writing it on a second item is the same error, naming the first. The check reads the resolved view, so a local write that collides with a mirrored link on another item is refused naming that item; how the resolved view decides between graphs that disagree is §4.5.
+- **A normalized URL belongs to at most one item.** Writing it on a second item is the same error, naming the first. The check reads the resolved view, so a local write that collides with a mirrored link on another item is refused naming that item; how the resolved view decides between graphs that disagree is §4.5. An item the subject is the same thing as (its cluster's, or a `same-as` in the same edit) shares its pages and is no conflict; a deleted item holds no page; and an item the caller may not read holds its page all the same, and the refusal does not name it ([09](09-security-and-moderation.md) §5.3). Only links an edit adds or changes are checked, so an edit of something else is never refused for what a sync brought. The check is made before the write, not in its unit of work: two edits at the same moment can each give one page to an item, and the lookup then decides between them as §4.5 says ([0026](../decisions/0026-sitelinks.md) A11).
 
 A sitelink to another tenant's or instance's entity page is a plain sitelink, asserting nothing about identity, like a link to any page. An editor who means "this is Librarybase's Q6" writes `same-as` to `LBQ6` ([04](04-entities-and-identifiers.md) §4.3, [08](08-tenants-and-instances.md) §4.1); the two are different statements and the UI does not convert one into the other.
 
@@ -264,7 +265,7 @@ A sitelink to another tenant's or instance's entity page is a plain sitelink, as
 | Article path | `/wiki/$1` |
 | Language | `en` |
 
-The defaults ship in `docs/registry/sites.toml` ([23](23-configuration-and-registry.md) §4.1), generated from Wikimedia's site matrix by `tools/sites_gen.py` and committed ([0110](../decisions/0110-remote-pages-and-revisions.md) §5). They are every public wiki the matrix lists, closed and fishbowl wikis included and private wikis left out, with the database name as site ID, the article path `/wiki/$1`, the site's language, and as group the project family (`wikipedia` for the matrix's `wiki`) or `special`. Refreshing them is running the script, reading the diff and committing it; nothing fetches the matrix while the instance runs. The same entries are the `wikimedia` host's site list, from which remote keys take their links ([04](04-entities-and-identifiers.md) §3.11). A tenant adds aliases for other MediaWiki hosts as `config` records of kind `site-alias` ([23](23-configuration-and-registry.md) §2.2). Where a host has an alias, the JSON `sitelinks` map is keyed by the alias's site ID and the entry carries the title in MediaWiki form; where it has none, the map is keyed by the host and `title` is the URL's path, query and fragment. Every entry carries `url`, as Wikibase's JSON already does. Input accepts either form everywhere.
+The defaults ship in `docs/registry/sites.toml` ([23](23-configuration-and-registry.md) §4.1), generated from Wikimedia's site matrix by `tools/sites_gen.py` and committed ([0110](../decisions/0110-remote-pages-and-revisions.md) §5). They are every public wiki the matrix lists, closed and fishbowl wikis included and private wikis left out, with the database name as site ID, the article path `/wiki/$1`, the site's language, and as group the project family (`wikipedia` for the matrix's `wiki`) or `special`. Refreshing them is running the script, reading the diff and committing it; nothing fetches the matrix while the instance runs. The same entries are the `wikimedia` host's site list, from which remote keys take their links ([04](04-entities-and-identifiers.md) §3.11). A tenant adds aliases for other MediaWiki hosts as `config` records of kind `site-alias` ([23](23-configuration-and-registry.md) §2.2). Where a host has an alias, the JSON `sitelinks` map is keyed by the alias's site ID and the entry carries the title in MediaWiki form; where it has none, the map is keyed by the host and `title` is the URL's path, query and fragment. Every entry carries `url`, as Wikibase's JSON already does. Input accepts either form everywhere. A record keeps the `url` only where the site and title do not give it back: another scheme than `https`, a port, or a page of an aliased host outside its article path ([0026](../decisions/0026-sitelinks.md) A12). A title given for an aliased site is stored as MediaWiki writes it, with spaces for underscores and its first letter upper-cased, except on the Wiktionaries and the Lojban Wikipedia, whose titles are case-sensitive; the site itself is not asked, so a redirect there is not followed and a page that does not exist can be linked.
 
 A tenant registers a site alias for its own host too (§4.6).
 
@@ -295,7 +296,7 @@ The sitelink row of the reconciliation table ([0002](../decisions/0002-source-gr
 |---|---|
 | Sitelinks | Union by normalized URL across graphs. Where two graphs give one host different URLs for the same entity, the local graph wins, then the provider order of [04](04-entities-and-identifiers.md) §4.4. Badges are the union. A local `override` may suppress or replace a mirrored sitelink ([0002](../decisions/0002-source-graphs-and-mass-ingest.md) §8.2) |
 
-**One URL across entities.** Where two entities hold one normalized URL in different graphs, a local link on one and a mirrored link on the other, the local link wins: the mirrored link is dropped from the resolved view, `view.sitelink` keeps the one-item-per-URL invariant of §4.2, and the dropped link is listed for maintenance beside the corrections of [0002](../decisions/0002-source-graphs-and-mass-ingest.md) §7 ([05](05-providers-and-ingest.md) §2.5) so an editor can see what upstream says. Between two mirrored links the provider order decides. The sitelink projection never fails on such a conflict: a sync batch that brings a colliding link is applied, and the collision is resolved by the rule, not reported as an error of the batch. A local write that would collide with a mirrored link is refused at write naming the item (§4.2), so the rule only ever decides between what a sync brought and what a tenant already holds.
+**One URL across entities.** Where two entities hold one normalized URL in different graphs, a local link on one and a mirrored link on the other, the local link wins: a lookup by the page finds the local link's item, though `view.sitelink` holds both rows ([03](03-storage-caches-and-search.md) §4.3), the mirrored link is dropped from the resolved view, and the dropped link is listed for maintenance beside the corrections of [0002](../decisions/0002-source-graphs-and-mass-ingest.md) §7 ([05](05-providers-and-ingest.md) §2.5) so an editor can see what upstream says. Between two mirrored links the provider order decides. The sitelink projection never fails on such a conflict: a sync batch that brings a colliding link is applied, and the collision is resolved by the rule, not reported as an error of the batch. A local write that would collide with a mirrored link is refused at write naming the item (§4.2), so the rule only ever decides between what a sync brought and what a tenant already holds.
 
 Mirrored sitelinks arrive as site IDs. The provider's adapter resolves them to URLs through the provider's own site table (Wikidata's `sites`, read once per sync) and writes URLs, so the mirror graph holds the same shape as the local graph and nothing downstream knows about site IDs.
 

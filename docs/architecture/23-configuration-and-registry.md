@@ -506,6 +506,7 @@ The files under `docs/registry/` in the Triplespace repository are the registry 
 | `file-types.toml` | `scatter-files` |
 | `wikitext-functions.toml` | `scatter-wikitext-expand` |
 | `css-properties.toml` | `scatter-css` |
+| `languages.toml` | `triplespace-api-action` |
 | `themes.toml` | `triplespace-ui` |
 | `version.toml` | `triplespace-api-rest` |
 | `routes.toml`, `action-api.toml`, `permissions.toml`, `log-events.toml` | none: read by `architecture/catalogues.py`, which generates [18](18-api.md) §2.3 and §3.2, [09](09-security-and-moderation.md) §2.2 and [16](16-logs-feeds-and-notifications.md) §2.3 |

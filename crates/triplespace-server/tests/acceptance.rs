@@ -101,6 +101,62 @@ async fn fresh_database() -> String {
         .unwrap()
 }
 
+/// `wbgetclaims` (18 §2.3; 0012 A104) of an adopted item and of a mirrored domain: the
+/// statements as `wbgetentities` serves them, by property, by rank and by GUID.
+async fn get_claims(c: &mut Client, q6: &Value, domain: &Value) {
+    const GUID: &str = "Q6$11111111-1111-1111-1111-111111111111";
+    let mut ask = async |query: &str| -> Value {
+        c.get(&format!("action=wbgetclaims&format=json&{query}"))
+            .await
+    };
+    let all = ask("entity=Q6").await;
+    assert_eq!(all, json!({"claims": q6["claims"]}));
+    assert_eq!(all["claims"]["P12"][0]["mainsnak"]["datatype"], "string");
+    let of = ask("entity=domain:wikipedia.org").await;
+    assert_eq!(of["claims"], domain["claims"]);
+
+    // By property and by rank.
+    assert_eq!(ask("entity=Q6&property=P12").await, all);
+    assert_eq!(ask("entity=Q6&property=P13").await, json!({"claims": {}}));
+    assert_eq!(ask("entity=Q6&rank=normal").await, all);
+    assert_eq!(ask("entity=Q6&rank=preferred").await, json!({"claims": {}}));
+
+    // By GUID, with or without its entity; the other filters do not apply to it.
+    let guid = enc(GUID);
+    assert_eq!(ask(&format!("claim={guid}")).await, all);
+    assert_eq!(
+        ask(&format!(
+            "entity=Q6&claim={guid}&property=P13&rank=preferred"
+        ))
+        .await,
+        all
+    );
+    let absent = enc("Q6$22222222-2222-2222-2222-222222222222");
+    assert_eq!(ask(&format!("claim={absent}")).await, json!({"claims": {}}));
+
+    // A keyed ID no graph holds is an empty entity, and has no statement.
+    assert_eq!(
+        ask("entity=domain:nothing-here.example").await,
+        json!({"claims": {}})
+    );
+    for (query, code) in [
+        ("property=P12".to_string(), "param-missing"),
+        ("entity=nonsense".to_string(), "invalid-entity-id"),
+        (
+            "entity=Q6&property=nonsense".to_string(),
+            "invalid-entity-id",
+        ),
+        ("claim=nonsense".to_string(), "invalid-guid"),
+        (format!("entity=P12&claim={guid}"), "param-illegal"),
+        (format!("entity=Q999&claim={guid}"), "no-such-entity"),
+        ("entity=Q6&rank=best".to_string(), "badvalue"),
+        ("entity=Q999".to_string(), "no-such-entity"),
+    ] {
+        let r = ask(&query).await;
+        assert_eq!(r["error"]["code"], code, "{query}: {r}");
+    }
+}
+
 /// A client with a cookie jar of one cookie.
 struct Client {
     router: Router,
@@ -398,6 +454,10 @@ async fn a_bot_logs_in_reads_and_edits() {
         first_revid, 41_877,
         "the source's own revision ID (0035 A12)"
     );
+    assert_eq!(
+        q6["modified"], "2026-09-20T14:02:11Z",
+        "the source's own time, not the adoption's (0035 A19)"
+    );
     let wp = &r["entities"]["domain:wikipedia.org"];
     assert_eq!(wp["type"], "domain");
     assert_eq!(wp["title"], "Domain:wikipedia.org");
@@ -429,6 +489,7 @@ async fn a_bot_logs_in_reads_and_edits() {
     );
     let missing = c.get("action=wbgetentities&ids=Q999&format=json").await;
     assert_eq!(missing["entities"]["Q999"]["missing"], "");
+    get_claims(&mut c, q6, wp).await;
 
     // An anonymous write is refused.
     let (_, denied) = c
@@ -1003,6 +1064,24 @@ async fn a_bot_logs_in_reads_and_edits() {
         Some(1),
         "{left}"
     );
+    // An edit here is the entity's newest change, at the time it was made (0035 A19).
+    assert!(
+        r["entities"]["Q6"]["modified"].as_str().unwrap() > "2026-09-20T14:02:11Z",
+        "{r}"
+    );
+    // `wbgetclaims` leaves the references out where `props` does not name them.
+    let with = c
+        .get("action=wbgetclaims&entity=Q6&rank=preferred&format=json")
+        .await;
+    assert_eq!(with["claims"]["P12"][0], *left, "{with}");
+    let without = c
+        .get("action=wbgetclaims&entity=Q6&props=&format=json")
+        .await;
+    assert!(
+        without["claims"]["P12"][0].get("references").is_none(),
+        "{without}"
+    );
+    assert_eq!(texts_of(&without["claims"]["P12"][0]), ["q one, changed"]);
     assert_eq!(left["references"][0]["hash"], ref_new.as_str());
     assert_eq!(
         texts_of(left),
@@ -2389,6 +2468,8 @@ async fn a_bot_logs_in_reads_and_edits() {
         "the French label came later: {then}"
     );
     assert_eq!(then["lastrevid"], oldest["revid"]);
+    assert_eq!(then["modified"], oldest["timestamp"], "{old}");
+    assert_eq!(then["modified"], "2026-09-20T14:02:11Z", "{old}");
     let now = c
         .get("action=query&prop=revisions&titles=Item:Q6&rvprop=ids|content&rvslots=main&rvlimit=1&format=json&formatversion=2")
         .await;

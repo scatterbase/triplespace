@@ -11,6 +11,7 @@ use crate::app::App;
 use crate::auth::Caller;
 use crate::forwarded::Origin;
 use crate::http_cache::{self, Keep, TenantWide};
+use crate::message::Form;
 use crate::modules;
 use crate::params::Params;
 use crate::response::{ApiError, ApiResponse};
@@ -40,7 +41,9 @@ pub struct Ctx {
     /// A cookie to set on the way out.
     pub set_cookie: Option<String>,
     /// Warnings gathered along the way.
-    pub warnings: Vec<(String, String)>,
+    pub warnings: Vec<(String, ApiError)>,
+    /// The path of the module that is running, `query+info`: what an error is about.
+    pub module: String,
     /// How the module asks for its answer to be kept; the request may only lower it
     /// ([`Keep::permitted`]). An action's is set from `keep_of` before it runs.
     pub cache_class: Keep,
@@ -142,8 +145,8 @@ impl Ctx {
     }
 
     /// Adds a warning under a module name.
-    pub fn warn(&mut self, module: &str, text: impl Into<String>) {
-        self.warnings.push((module.to_string(), text.into()));
+    pub fn warn(&mut self, module: &str, what: ApiError) {
+        self.warnings.push((module.to_string(), what));
     }
 
     /// Notes that the action changed nothing and wrote nothing, and why: what it asked
@@ -169,7 +172,7 @@ fn with_unchanged(ctx: &Ctx, response: &mut ApiResponse) {
         .take();
     if let (Some(why), None) = (why, &response.error) {
         let action = ctx.params.get("action").unwrap_or("help").to_string();
-        response.warn(&action, &format!("{why} Nothing was written."));
+        response.warn(&action, ApiError::warning("ts-apiwarn-unchanged", &[&why]));
     }
 }
 
@@ -191,14 +194,7 @@ fn with_conflict_patched(ctx: &Ctx, response: &mut ApiResponse) {
         && response.error.is_none()
     {
         let action = ctx.params.get("action").unwrap_or("help").to_string();
-        response.message(
-            &action,
-            serde_json::json!({
-                "name": "wikibase-conflict-patched",
-                "parameters": [],
-                "html": {"*": "Your edit was patched into the latest version."},
-            }),
-        );
+        response.message(&action, ApiError::warning("wikibase-conflict-patched", &[]));
     }
 }
 
@@ -263,26 +259,41 @@ fn version_of<'a>(ctx: &'a Ctx, response: &ApiResponse) -> Option<&'a str> {
         .filter(|_| ctx.get && response.error.is_none())
 }
 
-/// The error code and the cookie of a response, as headers of the HTTP response.
-fn with_error_and_cookie(response: &ApiResponse, r: &mut Response) {
-    if let Some(e) = &response.error
-        && let Ok(v) = header::HeaderValue::from_str(&e.code)
-    {
-        r.headers_mut().insert("MediaWiki-API-Error", v);
-    }
-    if let Some(c) = &response.set_cookie
-        && let Ok(v) = header::HeaderValue::from_str(c)
-    {
-        r.headers_mut().insert(header::SET_COOKIE, v);
-    }
-}
-
 fn with_batch(ctx: &Ctx, response: &mut ApiResponse) {
     let batch = ctx.batch.load(std::sync::atomic::Ordering::Relaxed);
     if batch != 0 && response.error.is_none() {
         response
             .body
             .insert("batch".into(), serde_json::json!(batch));
+    }
+}
+
+/// What a request asks, with the form its errors are said in; or the refusal of a request
+/// that cannot be read, in the form it asks for as far as it could be.
+async fn asked(
+    query: Option<&str>,
+    body: Bytes,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Result<(Params, Form), (ApiError, Form)> {
+    let posted = method == Method::POST;
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let form = posted && content_type.starts_with("application/x-www-form-urlencoded");
+    let text = form.then(|| String::from_utf8_lossy(&body).into_owned());
+    let mut params = Params::parse(query, text.as_deref(), posted);
+    if posted && content_type.starts_with("multipart/form-data") {
+        // A multipart body (`action=import`'s `xml` upload): its text fields are body
+        // parameters, its files kept by field name.
+        if let Err(e) = multipart_into(&mut params, content_type, body).await {
+            return Err((e, Form::of(&params).0));
+        }
+    }
+    match Form::of(&params) {
+        (form, None) => Ok((params, form)),
+        (form, Some(e)) => Err((e, form)),
     }
 }
 
@@ -297,40 +308,24 @@ pub async fn handle(
 ) -> Response {
     let client = match crate::lease::get(app.pool()).await {
         Ok(c) => c,
-        Err(e) => return ApiResponse::err(ApiError::internal(e)).into_response(),
+        Err(e) => return ApiResponse::refused(ApiError::internal(e), &Form::default()),
     };
     let tenant = match tenant::resolve(&app, &**client, &origin, &headers).await {
         Ok(Some(t)) => t,
         Ok(None) => return misdirected(tenant::request_host(&origin, &headers).as_deref()),
-        Err(e) => return ApiResponse::err(ApiError::internal(e)).into_response(),
+        Err(e) => return ApiResponse::refused(ApiError::internal(e), &Form::default()),
     };
-    let posted = method == Method::POST;
-    let content_type = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
-        .to_string();
-    let form = posted && content_type.starts_with("application/x-www-form-urlencoded");
-    let body_text = form.then(|| String::from_utf8_lossy(&body).into_owned());
-    let mut params = Params::parse(query.as_deref(), body_text.as_deref(), posted);
-    if posted && content_type.starts_with("multipart/form-data") {
-        // A multipart body (`action=import`'s `xml` upload): its text fields are body
-        // parameters, its files kept by field name.
-        if let Err(e) = multipart_into(&mut params, &content_type, body).await {
-            return ApiResponse::err(e).into_response();
-        }
-    }
+    let (params, form) = match asked(query.as_deref(), body, &method, &headers).await {
+        Ok(read) => read,
+        Err((e, form)) => return ApiResponse::refused(e, &form),
+    };
     let caller = match Caller::resolve(&**client, &tenant.slug, &headers).await {
         Ok(c) => c,
-        Err(e) => return ApiResponse::err(e).into_response(),
-    };
-    let formatversion = match params.formatversion() {
-        Ok(v) => v,
-        Err(e) => return ApiResponse::err(e).into_response(),
+        Err(e) => return ApiResponse::refused(e, &form),
     };
     let client = match connection_for(&app, &params, client).await {
         Ok(c) => c,
-        Err(e) => return ApiResponse::err(e).into_response(),
+        Err(e) => return ApiResponse::refused(e, &form),
     };
     let mut ctx = Ctx {
         accounts: tokio::sync::OnceCell::new(),
@@ -340,9 +335,10 @@ pub async fn handle(
         origin,
         params,
         caller,
-        formatversion,
+        formatversion: if form.v2 { 2 } else { 1 },
         set_cookie: None,
         warnings: Vec::new(),
+        module: form.module.clone(),
         cache_class: Keep::Private,
         subjects: Vec::new(),
         accept_language: accept_language(&headers),
@@ -366,6 +362,7 @@ pub async fn handle(
     if response.set_cookie.is_none() {
         response.set_cookie = ctx.set_cookie.take();
     }
+    let form = said_in(&mut ctx, form, &response).await;
     let credentialed = ctx.caller.has_session() || crate::auth::bearer(&headers).is_some();
     let class = ctx.cache_class.permitted(
         &method,
@@ -376,7 +373,7 @@ pub async fn handle(
     let (content_type, body) = match response.raw.take() {
         Some((ct, body)) if response.error.is_none() => (ct, body),
         _ => {
-            let value = response.to_value();
+            let value = response.to_value(&form);
             // A public answer is about the pages it lists (03 §9.6, §12.4; 0014 A36).
             if class.is_public() {
                 ctx.subjects.extend(http_cache::listed_pages(&value));
@@ -393,8 +390,66 @@ pub async fn handle(
         &ctx.subjects,
         version_of(&ctx, &response),
     );
-    with_error_and_cookie(&response, &mut r);
+    response.headers(&mut r);
     r
+}
+
+/// The form an answer's errors and warnings are said in, once the module has run: with the
+/// path of the module, and with the wiki's own texts where `errorsuselocal` asks for them
+/// (0012 §4, A108). Only these can differ by language, since the build's messages are in
+/// English alone, so the language is not looked for otherwise.
+///
+/// An outsider of a private wiki is given the build's texts, as `meta=allmessages` gives it
+/// them (09 §4.7), and so is every caller when the wiki's cannot be read: the answer is worth
+/// more than its wording.
+async fn said_in(ctx: &mut Ctx, mut form: Form, response: &ApiResponse) -> Form {
+    form.module.clone_from(&ctx.module);
+    if form.lists() && ctx.params.flag("errorsuselocal") && response.says_something() {
+        form.texts = local_texts(ctx).await.unwrap_or_default();
+        // A page's text is in the answer, which hiding the page takes back and no purge
+        // reaches (0126 A68); and the language can be the caller's own.
+        ctx.cache_class = Keep::Private;
+        ctx.version_etag = None;
+    }
+    form
+}
+
+/// The wiki's own texts in the language `errorlang` names: by default `uselang`'s, and
+/// without that the caller's; `content` is the wiki's.
+async fn local_texts(ctx: &Ctx) -> Result<Option<crate::interface::Texts>, ApiError> {
+    if crate::pages::private_to(ctx).await? {
+        return Ok(None);
+    }
+    let slug = &ctx.tenant.slug;
+    let (settings, _) = triplespace_accounts::settings::load(ctx.db(), Some(slug)).await?;
+    let content = settings
+        .value("site.language")
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "en".into());
+    let uselang = ctx.params.get("uselang").filter(|l| *l != "user");
+    let asked = match ctx.params.get("errorlang") {
+        None | Some("uselang") => uselang,
+        Some(l) => Some(l),
+    };
+    let lang = match asked {
+        Some("content") => content.clone(),
+        Some(l) => l.to_owned(),
+        None => crate::prefs::resolve(
+            ctx.accounts().await?,
+            slug,
+            ctx.caller.identity.actor_key.as_deref(),
+            None,
+            ctx.accept_language.as_deref(),
+        )
+        .await?
+        .values
+        .get("language")
+        .and_then(|r| r.value.as_ref()?.as_str().map(str::to_owned))
+        .unwrap_or_else(|| content.clone()),
+    };
+    crate::interface::Texts::load(ctx.db(), slug, &lang, &content)
+        .await
+        .map(Some)
 }
 
 /// The request's `Accept-Language`, for the preferences negotiated from it (0085 §2.2).
@@ -480,12 +535,10 @@ macro_rules! action_modules {
                     fn module<'a>($ctx: &'a mut Ctx, $action: &'a str) -> ActionFuture<'a> {
                         Box::pin(async move { $run })
                     }
+                    $action.clone_into(&mut $ctx.module);
                     module($ctx, $action).await
                 })+
-                other => Err(ApiError::new(
-                    "badvalue",
-                    format!("Unrecognized value for parameter \"action\": {other}."),
-                )),
+                other => Err(ApiError::bad_value("action", other)),
             }
         }
     };
@@ -499,11 +552,15 @@ macro_rules! action_modules {
 pub(crate) fn keep_of(action: &str) -> Keep {
     match action {
         // A list of pages or entities, or of none of those asked for.
-        "query" | "wbgetentities" | "wbsearchentities" => Keep::Tenant(TenantWide::List),
+        "query" | "wbgetclaims" | "wbgetentities" | "wbsearchentities" => {
+            Keep::Tenant(TenantWide::List)
+        }
         // The modules this API serves.
         "paraminfo" | "help" => Keep::Tenant(TenantWide::Registry),
         // About the pages they read; private where they read none, as for given text.
-        "parse" | "compare" => Keep::About,
+        // The value modules are about the entities they name, there or not, and private too
+        // where they name none.
+        "parse" | "compare" | "wbformatvalue" | "wbparsevalue" => Keep::About,
         _ => Keep::Private,
     }
 }
@@ -544,11 +601,14 @@ action_modules! { ctx, action;
     "echomarkseen", true => modules::notifications::markseen(ctx).await;
     "watch", true => modules::watch::run(ctx).await;
     "setnotificationtimestamp", true => modules::watch::setnotificationtimestamp(ctx).await;
+    "wbgetclaims", false => modules::claims::wbgetclaims(ctx).await;
     "wbgetentities", false => modules::entities::wbgetentities(ctx).await;
+    "wbformatvalue", false => modules::values::wbformatvalue(ctx).await;
+    "wbparsevalue", false => modules::values::wbparsevalue(ctx).await;
     "wbsearchentities", false => modules::search::wbsearchentities(ctx).await;
     "wbeditentity" | "wbcreateclaim" | "wbsetclaim" | "wbremoveclaims" | "wbsetlabel"
         | "wbsetdescription" | "wbsetaliases" | "wbsetclaimvalue" | "wbsetqualifier" | "wbremovequalifiers"
-        | "wbsetreference" | "wbremovereferences", true => modules::write::run(ctx, action).await;
+        | "wbsetreference" | "wbremovereferences" | "wbsetsitelink" | "wblinktitles", true => modules::write::run(ctx, action).await;
 }
 
 #[cfg(test)]

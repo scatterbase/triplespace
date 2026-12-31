@@ -49,7 +49,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         let Some(def) = registry.lookup(&key) else {
             response.warn(
                 "options",
-                &format!("Validation error for \"{key}\": not a valid preference."),
+                ApiError::warning(
+                    "apiwarn-validationfailed",
+                    &[&key, &"not a valid preference."],
+                ),
             );
             continue;
         };
@@ -60,7 +63,13 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 match def.check(&v) {
                     Ok(()) => writes.push((key, Some(v))),
                     Err(e) => {
-                        response.warn("options", &format!("Validation error for \"{key}\": {e}."));
+                        response.warn(
+                            "options",
+                            ApiError::warning(
+                                "apiwarn-validationfailed",
+                                &[&key, &format!("{e}.")],
+                            ),
+                        );
                     }
                 }
             }

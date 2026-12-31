@@ -101,7 +101,7 @@ pub struct Composed {
     pub page_id: u64,
     /// The latest revision ID.
     pub lastrevid: Option<u64>,
-    /// When the latest record was appended, µs since the epoch.
+    /// When it last changed, µs since the epoch ([`Current::modified`]).
     pub modified: u64,
     /// The canonical member of its cluster, where it is in one (04 §4).
     pub canonical: Option<String>,
@@ -144,6 +144,10 @@ pub fn present_composed(
         modified: Some(iso8601(composed.modified)),
     };
     rewrite_values(&mut entity, rewrite);
+    // Every sitelink carries its URL, stored with one or not (06 §4.3).
+    for link in entity.sitelinks.values_mut() {
+        *link = crate::modules::sitelinks::served(link);
+    }
     let text = entity.to_wikibase_json(&hasher_for(&entity.id, registry, base), Some(&page));
     let mut v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if let Some(canonical) = &composed.canonical
@@ -431,6 +435,10 @@ pub fn filter(value: &mut Value, props: &[String], languages: &[String]) {
             }
             "claims" => props.iter().any(|p| p == "claims"),
             "datatype" => props.iter().any(|p| p == "datatype"),
+            // `sitelinks/urls` asks for the URLs, which every link has here.
+            "sitelinks" => props
+                .iter()
+                .any(|p| p == "sitelinks" || p == "sitelinks/urls"),
             other => props.iter().any(|p| p == other),
         };
         m.retain(|k, _| keep(k));

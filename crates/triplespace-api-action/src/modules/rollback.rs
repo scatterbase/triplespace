@@ -147,9 +147,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             let n: u64 = id.parse().map_err(|_| ApiError::bad_value("pageid", id))?;
             pages::by_id(ctx.db(), &tenant, &pages::Hidden::NONE, n)
                 .await?
-                .ok_or_else(|| {
-                    ApiError::new("nosuchpageid", format!("There is no page with ID {n}."))
-                })?
+                .ok_or_else(|| ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n]))?
         } else {
             let name = ctx.params.required("title")?;
             let t = pages::resolve_title(&site, name)

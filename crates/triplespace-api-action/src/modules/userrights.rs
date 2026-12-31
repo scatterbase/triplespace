@@ -49,9 +49,7 @@ async fn account(ctx: &Ctx) -> Result<(String, ShownActor), ApiError> {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("userid", id))?;
         queries::actors::account_by_user_id(ctx.db(), tenant, n, false)
             .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchuserid", format!("There is no user with ID {n}."))
-            })?
+            .ok_or_else(|| ApiError::says("nosuchuserid", "apierror-nosuchuserid", &[&n]))?
     } else {
         let name = ctx.params.required("user")?;
         let key = crate::activity::actor_key_of(ctx, name)
@@ -67,7 +65,7 @@ async fn account(ctx: &Ctx) -> Result<(String, ShownActor), ApiError> {
 }
 
 fn no_such_user(name: &str) -> ApiError {
-    ApiError::new("nosuchuser", format!("The user \"{name}\" does not exist."))
+    ApiError::says("nosuchuser", "ts-apierror-nosuchuser", &[&name])
 }
 
 /// The expiry of each added group: one each, or one for them all.

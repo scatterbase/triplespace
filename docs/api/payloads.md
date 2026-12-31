@@ -251,7 +251,8 @@ Every operation has `op` and a subject, `id` (an entity) or `page` (a page ID):
 - **`adopt`** is 0035 §3 exactly; `source_time` is the source's own string.
 - **`add`** merges: a term per language (`labels`/`descriptions` as `{lang: value}`,
   `aliases` as `{lang: [values]}`), statements under `claims` in Wikibase's statement
-  shape, `sitelinks` as `{site: {title, badges}}`, and `references` or `qualifiers` onto an
+  shape, `sitelinks` as `{site: {title, badges, url}}`, with `url` only where the site and title do
+  not give it (0026 A12), and `references` or `qualifiers` onto an
   existing statement by GUID. Terms are also how a local term overrides a mirrored one,
   since the local graph wins (0002 §3); `override` is for statements only.
 - **`remove`** retracts local assertions by GUID, language, alias value, site, reference

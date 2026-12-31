@@ -336,7 +336,7 @@ const REACHED: &[(&str, &[&str], &str)] = &[
     ),
     (
         "cache-l1",
-        &["action=wbgetentities", "GET /entity/"],
+        &["action=wbgetclaims", "action=wbgetentities", "GET /entity/"],
         "what the reads composed is read back from it, and its values are searched \
          themselves where a test Valkey is given",
     ),
@@ -648,6 +648,10 @@ fn statements_of(ids: &[String]) -> Vec<marker::Probe> {
             (
                 "action=wbgetentities",
                 format!("/w/api.php?action=wbgetentities&ids={path}&format=json&formatversion=2"),
+            ),
+            (
+                "action=wbgetclaims",
+                format!("/w/api.php?action=wbgetclaims&entity={path}&format=json&formatversion=2"),
             ),
             (
                 "GET /wiki/Special:EntityData/{file}",

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-30 (A103)
+- **Updated:** 2026-12-31 (A110)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -896,3 +896,66 @@ Replaced text: 17 §1.1, "or any revision-deleted part".
 - **Summary:** `GET /record/{partition}/{offset}` gives a second kind of part that it does not give everyone, with the state `hidden` and on the terms of A102: the `basis` of an `erase` record, to a holder of `ts-viewerasures`. The parts a type adds have their names in the answer, where `name` was null for any part after the third. Everyone else is given an `erase` record without its basis, where A85 published it whole. Chapter text: 17 §1.1; 18 §3.2.
 
 Replaced text: 17 §1.1.
+
+### A104. `wbgetclaims` is served
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the first fixes of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §4
+- **Summary:** `action=wbgetclaims` answers with the statements `wbgetentities` serves for the entity, under the same rules for who may read them, since WikibaseIntegrator's `get_claims` calls it. Three choices go beyond Wikibase's parameters. An ID given as `property`, or as `entity` beside a `claim`, stands for its exact matches too, as a value does elsewhere. A malformed ID is `invalid-entity-id`, the code every module here gives, where Wikibase gives `param-invalid`. A GUID that names no statement answers with no claims and no error; this, and the filters not applying to a `claim`, follow Wikibase's behaviour as Claude knows it, not a capture. Chapter text: 18 §2.3 (`action-api.toml`).
+
+Replaced text: none.
+
+### A105. The languages of a term are a registry file
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the first fixes of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §4
+- **Summary:** `docs/registry/languages.toml` holds the language codes `action=paraminfo` enumerates for the Wikibase modules: the 605 that Wikibase REL1_43 enumerates, held to the capture of the reference install by a test, and the eight Triplespace had beside them (`mul`, `ae`, `ak`, `lu`, `nd`, `oj`, `fil`, `zxx`). The list was 237 codes in the source, so Pywikibot refused to search in a language that Wikibase offers and Triplespace stored. It stays a list for clients and checks no write. A setting per tenant was the other choice; nothing needs one yet, and a tenant that adds a language would still have its terms kept. Chapter text: 18 §2.3; 23 §4.1.
+
+Replaced text: none.
+
+### A106. `wblinktitles` is served
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §4
+- **Summary:** `action=wblinktitles` puts two pages of two sites on one item, with Wikibase's parameters and its `common-item` and `no-common-item`; 18 §2.5 named the module and no row defined it. One case is refused where Wikibase, as Claude knows it, replaces the link: where the item already has another page of the site being added, which is `sitelink-conflict`, since the caller asked to link two pages and not to unlink a third. Chapter text: 18 §2.3 (`action-api.toml`).
+
+Replaced text: none.
+
+### A107. `wbparsevalue` and `wbformatvalue` are served
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the values of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §4
+- **Summary:** both modules read and write as Wikidata does, tested against 180 of its answers captured on 2026-12-31 (`docs/samples/wikidata/values.json`, by `tools/capture_values.py`). Where they differ, it is one of these choices. **Language:** English month names, eras and number separators only, whatever `lang` says, though labels follow it; in a language that writes `1.234,5` a number with a point or a comma is refused, since reading it as English gives another number. **Numbers:** a comma has to group thousands, so `12,5` is malformed where Wikidata reads 125. **Times:** `Sept 1994` is a month, where Wikidata reads the first of September; `1,994` and `00:00` are malformed, where it reads months of the years 994 and 0; `1994 (Gregorian)` and `19. century CE` are read. **`validate`:** a local entity has to exist, and one the caller may not read is answered as one that does not; an entity of another site not held here is valid; no length is checked, since no write checks one; Commons is not asked whether it has a file, which would send it what the caller types; an EDTF text is not checked. **HTML:** a monolingual text's language is its code, since the API has no table of languages' names, and the verbose forms are the plain ones. **External identifiers** are not linked, since no role names the property that holds a formatter URL; that needs a role (06 §1.4) and a decision. The site keeps its own forms for the values it edits. Chapter text: 18 §2.3 (`action-api.toml`); 19 §4.7.
+
+Replaced text: in 19 §4.7, "The site builds each value itself, as it does for a typed one, since the API has no `wbparsevalue`:".
+
+### A108. `errorformat`: errors as messages, with keys in stages
+
+- **Date:** 2026-12-31
+- **Source:** Direct: James, design discussion of 2026-12-31, choosing keys in stages over a key for every error first or formats without keys (SCA-271); the rest drafted by Claude from a capture of Wikidata's answers and confirmed by James, 2026-12-31
+- **Change:** extends §4
+- **Summary:** The Action API takes `errorformat`, `errorlang` and `errorsuselocal`, all six formats at once, and an error becomes a message key with parameters. The errors all modules share and the common Wikibase ones get keys first; any other reports `rawmessage` with its English text until it has one, which is MediaWiki's own key for a text that is no message, so the order in which some 330 errors get keys can be chosen as they are needed. Keys are MediaWiki's and Wikibase's where they have the message. With `formatversion=2`, `bc` gives a module's warnings under `warnings` and the documentation pointer under `docref`, as MediaWiki does; the code gives `*` for both in either version, which building this corrects. Chapter text: 18 §2.6.
+
+Replaced text: none.
+
+### A109. Logged-in requests from other sites, by one list for the farm
+
+- **Date:** 2026-12-31
+- **Source:** Direct: James, design discussion of 2026-12-31 (SCA-271)
+- **Change:** extends §4
+- **Summary:** Requests from other sites may be logged in, and not only anonymous with `origin=*`; the sites that may send them are one list for the whole farm, set by its operator. A list per wiki, and trusting the farm's own wikis by default, were the other choices. A wiki that wants its own tool allowed asks the operator. Chapter text: 18 §1.7.
+
+Replaced text: none.
+
+### A110. What building `errorformat` settled
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building `errorformat` (SCA-271), 2026-12-31; unconfirmed
+- **Change:** extends §4
+- **Summary:** An error's `module` is the module's own path for what is checked for every module, and `main` for what Wikibase itself finds wrong, which is how Wikidata answers. An answer in the wiki's own words (`errorsuselocal`) is private in every cache. The markup of an Interface page is escaped in `html` and not parsed, since the API has no parser of messages; the texts the build ships have none. The rate limiter's `429` stays in `bc`, since it is given before the request's body is read. A key that is MediaWiki's or Wikibase's keeps Triplespace's own English where that says more, such as why a statement ID is none; the texts of `invalid-snak`, `invalid-claim`, `invalid-json` and `not-recognized` now open with what they are about, so that a translation has something to translate. Every warning has a key, and its code is the key without its prefix, or `deprecation`, as in MediaWiki. What `wbparsevalue` with `validate` finds against a value has no key yet. Chapter text: 18 §2.6.
+
+Replaced text: 18 §2.6, which said that every Wikibase error is `main`'s, that `html` is parsed, and that Wikibase's `messages` are in `data`.

@@ -36,11 +36,14 @@
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
+mod decimal;
 pub mod entity;
+pub mod format;
 pub mod hash;
 pub mod id;
 pub mod iris;
 pub mod json;
+pub mod parse;
 mod php;
 pub mod sites;
 pub mod statement;

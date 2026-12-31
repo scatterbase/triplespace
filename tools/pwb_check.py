@@ -236,6 +236,18 @@ def main():
         return f"{text!r} ({lang}) -> {ids}"
     step("search: search_entities by the item's label", search, skip="item" not in state)
 
+    def parse_values():
+        got = repo.parsevalue("time", ["1994-02-08", "44 BC"], {"precision": 9})
+        years = [v["time"] for v in got]
+        if years != ["+1994-02-08T00:00:00Z", "-0044-00-00T00:00:00Z"] or {v["precision"] for v in got} != {9}:
+            raise RuntimeError(f"parsevalue gives {got}")
+        try:
+            repo.parsevalue("quantity", ["twelve"])
+        except ValueError:
+            return f"{years}; 'twelve' is no quantity"
+        raise RuntimeError("'twelve' was read as a quantity")
+    step("read: site.parsevalue", parse_values)
+
     # --- write ------------------------------------------------------------------------
     skip_w = a.no_write or not logged_in or "item" not in state
     item = state.get("item")
@@ -450,6 +462,30 @@ def main():
             raise RuntimeError(f"{new.getID()} is not above the floor {a.item_floor}")
         return f"{new.getID()}" + (f" (floor {a.item_floor})" if a.item_floor else "")
     step("write: new item above the counter floor", new_item, skip=skip_w)
+
+    def sitelinks():
+        item, title = pywikibot.ItemPage(repo), f"Pwb item {stamp}"
+        item.editLabels({"en": f"pwb linked item {stamp}"}, summary="pwb_check: new item to link")
+        repo.wbsetsitelink(item, {"linksite": "enwiki", "linktitle": title, "badges": ""})
+        links = pywikibot.ItemPage(repo, item.id).get(force=True) and repo.loadcontent(
+            {"sites": "enwiki", "titles": title}, "info", "sitelinks")
+        if list(links) != [item.id] or links[item.id]["sitelinks"]["enwiki"]["title"] != title:
+            raise RuntimeError(f"enwiki:{title} gives {links}, not {item.id}")
+        return f"{item.id} has enwiki:{title}, and is found by it"
+    step("write: wbsetsitelink, and the item found by site and title", sitelinks, skip=skip_w)
+
+    def link_titles():
+        # As Pywikibot's linkTitles asks, whose two pages would each need its own wiki.
+        en, de = f"Pwb item {stamp}", f"Pwb-Objekt {stamp}"
+        out = repo.simple_request(action="wblinktitles", fromsite="enwiki", fromtitle=en,
+                                  tosite="dewiki", totitle=de, bot=True,
+                                  token=repo.tokens["csrf"]).submit()
+        by_en, by_de = (list(repo.loadcontent({"sites": s, "titles": t}, "info", "sitelinks"))
+                        for s, t in (("enwiki", en), ("dewiki", de)))
+        if by_en != by_de or by_de != [out["entity"]["id"]]:
+            raise RuntimeError(f"enwiki:{en} is on {by_en}, dewiki:{de} on {by_de}: {out}")
+        return f"dewiki:{de} joined enwiki:{en} on {by_de[0]}"
+    step("write: wblinktitles, a page joining another's item", link_titles, skip=skip_w)
 
     # --- feeds (0020 section 5): the edits above are recent changes and contributions ----
     def recent_changes():

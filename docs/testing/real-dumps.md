@@ -31,8 +31,8 @@ is in the results log and in git.
 | `0009 §9` | key-mapped providers; a Domain gone from the dump gets an empty `put`, not a tombstone, at the snapshot sweep (stage 2.5) | partial: cited as about only |
 | `0013 §9` | bootstrap mode (block `COPY`, deferred indexes), without which a full Wikidata sync is bound by write speed (stage 3) | partial: cited as about only |
 | `01 §8.3` | `verify`, checking an adopted or synced instance's log (no stage runs it yet) | partial: cited as about only |
-| `action=wbsetsitelink` | Milestone 1's clients (stage 1.4) | not served |
-| `action=wbgetclaims` | Milestone 1's clients (stage 1.4) | not served |
+| `action=wbsetsitelink` | Milestone 1's clients (stage 1.4) | served |
+| `action=wbgetclaims` | Milestone 1's clients (stage 1.4) | served |
 | `action=wbmergeitems` | Milestone 1's clients (stage 1.4) | not served |
 <!-- /coverage.py -->
 

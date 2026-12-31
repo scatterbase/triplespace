@@ -103,16 +103,12 @@ async fn target(ctx: &Ctx) -> Result<(String, ShownActor), ApiError> {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("userid", id))?;
         queries::actors::account_by_user_id(ctx.db(), tenant, n, false)
             .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchuserid", format!("There is no user with ID {n}."))
-            })?
+            .ok_or_else(|| ApiError::says("nosuchuserid", "apierror-nosuchuserid", &[&n]))?
     } else {
         let name = ctx.params.required("user")?;
         let key = crate::activity::actor_key_of(ctx, name)
             .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchuser", format!("The user \"{name}\" does not exist."))
-            })?;
+            .ok_or_else(|| ApiError::says("nosuchuser", "ts-apierror-nosuchuser", &[&name]))?;
         // The key was found on the tenant or on the instance; the block is on the
         // tenant's row.
         queries::actors::account(ctx.db(), tenant, &key)
@@ -209,10 +205,7 @@ pub async fn block(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let autoblock = ctx.params.flag("autoblock");
     for p in ["noemail", "allowusertalk", "partial"] {
         if ctx.params.flag(p) {
-            response.warn(
-                "block",
-                &format!("The \"{p}\" option is not served and was ignored."),
-            );
+            response.warn("block", ApiError::warning("ts-apiwarn-block-option", &[&p]));
         }
     }
     let logid = save(
@@ -377,7 +370,7 @@ async fn block_address(ctx: &Ctx, range: &Range) -> Result<ApiResponse, ApiError
         if ctx.params.flag(p) {
             response.warn(
                 "block",
-                &format!("The \"{p}\" option does not apply to an address and was ignored."),
+                ApiError::warning("ts-apiwarn-block-option-address", &[&p]),
             );
         }
     }

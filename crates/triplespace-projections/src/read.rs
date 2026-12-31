@@ -69,7 +69,8 @@ pub struct Current {
     /// The latest revision ID: the local graph's where it has one, else the newest
     /// mirror record's (provider-ranged, 0018 §2).
     pub lastrevid: Option<u64>,
-    /// When the latest record was appended, µs since the epoch.
+    /// When it last changed, µs since the epoch: the latest of its records' times, an
+    /// adopted revision's being the source's (05 §7.3; 0035 A19).
     pub modified: u64,
     /// The latest local record's offset: what a base revision stands for (0006 §8).
     pub local_offset: Option<u64>,
@@ -250,6 +251,7 @@ pub async fn current<C: Partitions>(
         membership: cluster,
         canon,
     } = order.with_cluster(client, tenant, id, &own, None).await?;
+    let modified = own.modified();
     let crate::entities::Parts { local, headers, .. } = own;
     let Some(mut resolved) = resolve_with(&contributions, &corrections, &canon) else {
         return Ok(None);
@@ -267,7 +269,7 @@ pub async fn current<C: Partitions>(
     let newest = headers.iter().max_by_key(|h| h.appended_at);
     Ok(Some(Current {
         lastrevid: local_revid.or_else(|| newest.and_then(|h| h.revid)),
-        modified: newest.map_or(0, |h| h.appended_at),
+        modified,
         local_offset: local.latest.as_ref().map(|h| h.offset),
         local_revid,
         page_id,

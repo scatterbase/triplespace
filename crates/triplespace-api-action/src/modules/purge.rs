@@ -125,10 +125,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     ctx.caller.require("read")?;
     // By POST, and with no token: a purge changes nothing a reader could not see (11 §4.6).
     if !ctx.params.posted {
-        return Err(ApiError::new(
-            "mustbeposted",
-            "The module requires a POST request.",
-        ));
+        return Err(ApiError::must_be_posted("purge"));
     }
     let titles = ctx.params.list("titles");
     let pageids = ctx.params.list("pageids");
@@ -156,17 +153,14 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         named,
     );
     if let Err(wait) = charged.await {
-        return Err(ApiError::new(
-            "ratelimited",
-            "You've exceeded your rate limit. Please wait some time and try again.",
-        )
-        .with("retry-after", json!(wait)));
+        return Err(ApiError::says("ratelimited", "apierror-ratelimited", &[])
+            .with("retry-after", json!(wait)));
     }
     for flag in ["forcelinkupdate", "forcerecursivelinkupdate"] {
         if ctx.params.flag(flag) {
             ctx.warn(
                 "purge",
-                format!("\"{flag}\" is not supported yet; the pages were purged without it."),
+                ApiError::warning("ts-apiwarn-purge-option", &[&flag]),
             );
         }
     }

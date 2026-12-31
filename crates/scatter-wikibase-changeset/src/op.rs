@@ -116,7 +116,7 @@ pub enum Retention {
     Retain,
 }
 
-/// A sitelink as `add` carries it: `{site: {title, badges}}`.
+/// A sitelink as `add` carries it: `{site: {title, badges, url}}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SitelinkPatch {
@@ -125,6 +125,11 @@ pub struct SitelinkPatch {
     /// Badge item IDs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub badges: Vec<EntityId>,
+    /// The URL, where the site and title do not give it (0026 A12): a page under another
+    /// scheme than `https` or on a port, or one of an aliased site outside its article
+    /// path; and as the source wrote it, in a whole state that carries one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// A link between entities (0004 §9), as `same-as`, `different-from` and
@@ -720,6 +725,7 @@ impl Operation {
                             SitelinkPatch {
                                 title: l.title,
                                 badges: l.badges,
+                                url: l.url,
                             },
                         )
                     })
