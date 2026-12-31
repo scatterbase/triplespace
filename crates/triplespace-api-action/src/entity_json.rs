@@ -101,7 +101,7 @@ pub struct Composed {
     pub page_id: u64,
     /// The latest revision ID.
     pub lastrevid: Option<u64>,
-    /// When the latest record was appended, µs since the epoch.
+    /// When it last changed, µs since the epoch ([`Current::modified`]).
     pub modified: u64,
     /// The canonical member of its cluster, where it is in one (04 §4).
     pub canonical: Option<String>,

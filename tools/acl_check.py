@@ -498,6 +498,7 @@ def leaks(x):
         ("usercontribs Alice", lambda c: c.api(action="query", list="usercontribs", ucuser="Alice", uclimit=500, ucprop="title|comment"), LISTING),
         ("subpage", lambda c: c.api(action="query", prop="info", titles="Project:Secret/Sub"), CONTENT + ["lastrevid"]),
         ("wbgetentities", lambda c: c.api(action="wbgetentities", ids=gem), CONTENT),
+        ("wbgetclaims", lambda c: c.api(action="wbgetclaims", entity=gem), CONTENT),
         ("wbsearchentities label", lambda c: c.api(action="wbsearchentities", search="Hidden", language="en"), [gem, "Hidden Gem", "secretdesc"]),
         ("wbsearchentities description", lambda c: c.api(action="wbsearchentities", search="secretdesc", language="en"), [gem, "Hidden Gem"]),
         ("prop=info item title", lambda c: c.api(action="query", prop="info", titles=f"Item:{gem}"), CONTENT + ["lastrevid"]),
@@ -1102,6 +1103,7 @@ def projections(x):
     drain()
     reads = [
         ("wbgetentities", lambda c: c.api(action="wbgetentities", ids=whole)),
+        ("wbgetclaims", lambda c: c.api(action="wbgetclaims", entity=whole)),
         ("Special:EntityData", lambda c: c.raw(f"/wiki/Special:EntityData/{whole}.json")),
         ("entity turtle", lambda c: c.raw(f"/entity/{whole}", headers={"Accept": "text/turtle"})),
         ("site item", lambda c: c.raw(f"/wiki/Item:{whole}")),

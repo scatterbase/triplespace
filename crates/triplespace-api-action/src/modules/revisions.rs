@@ -297,7 +297,10 @@ pub(crate) async fn content_at(
         ns: Some(page.ns),
         title: Some(page.title.clone()),
         lastrevid: rev.revid(),
-        modified: Some(iso8601(rev.header.appended_at)),
+        modified: Some(iso8601(triplespace_projections::entities::shown_time(
+            &rev.header,
+            &rev.operation,
+        ))),
     };
     Ok(Some(entity.to_wikibase_json(
         &hasher_for(id, ctx.registry().await?, &ctx.tenant.base),

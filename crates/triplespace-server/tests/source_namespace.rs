@@ -483,6 +483,20 @@ async fn a_sources_namespace_resolves_and_mints() {
         .await;
     let id = made["entity"]["id"].as_str().expect("made").to_string();
 
+    // 0012 A104: `wbgetclaims` takes a GUID under any member of the entity's cluster, and
+    // refuses one under another entity.
+    for (member, code) in [("mhc:Q9", None), ("mhc:Q10", Some("param-illegal"))] {
+        let guid = enc(&format!("{member}$22222222-2222-2222-2222-222222222222"));
+        let r = reader
+            .get(&format!(
+                "/w/api.php?action=wbgetclaims&entity={id}&claim={guid}&format=json"
+            ))
+            .await;
+        let r: Value = serde_json::from_str(&r.body).unwrap();
+        assert_eq!(r["error"]["code"].as_str(), code, "{member}: {r}");
+        assert_eq!(r.get("claims").is_some(), code.is_none(), "{member}: {r}");
+    }
+
     // Now MHC:Q9 reaches the local item.
     let g = reader
         .get("/w/rest.php/triplespace/v0/resolve?q=MHC:Q9")

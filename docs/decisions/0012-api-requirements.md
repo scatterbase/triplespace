@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-30 (A103)
+- **Updated:** 2026-12-31 (A105)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -896,3 +896,21 @@ Replaced text: 17 §1.1, "or any revision-deleted part".
 - **Summary:** `GET /record/{partition}/{offset}` gives a second kind of part that it does not give everyone, with the state `hidden` and on the terms of A102: the `basis` of an `erase` record, to a holder of `ts-viewerasures`. The parts a type adds have their names in the answer, where `name` was null for any part after the third. Everyone else is given an `erase` record without its basis, where A85 published it whole. Chapter text: 17 §1.1; 18 §3.2.
 
 Replaced text: 17 §1.1.
+
+### A104. `wbgetclaims` is served
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the first fixes of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §4
+- **Summary:** `action=wbgetclaims` answers with the statements `wbgetentities` serves for the entity, under the same rules for who may read them, since WikibaseIntegrator's `get_claims` calls it. Three choices go beyond Wikibase's parameters. An ID given as `property`, or as `entity` beside a `claim`, stands for its exact matches too, as a value does elsewhere. A malformed ID is `invalid-entity-id`, the code every module here gives, where Wikibase gives `param-invalid`. A GUID that names no statement answers with no claims and no error; this, and the filters not applying to a `claim`, follow Wikibase's behaviour as Claude knows it, not a capture. Chapter text: 18 §2.3 (`action-api.toml`).
+
+Replaced text: none.
+
+### A105. The languages of a term are a registry file
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the first fixes of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §4
+- **Summary:** `docs/registry/languages.toml` holds the language codes `action=paraminfo` enumerates for the Wikibase modules: the 605 that Wikibase REL1_43 enumerates, held to the capture of the reference install by a test, and the eight Triplespace had beside them (`mul`, `ae`, `ak`, `lu`, `nd`, `oj`, `fil`, `zxx`). The list was 237 codes in the source, so Pywikibot refused to search in a language that Wikibase offers and Triplespace stored. It stays a list for clients and checks no write. A setting per tenant was the other choice; nothing needs one yet, and a tenant that adds a language would still have its terms kept. Chapter text: 18 §2.3; 23 §4.1.
+
+Replaced text: none.

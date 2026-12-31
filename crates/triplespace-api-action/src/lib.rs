@@ -43,6 +43,7 @@ pub mod l0;
 pub mod l1_entry;
 pub mod l1_purge;
 pub mod l1_vis;
+pub mod languages;
 pub mod mediawiki_xml;
 pub mod modules;
 pub mod pages;

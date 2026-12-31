@@ -130,6 +130,22 @@ def main():
         return f"{len(item.labels.values)} labels, {n} claims, lastrevid {item.lastrevid}; WBI's JSON equals the server's"
     step(f"read: item.get({a.item}) and its JSON through WBI", read)
 
+    def get_claims():
+        claims = state["item"].claims.claims
+        prop = max(claims, key=lambda p: len(claims[p]), default=None)
+        if prop is None:
+            raise RuntimeError(f"{a.item} has no statement to ask for")
+        fresh = wbi.item.new()
+        fresh.id = a.item
+        got = fresh.get_claims(property=prop).claims.claims
+        want, mine = ({p: sorted(c.id for c in cs) for p, cs in m.items()}
+                      for m in ({prop: claims[prop]}, got))
+        if mine != want:
+            raise RuntimeError(f"wbgetclaims gives {mine}, item.get() {want}")
+        return f"{len(want[prop])} statements of {prop}"
+    step("read: wbgetclaims for one property, through WBI's item.get_claims", get_claims,
+         skip="item" not in state)
+
     def find_properties():
         def datatype_of(pid):
             try:

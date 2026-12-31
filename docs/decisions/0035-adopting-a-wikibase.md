@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-28
-- **Updated:** 2026-12-31 (A18)
+- **Updated:** 2026-12-31 (A19)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0024](0024-subsidiary-accounts.md), [Wikibase contract](../api/wikibase-compat.md)
 
@@ -229,3 +229,12 @@ Replaced text: none.
 - **Summary:** An adoption takes an erased thread for one that an earlier adoption or import made where its header's time lies between that job's start record and the event that closed it, and an adoption converts its talk pages before it writes its finish record. A17 told such a thread by its time being the one the job started at, which every record of a job had. Since 0013 A136 each unit of work has a time of its own, so the check would have found none, and an adoption run again would have written back a discussion that was erased. The conversion now comes before the finish record, as an import's does since 0104 A8, which had left the adoption's to come after its job, so that all a job writes lies within its span; if it cannot be written, the adoption fails with its `job/fail`, and is not left finished with it undone. A job that died has no closing event and counts as running until an operator closes it, so an erased thread that is later than its start counts as its own. A thread that was begun here while such a job ran, and erased since, counts as the job's too. Both leave out a talk page too many, which an import brings, where the other choice would bring back a text that was erased. Jobs from before this wrote everything at one time, which their span includes. Chapter text: 05 §7.3; 10 §6.6.
 
 Replaced text: 05 §7.3; 10 §6.6.
+
+### A19. An adopted entity's `modified` is its revision's own time
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the first fixes of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §3
+- **Summary:** The `modified` of an adopted entity is `source_time`, the time its history already shows, and `schema:dateModified` with it. It was the time of the adoption, so every entity of an adopted wiki seemed to have changed on the day it was adopted, and a client that compares `modified` with the source's saw a change where there was none. An edit made here afterwards is the newest change and gives its own time; the JSON of an old revision gives that revision's. A `--current-only` adoption is the job's own revision and keeps the time it was appended, as in history (A12). A mirrored entity's `modified` is unchanged: the time its newest record was appended. Chapter text: 05 §7.3.
+
+Replaced text: none.

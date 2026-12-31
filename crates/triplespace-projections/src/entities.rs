@@ -136,6 +136,8 @@ pub(crate) struct Source {
 pub(crate) struct Local {
     pub(crate) state: LocalState,
     pub(crate) latest: Option<Header>,
+    /// The time the latest record shows ([`shown_time`]).
+    pub(crate) shown: Option<u64>,
     /// Whether the local records are exactly one whole-state record.
     pub(crate) single_whole: bool,
 }
@@ -152,6 +154,42 @@ pub(crate) struct Parts {
     pub(crate) headers: Vec<Header>,
     /// How many of the contributions are a mirror's or a source's.
     pub(crate) mirror_states: usize,
+}
+
+impl Parts {
+    /// When the entity last changed, µs since the epoch: the latest of the times its
+    /// records show.
+    pub(crate) fn modified(&self) -> u64 {
+        let own = usize::from(self.local.latest.is_some());
+        self.headers
+            .iter()
+            .skip(own)
+            .map(|h| h.appended_at)
+            .chain(self.local.shown)
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+/// The time of the source's revision an `adopt` record is, µs since the epoch: `None` for
+/// any other record, and for a `--current-only` one, which is the job's own revision
+/// (05 §7.3; 0035 A12).
+pub(crate) fn source_time(header: &Header, op: &Operation) -> Option<u64> {
+    match op {
+        Operation::Adopt {
+            source_revid,
+            source_time,
+            ..
+        } if header.revid == Some(*source_revid) => crate::feed::parse_timestamp(source_time),
+        _ => None,
+    }
+}
+
+/// The time an entity record shows, in its history and as the entity's `modified`: an
+/// adopted revision's source time, else the append time (05 §7.3; 0035 A19).
+#[must_use]
+pub fn shown_time(header: &Header, op: &Operation) -> u64 {
+    source_time(header, op).unwrap_or(header.appended_at)
 }
 
 /// What an entity is resolved from ([`EntityProjection::with_cluster`]).
@@ -303,6 +341,7 @@ impl EntityProjection {
             return Ok(Local {
                 single_whole: state.offsets.len() == 1 && whole,
                 latest: Some(record.header().clone()),
+                shown: Some(shown_time(record.header(), &op)),
                 state,
             });
         }
@@ -330,6 +369,7 @@ impl EntityProjection {
             applied += 1;
             local.state.apply(&op, Some(*offset));
             local.latest = Some(record.header().clone());
+            local.shown = Some(shown_time(record.header(), &op));
         }
         local.single_whole = applied == 1 && whole == 1;
         Ok(local)

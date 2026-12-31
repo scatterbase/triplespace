@@ -57,6 +57,8 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A99](0012-api-requirements.md#a99-a-loads-record-has-a-change-view) | 2026-12-05 | A load's record has a change view |
 | [0012 A100](0012-api-requirements.md#a100-the-referrers-route-lists-referrers-with-their-roles) | 2026-12-08 | The referrers route lists referrers with their roles |
 | [0012 A102](0012-api-requirements.md#a102-the-record-route-gives-a-hidden-part-to-the-group-the-hiding-leaves-it-to) | 2026-12-29 | The record route gives a hidden part to the group the hiding leaves it to |
+| [0012 A104](0012-api-requirements.md#a104-wbgetclaims-is-served) | 2026-12-31 | `wbgetclaims` is served |
+| [0012 A105](0012-api-requirements.md#a105-the-languages-of-a-term-are-a-registry-file) | 2026-12-31 | The languages of a term are a registry file |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |
@@ -159,6 +161,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0034 A20](0034-frontend-stack.md#a20-the-headers-search-box-suggests-on-codexs-lookup) | 2026-11-15 | The header's search box suggests, on Codex's Lookup |
 | [0035 A17](0035-adopting-a-wikibase.md#a17-an-adoption-run-again-writes-nothing-back-that-was-erased-here) | 2026-12-30 | An adoption run again writes nothing back that was erased here |
 | [0035 A18](0035-adopting-a-wikibase.md#a18-an-erased-thread-is-known-as-a-jobs-by-the-time-between-the-jobs-start-and-its-end) | 2026-12-31 | An erased thread is known as a job's by the time between the job's start and its end |
+| [0035 A19](0035-adopting-a-wikibase.md#a19-an-adopted-entitys-modified-is-its-revisions-own-time) | 2026-12-31 | An adopted entity's `modified` is its revision's own time |
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
 | [0039 A26](0039-files-and-media.md#a26-an-erased-tenants-blob-scope-goes-whole) | 2026-12-19 | An erased tenant's blob scope goes whole |

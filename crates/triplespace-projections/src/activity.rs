@@ -370,15 +370,12 @@ fn changeset_columns(record: &Record, mirror: bool) -> Result<Columns, String> {
     let (new, time, minor, bot, visibility) = match &*op {
         Operation::Adopt {
             source_parentid,
-            source_time,
             minor,
             withheld,
             ..
         } => (
             Some(!history || source_parentid.is_none()),
-            history
-                .then(|| crate::feed::parse_timestamp(source_time))
-                .flatten(),
+            crate::entities::source_time(record.header(), &op),
             Some(*minor),
             Some(true),
             withheld_bits(withheld),

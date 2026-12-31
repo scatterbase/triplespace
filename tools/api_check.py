@@ -348,6 +348,9 @@ def main():
                     fail(eid, f"differs from source in: {', '.join(diff)}")
                 if ent.get("pageid") != src.get("pageid"):
                     fail(eid, f"pageid {ent.get('pageid')} != source {src.get('pageid')}")
+                if dump and not a.current_only and ent.get("modified") != dump.history(eid)[-1][2]:
+                    # 0035 A19: the newest revision's own time, not the adoption's.
+                    fail(eid, f"modified {ent.get('modified')} != source {dump.history(eid)[-1][2]}")
                 if a.current_only:
                     # 0035 section 7 (b): the one adoption revision is a fresh local ID
                     # above the floor (section 4), never the source's number.

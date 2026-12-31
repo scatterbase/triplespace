@@ -34,7 +34,7 @@ struct Subject {
     base: Entity,
 }
 
-fn no_such_entity(id: &str) -> ApiError {
+pub(crate) fn no_such_entity(id: &str) -> ApiError {
     ApiError::new(
         "no-such-entity",
         format!("Could not find an entity with the ID \"{id}\"."),
@@ -128,7 +128,7 @@ async fn enforce_new(ctx: &Ctx, entity_type: &EntityType) -> Result<(), ApiError
 }
 
 /// The entity a statement GUID names.
-fn guid_entity(guid: &str) -> Result<(StatementId, EntityId), ApiError> {
+pub(crate) fn guid_entity(guid: &str) -> Result<(StatementId, EntityId), ApiError> {
     let sid = StatementId::parse(guid).map_err(|e| {
         ApiError::new(
             "invalid-guid",

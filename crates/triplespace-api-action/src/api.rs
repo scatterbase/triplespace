@@ -499,7 +499,9 @@ macro_rules! action_modules {
 pub(crate) fn keep_of(action: &str) -> Keep {
     match action {
         // A list of pages or entities, or of none of those asked for.
-        "query" | "wbgetentities" | "wbsearchentities" => Keep::Tenant(TenantWide::List),
+        "query" | "wbgetclaims" | "wbgetentities" | "wbsearchentities" => {
+            Keep::Tenant(TenantWide::List)
+        }
         // The modules this API serves.
         "paraminfo" | "help" => Keep::Tenant(TenantWide::Registry),
         // About the pages they read; private where they read none, as for given text.
@@ -544,6 +546,7 @@ action_modules! { ctx, action;
     "echomarkseen", true => modules::notifications::markseen(ctx).await;
     "watch", true => modules::watch::run(ctx).await;
     "setnotificationtimestamp", true => modules::watch::setnotificationtimestamp(ctx).await;
+    "wbgetclaims", false => modules::claims::wbgetclaims(ctx).await;
     "wbgetentities", false => modules::entities::wbgetentities(ctx).await;
     "wbsearchentities", false => modules::search::wbsearchentities(ctx).await;
     "wbeditentity" | "wbcreateclaim" | "wbsetclaim" | "wbremoveclaims" | "wbsetlabel"

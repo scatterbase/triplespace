@@ -4,6 +4,7 @@ pub mod account;
 pub mod backlinks;
 pub mod block;
 pub mod changes;
+pub mod claims;
 pub mod compare;
 pub mod credential;
 pub mod credential_requests;
