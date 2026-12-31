@@ -3,7 +3,8 @@
 //!
 //! 1. the bundle is checked: a backup of the whole instance, every partition with its
 //!    registry row, and its carried sections; its sealed sections opened with `k` shares,
-//!    unless it has none or `--without-private` leaves them;
+//!    unless it has none or `--without-private` leaves them ([`crate::backup`]); and no
+//!    record of it lost, unless `--accept-lost` takes it without them (0103 A24);
 //! 2. the database is migrated, which makes the schemas, the roles and their grants. For
 //!    a backup written under an older schema (0103 A11), it is migrated only as far as the
 //!    migrations the backup records; the carried and sealed tables are loaded there; the
@@ -29,7 +30,6 @@
 //! columns differ.
 
 use std::collections::BTreeMap;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -39,18 +39,21 @@ use scatter_integrity::backup_key::Share;
 use scatter_integrity::bundle::{Bundle, BundlePartition};
 use scatter_integrity::checkpoint::{SignedCheckpoint, segment_origin};
 use scatter_integrity::checkpoints::CheckpointStore as _;
+use scatter_log::Lost;
 use scatter_log::hash::Hash;
 use scatter_log::registry::{Export, History, Integrity};
 use scatter_log::store::LogStore as _;
 use scatter_log::tree::{Frontier, Segments};
 use scatter_log_postgres::partition::PartitionInfo;
 use scatter_log_postgres::{Frontiers, PgCheckpoints};
-use sha2::{Digest as _, Sha256};
+use scatter_projection::PassedOver;
 use tokio_postgres::Client;
 use triplespace_db::Migrator;
 
+use crate::backup;
 use crate::carried::Carried;
 use crate::common::{connect_to_log, now};
+use crate::loss::{Accepted, Loss, meaning, passed_over};
 use crate::sealed::{Column, Sealed, columns, quote};
 
 /// `triplespace restore`'s arguments.
@@ -74,6 +77,13 @@ pub struct Restore {
     /// backup carries (`export --blobs include`) are copied into it.
     #[arg(long, env = "TRIPLESPACE_BLOB_DIR")]
     pub blob_dir: Option<PathBuf>,
+    /// Restore a backup that lacks records the log had lost when it was made, which
+    /// `triplespace verify` names, and which a restore refuses otherwise: they stay lost, and
+    /// the wiki is rebuilt without what they held, or what a record that rests on one of them
+    /// says, which the restore names. What a lost record deleted, hid or restricted shows
+    /// again. For a damaged log's only backup.
+    #[arg(long)]
+    pub accept_lost: bool,
 }
 
 /// What a restore did with the files a backup's records name.
@@ -129,8 +139,13 @@ pub struct RestoreBlobs {
 ///
 /// # Errors
 ///
-/// As [`restore_files`].
+/// As [`restore_files`]; or a bundle that lacks what it was written with of them.
 pub async fn run_blobs(args: RestoreBlobs) -> Result<()> {
+    let bundle =
+        Bundle::open(&args.bundle).with_context(|| format!("open {}", args.bundle.display()))?;
+    if let Some(gone) = backup::files(&bundle, &args.bundle)? {
+        bail!("the backup is not whole: {gone}");
+    }
     match restore_files(&args.bundle, Some(&args.blob_dir)).await? {
         Files::Copied(n) => println!("files: {n} objects copied into {}", args.blob_dir.display()),
         Files::None | Files::Listed(_) | Files::Carried(_) => {
@@ -151,6 +166,14 @@ pub struct Restored {
     pub slots: u64,
     /// Tables loaded, carried and sealed.
     pub tables: usize,
+    /// The records the backup lacks, which `--accept-lost` took it without.
+    pub lost: Vec<Lost>,
+    /// The tenants among them whose registration is lost.
+    pub unregistered: Vec<String>,
+    /// What the views could not take of the rest, by partition (03 §6.1).
+    pub passed_over: Vec<(u64, PassedOver)>,
+    /// What the backup lacks of the files its records name, though it was written with it.
+    pub files_gone: Option<String>,
 }
 
 fn policy<T: serde::de::DeserializeOwned>(what: &str, value: &str) -> Result<T> {
@@ -203,57 +226,12 @@ async fn load(
     Ok(())
 }
 
-/// A carried table's file, read a piece at a time and held to the length and digest the
-/// manifest states for it: at the end of the file, a mismatch is an error.
-struct CarriedFile<'a> {
-    file: std::fs::File,
-    digest: Option<&'a crate::carried::Digest>,
-    hash: Sha256,
-    bytes: u64,
-}
-
-impl<'a> CarriedFile<'a> {
-    fn open(carried: &'a Carried, schema: &str, table: &str) -> Result<Self> {
-        let (file, digest) = carried.open_table(schema, table)?;
-        Ok(Self {
-            file,
-            digest,
-            hash: Sha256::new(),
-            bytes: 0,
-        })
-    }
-
-    fn next(&mut self) -> Result<Option<Vec<u8>>> {
-        let mut piece = vec![0; 1 << 20];
-        let n = self.file.read(&mut piece)?;
-        if n > 0 {
-            piece.truncate(n);
-            self.hash.update(&piece);
-            self.bytes += n as u64;
-            return Ok(Some(piece));
-        }
-        if let Some(d) = self.digest
-            && (d.bytes != self.bytes || d.sha256 != <[u8; 32]>::from(self.hash.clone().finalize()))
-        {
-            bail!(
-                "`{}` is not the file the backup wrote ({} bytes, where it wrote {}): it is \
-                 cut short or changed",
-                d.file,
-                self.bytes,
-                d.bytes
-            );
-        }
-        Ok(None)
-    }
-}
-
 /// Reads every carried and sealed table file through before the database is touched
 /// (0103 A13): a file cut short or changed, or one the shares do not open, is found now
 /// and not after the log is loaded and the projections rebuilt.
 fn preflight(carried: &Carried, sealed: Option<&(Sealed, DataKey)>) -> Result<()> {
     for t in &carried.manifest.tables {
-        let mut file = CarriedFile::open(carried, &t.schema, &t.table)?;
-        while file.next()?.is_some() {}
+        carried.stored(t)?.pieces().through()?;
     }
     if let Some((sealed, key)) = sealed {
         for t in &sealed.manifest.tables {
@@ -269,33 +247,6 @@ fn preflight(carried: &Carried, sealed: Option<&(Sealed, DataKey)>) -> Result<()
                 })?
                 .is_some()
             {}
-        }
-    }
-    Ok(())
-}
-
-/// Refuses a manifest that names a table outside `schemas`, the bookkeeping table, or a
-/// file outside its section: the restore empties and loads what a manifest names, as the
-/// database's owner, so a manifest names only what a backup writes.
-fn known_tables(tables: &[crate::sealed::Table], schemas: &[&str]) -> Result<()> {
-    for t in tables {
-        let plain = |s: &str| {
-            !s.is_empty()
-                && !s.starts_with('.')
-                && s.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-        };
-        if !schemas.contains(&t.schema.as_str())
-            || (t.schema == "ops" && t.table == "migration")
-            || !plain(&t.table)
-            || !plain(&t.file)
-        {
-            bail!(
-                "the backup names {}.{} in file `{}`, which no backup writes",
-                t.schema,
-                t.table,
-                t.file
-            );
         }
     }
     Ok(())
@@ -332,7 +283,7 @@ async fn load_tables(
     }
     let mut tables = 0;
     for t in &carried.manifest.tables {
-        let mut file = CarriedFile::open(carried, &t.schema, &t.table)?;
+        let mut file = carried.stored(t)?.pieces();
         load(&tx, &t.schema, &t.table, &t.columns, || file.next()).await?;
         tables += 1;
     }
@@ -600,8 +551,9 @@ async fn login_ids_past_the_log(client: &Client) -> Result<()> {
 ///
 /// # Errors
 ///
-/// A bundle that is not a whole instance's backup, missing or wrong shares, a database
-/// that is not empty, or any step's failure.
+/// A bundle that is not a whole instance's backup, one that lacks records the log had lost
+/// ([`Bundle::lost`]) unless they are accepted, missing or wrong shares, a database that is
+/// not empty, or any step's failure.
 pub async fn restore(args: &Restore) -> Result<Restored> {
     restore_with(args, &triplespace_db::migrator()).await
 }
@@ -624,25 +576,13 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
             manifest.scope
         );
     }
-    if manifest.sealed.is_none() {
-        // `sealed` is written last, true or false (0103 A8): without it the backup
-        // stopped before its carried and sealed sections were whole.
-        bail!(
-            "{} does not say whether it has its sealed sections: the backup that wrote it \
-             did not finish",
-            args.bundle.display()
-        );
-    }
-    if manifest.partitions.iter().any(|p| p.registry.is_none()) {
-        bail!("the backup predates registry rows in bundles and cannot be restored by the binary");
-    }
-    let carried = Carried::open(&args.bundle)
+    backup::finished(&bundle).with_context(|| format!("restore {}", args.bundle.display()))?;
+    let carried = backup::instance(&bundle)
+        .and_then(|()| backup::carried(&bundle, &args.bundle))
         .context("a restore needs a backup of the whole instance, with its carried sections")?;
-    known_tables(&carried.manifest.tables, &["ops"])?;
     let sealed = match (manifest.sealed, args.without_private) {
         (Some(true), false) => {
-            let sealed = Sealed::open(&args.bundle)?;
-            known_tables(&sealed.manifest.tables, &["private", "ops"])?;
+            let sealed = backup::sealed(&bundle, &args.bundle)?;
             let shares = args
                 .shares
                 .iter()
@@ -667,9 +607,21 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
         _ => None,
     };
     preflight(&carried, sealed.as_ref())?;
-    let farm = crate::common::farm_in(bundle.store())
+    // Read for now, and not found as the log loads, so that no database is left half made.
+    let Accepted {
+        farm,
+        lost,
+        unregistered,
+    } = Loss::of(bundle.store(), bundle.lost()?, &backup::held(&bundle))
         .await
-        .context("the backup's instance")?;
+        .context("the backup's instance")?
+        .accept(
+            args.accept_lost,
+            "the backup lacks records the log had lost when it was made",
+            "An earlier backup may still hold them. To restore this one without them, pass \
+             --accept-lost",
+        )?;
+    let files_gone = backup::files(&bundle, &args.bundle)?;
 
     let mut client = connect_to_log(&args.database).await?;
     // Empty means never migrated: a restore that stopped part-way has made schemas, and
@@ -729,7 +681,13 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
     };
 
     // The log, partition by partition, each in a unit of work of its own.
-    let mut restored = Restored::default();
+    let lossy = !lost.is_empty();
+    let mut restored = Restored {
+        lost,
+        unregistered,
+        files_gone,
+        ..Restored::default()
+    };
     for p in &manifest.partitions {
         let registry = p.registry.as_ref().expect("checked above");
         let head = bundle.store().head(p.partition).await?;
@@ -796,11 +754,12 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
     }
 
     // Every projection, from the log, under this restore's mark.
-    let views = crate::status::Replayed::from_the_log(
+    let mut views = crate::status::Replayed::from_the_log(
         &args.database,
         &farm,
         crate::status::BATCH,
         Some(&mark),
+        lossy,
     )
     .await
     .context(
@@ -868,6 +827,7 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
         .context("freeze the tenants that were frozen")?;
     // The database is whole, and is served from here.
     views.end().await.context("the end of the restore")?;
+    restored.passed_over = views.passed_over;
     // The files' bytes, last: the database is whole without them, and the step can be
     // run again alone.
     restored.files = restore_files(&args.bundle, args.blob_dir.as_deref())
@@ -887,6 +847,19 @@ pub async fn run(args: Restore) -> Result<()> {
         "restored {} partitions ({} records), {} tables; projections rebuilt",
         r.partitions, r.slots, r.tables
     );
+    if !r.lost.is_empty() {
+        println!(
+            "note: restored without what the log had lost: {}.{}",
+            Lost::list(&r.lost),
+            meaning(&r.lost, &r.unregistered)
+        );
+    }
+    for line in passed_over(&r.passed_over) {
+        println!("note: passed over, for want of what is lost: {line}");
+    }
+    if let Some(gone) = &r.files_gone {
+        println!("note: the backup is not whole: {gone}");
+    }
     match (&r.files, &args.blob_dir) {
         (Files::None, _) | (Files::Copied(_), None) => {}
         (Files::Copied(n), Some(dir)) => {
@@ -909,6 +882,10 @@ pub async fn run(args: Restore) -> Result<()> {
              credentials are set again"
         );
     }
+    let client = connect_to_log(&args.database).await?;
+    if let Some(warning) = crate::common::ahead_of_clock(&client).await? {
+        println!("{warning}");
+    }
     Ok(())
 }
 
@@ -923,34 +900,6 @@ mod tests {
     use scatter_log::tree::root_of;
 
     use super::*;
-
-    #[test]
-    fn a_manifest_names_only_what_a_backup_writes() {
-        let table = |schema: &str, table: &str, file: &str| crate::sealed::Table {
-            schema: schema.into(),
-            table: table.into(),
-            file: file.into(),
-            columns: Vec::new(),
-        };
-        known_tables(&[table("ops", "job_queue", "ops.job_queue.bin")], &["ops"]).unwrap();
-        known_tables(
-            &[table("private", "login", "private.login.bin")],
-            &["private", "ops"],
-        )
-        .unwrap();
-        for bad in [
-            table("view", "page", "view.page.bin"),
-            table("private", "login", "private.login.bin"),
-            table("ops", "migration", "ops.migration.bin"),
-            table("ops", "job_queue", "../job_queue.bin"),
-            table("ops", "job_queue", "a/b.bin"),
-        ] {
-            assert!(
-                known_tables(std::slice::from_ref(&bad), &["ops"]).is_err(),
-                "{bad:?}"
-            );
-        }
-    }
 
     fn leaves(n: u8) -> Vec<Hash> {
         (0..n).map(|i| [i; 32]).collect()

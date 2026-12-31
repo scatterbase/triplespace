@@ -367,8 +367,17 @@ pub async fn latest_page_revid<C: PgClient>(
     Ok(revid.and_then(|r| u64::try_from(r).ok()))
 }
 
-/// The offset of a page's latest record at or before a time (µs): the base an edit names
-/// by timestamp.
+/// The offset of the record of a page that `actor` names as its base by a time (µs): the
+/// latest at or before it in the tenant's `pages`, where a page's edits, moves and uploads
+/// are. What protects, deletes or restores it is in the tenant's `log`, whose offsets are
+/// not to be compared with these.
+///
+/// A time is shown to the second, so a whole second names every record in it, or a base
+/// would come out as the revision before the one that was read. That holds once the second
+/// is over by the database's clock. Until then somebody may write into it after the page was
+/// read, for as long as it takes the clock to reach a log that is ahead of it (03 §2.1), so
+/// it names the first of its records and what `actor` itself wrote next: another's edit
+/// after that is a conflict, and is not written over (0013 A137).
 ///
 /// # Errors
 ///
@@ -378,12 +387,46 @@ pub async fn page_offset_at<C: PgClient>(
     tenant: &str,
     page_id: u64,
     at: u64,
+    actor: Option<&str>,
 ) -> Result<Option<u64>, Error> {
+    let pages = scatter_log_postgres::registry::join("p", "a.partition");
+    if at.is_multiple_of(1_000_000) {
+        let within = client
+            .query(
+                &format!(
+                    "SELECT a.\"offset\", a.actor_key IS NOT DISTINCT FROM $4,
+                            clock_timestamp() >= $3::timestamptz + interval '1 second'
+                       FROM view.activity a {pages}
+                      WHERE a.tenant = $1 AND a.target_kind = 2 AND a.target_id = $2
+                        AND p.name = 'pages'
+                        AND a.time >= $3 AND a.time < $3::timestamptz + interval '1 second'
+                      ORDER BY a.\"offset\""
+                ),
+                &[
+                    &tenant,
+                    &page_id.to_string(),
+                    &crate::common::time_of(at),
+                    &actor,
+                ],
+            )
+            .await?;
+        let named = within
+            .iter()
+            .enumerate()
+            .take_while(|(i, r)| *i == 0 || r.get(1) || r.get(2))
+            .last();
+        if let Some((_, r)) = named {
+            return Ok(Some(un(r.get(0))));
+        }
+    }
     let row = client
         .query_opt(
-            "SELECT \"offset\" FROM view.activity
-             WHERE tenant = $1 AND target_kind = 2 AND target_id = $2 AND time <= $3
-             ORDER BY time DESC, \"offset\" DESC LIMIT 1",
+            &format!(
+                "SELECT a.\"offset\" FROM view.activity a {pages}
+                  WHERE a.tenant = $1 AND a.target_kind = 2 AND a.target_id = $2
+                    AND p.name = 'pages' AND a.time <= $3
+                  ORDER BY a.time DESC, a.\"offset\" DESC LIMIT 1"
+            ),
             &[&tenant, &page_id.to_string(), &crate::common::time_of(at)],
         )
         .await?;

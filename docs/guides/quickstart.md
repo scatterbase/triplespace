@@ -70,9 +70,9 @@ Node 22 or later, and PostgreSQL (CI uses 18). A small instance needs Postgres a
    - **Postgres URL**, offering the one from `.env`. It checks that the database answers and
      holds no instance yet (if it already holds one, it offers to add a wiki instead).
    - **Instance key file**, offering what `TRIPLESPACE_KEY_FILE` says, or `triplespace.key`. It
-     is created with mode 0600 and signs the instance's log: keep it safe and back it up. A
-     server started without the right one says so and stops, rather than making another. To
-     replace it later, run `triplespace key rotate --new-key-file new.key`, point
+     is created with mode 0600 and signs the instance's log: keep it safe and back it up, since
+     nothing can make it again. A server started without the right one says so and stops,
+     rather than making another. To replace it later, run `triplespace key rotate --new-key-file new.key`, point
      `TRIPLESPACE_KEY_FILE` at the new file, and restart the server and `triplespace provision`
      if it runs: a process still holding the old key is refused with `ts-instance-key-rotated`.
      If the rotation is refused because a wiki's key chain is behind, which a wiki created by an
@@ -233,8 +233,10 @@ Node 22 or later, and PostgreSQL (CI uses 18). A small instance needs Postgres a
     rebuild has ended, then serves again by itself. `provision`, `worker run` and `follow` wait
     for it too, and go on. The rebuild first waits for the writes that are under way, and names
     what it waits for if that takes long. If it stops with an error, the 503 stays until you have
-    fixed the cause and run `rebuild` again. `status --views` says in one line whether the views
-    are whole, for a script to read.
+    fixed the cause and run `rebuild` again. It refuses, with nothing changed, if records are
+    missing from the log, since the views may still show what they held: look for a backup that
+    has them, or go on without them with `--accept-lost`, and it ends by naming what it did
+    without. `status --views` says in one line whether the views are whole, for a script to read.
 
     ```sh
     triplespace status

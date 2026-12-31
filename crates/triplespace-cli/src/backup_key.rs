@@ -15,12 +15,12 @@
 //!
 //! A backup's sealed key is the CBOR [`SealedKey`] a backup carries.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 use scatter_integrity::backup_key::{KeySet, PublicKey, SealedKey, SecretKey, Share, seal_key};
+use scatter_log::durable::{self, create_private};
 use scatter_projection::Backend as _;
 use triplespace_api_ingest::backup_keys;
 
@@ -117,20 +117,11 @@ pub async fn run(cmd: BackupKey) -> Result<()> {
     }
 }
 
-/// Writes `text` to a new file that only its owner may read.
+/// Writes `text` to a new file that only its owner may read, on the disk when this returns:
+/// the public half is registered, and backups sealed to it, once it is printed.
 fn write_secret(path: &Path, text: &str) -> Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    let mut f = options
-        .open(path)
-        .with_context(|| format!("create {} (it must not exist)", path.display()))?;
-    writeln!(f, "{text}").with_context(|| format!("write {}", path.display()))?;
-    Ok(())
+    create_private(path, format!("{text}\n").as_bytes())
+        .with_context(|| format!("create {} (it must not exist)", path.display()))
 }
 
 fn read(path: &Path) -> Result<String> {
@@ -247,9 +238,8 @@ fn reseal(args: &Reseal) -> Result<()> {
     let set = key_set(&args.keys, args.threshold)?;
     let resealed = seal_key(&set, &sealed.context, &key)?;
     let bytes = resealed.encode()?;
-    let tmp = args.sealed.with_extension("resealing");
-    std::fs::write(&tmp, &bytes).with_context(|| format!("write {}", tmp.display()))?;
-    std::fs::rename(&tmp, &args.sealed)
+    // The one key the backup opens with: it is the old one or the new one, never neither.
+    durable::replace(&args.sealed, &bytes)
         .with_context(|| format!("replace {}", args.sealed.display()))?;
     println!(
         "{} resealed to {} keys, any {} restore",

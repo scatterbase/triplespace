@@ -604,6 +604,8 @@ fn a_revision_is_told_by_its_second_and_an_erased_one_by_that_alone() {
             title: "Alpha".into(),
             revisions,
         };
+        // The first import runs before the edit saved here, and the rest after it.
+        let clock = std::cell::Cell::new(stamp(4).1);
         let run = async |here: Vec<u64>, before: Vec<u64>, page: ImportPage| {
             run_import(
                 &store,
@@ -613,7 +615,7 @@ fn a_revision_is_told_by_its_second_and_an_erased_one_by_that_alone() {
                 Attestation::by("lb:1"),
                 import(),
                 vec![page],
-                NOW,
+                clock.get(),
             )
             .await
             .unwrap()
@@ -649,6 +651,7 @@ fn a_revision_is_told_by_its_second_and_an_erased_one_by_that_alone() {
         .await
         .unwrap();
         store.commit(cx).await.unwrap();
+        clock.set(NOW);
         let mut hidden = revision(4, 9, "", author());
         (hidden.text, hidden.sha1) = (None, String::new());
         for saved in [revision(4, 9, "nine", author()), hidden] {
@@ -737,6 +740,8 @@ fn a_second_run_writes_nothing_twice_and_a_merge_goes_by_timestamp() {
                 revision(3, 5, "three", author()),
             ],
         };
+        // The first imports run before the edit saved here, and the rest after it.
+        let clock = std::cell::Cell::new(stamp(4).1);
         let run = |pages: Vec<ImportPage>| {
             run_import(
                 &store,
@@ -746,7 +751,7 @@ fn a_second_run_writes_nothing_twice_and_a_merge_goes_by_timestamp() {
                 Attestation::by("lb:1"),
                 import(),
                 pages,
-                NOW,
+                clock.get(),
             )
         };
         let out = run(vec![page()]).await.unwrap();
@@ -792,6 +797,7 @@ fn a_second_run_writes_nothing_twice_and_a_merge_goes_by_timestamp() {
         .await
         .unwrap();
         store.commit(cx).await.unwrap();
+        clock.set(NOW);
         let out = run(vec![ImportPage {
             ns: 0,
             title: "Alpha".into(),

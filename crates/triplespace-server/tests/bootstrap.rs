@@ -223,8 +223,9 @@ async fn a_bootstrap_load_writes_what_a_sync_writes_over_postgres() {
     for sql in &views {
         before.push(rows(&bootstrapped, sql).await);
     }
-    status::rebuild(status::Target {
+    status::rebuild(status::Rebuild {
         database: bootstrapped.clone(),
+        accept_lost: false,
     })
     .await
     .expect("rebuild");
@@ -240,7 +241,9 @@ async fn a_bootstrap_load_writes_what_a_sync_writes_over_postgres() {
 /// The checks every committed state of a mirror must pass: its next offset is its record
 /// count, the records sit at offsets 0 to the next offset, every leaf is its record's, every
 /// level of the tree has the nodes a tree of that many leaves has, and every projection has
-/// applied exactly the records there are.
+/// applied exactly the records there are. No record is dated before the one at the offset
+/// before it, nor before the start of the job that wrote it, whatever `now` the job had and
+/// however many blocks it wrote at once (0013 A136, A137).
 async fn assert_log(database: &str) -> u64 {
     let one = |sql: String| async move { rows(database, &sql).await.remove(0) };
     let size: u64 =
@@ -289,6 +292,25 @@ async fn assert_log(database: &str) -> u64 {
     ))
     .await;
     assert_eq!(unfolded, "0", "every interior node folds its children");
+    let back = one(format!(
+        "SELECT count(*) FROM (SELECT appended_at, lag(appended_at) OVER (ORDER BY \"offset\") AS before
+                                 FROM log.record WHERE partition = {MIRROR}) r WHERE appended_at < before"
+    ))
+    .await;
+    assert_eq!(back, "0", "times that go back");
+    let newest = one(format!(
+        "SELECT newest_at = coalesce((SELECT max(appended_at) FROM log.record WHERE partition = {MIRROR}), 0)
+           FROM log.partition WHERE name = 'mirror/librarybase'"
+    ))
+    .await;
+    assert_eq!(newest, "t", "the partition's newest time is its records'");
+    let within = one(format!(
+        "SELECT count(*) FROM log.record r WHERE r.partition = {MIRROR} AND r.appended_at >=
+           (SELECT min(s.appended_at) FROM view.job j JOIN log.partition p ON coalesce(p.tenant, '') = j.tenant AND p.name = 'log'
+              JOIN log.record s ON s.partition = p.partition AND s.\"offset\" = j.start_offset)"
+    ))
+    .await;
+    assert_eq!(within, size.to_string(), "dated from the job's start on");
     let positions = rows(
         database,
         &format!("SELECT DISTINCT applied_offset FROM ops.projection_state WHERE partition = {MIRROR} AND applied_offset <> 0"),
@@ -354,8 +376,9 @@ async fn several_blocks_at_once_write_what_one_at_a_time_writes() {
     for sql in &views {
         before.push(rows(&four, sql).await);
     }
-    status::rebuild(status::Target {
+    status::rebuild(status::Rebuild {
         database: four.clone(),
+        accept_lost: false,
     })
     .await
     .expect("rebuild");
@@ -712,8 +735,9 @@ async fn a_takedown_during_a_load_is_answered_and_holds() {
         for sql in &views {
             before.push(rows(&database, sql).await);
         }
-        status::rebuild(status::Target {
+        status::rebuild(status::Rebuild {
             database: database.clone(),
+            accept_lost: false,
         })
         .await
         .expect("rebuild");

@@ -188,8 +188,9 @@ pub async fn rotate(args: &Rotate) -> Result<Rotated> {
     if entry.id() == Some(scatter_log::registry::key_id(&public)) {
         bail!("the new key is the current one");
     }
-    // After the lock: whatever the old key signed was dated before it, and `verify` dates a
-    // signature against the key current then.
+    // Whatever the old key signed is in the log by now, under the lock, and the log dates
+    // these records after it, and what follows them after these, whatever this machine's
+    // clock says (0013 A136): `verify` dates a signature against the key current then.
     let t = now();
     // The instance's own record, an instance act on the instance's founding authority.
     let sign = |authority: &Authority, content: &Value, comment: &Value| {

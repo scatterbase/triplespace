@@ -8,18 +8,41 @@ use std::fmt::Write as _;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use scatter_log::Lost;
 use scatter_log::header::CONFIG_PARTITION;
 use scatter_log_postgres::PgLog;
+use scatter_projection::PassedOver;
 use triplespace_db::rebuild::Mark;
+use triplespace_rdf::bundle::PartitionRow;
 
-use crate::common::{connect_to_log, instance_in, store, store_in_any_state};
+use crate::common::{
+    NO_INSTANCE, ahead_of_clock, connect_to_log, instance_in, store, store_in_any_state,
+};
+use crate::loss::{Accepted, Loss, meaning, passed_over};
 
-/// `status` / `rebuild`.
+/// The database `status` reads.
 #[derive(Debug, Args)]
 pub struct Target {
     /// The Postgres URL.
     #[arg(long, env = "TRIPLESPACE_DATABASE_URL")]
     pub database: String,
+}
+
+/// `rebuild`.
+#[derive(Debug, Args)]
+pub struct Rebuild {
+    /// The Postgres URL.
+    #[arg(long, env = "TRIPLESPACE_DATABASE_URL")]
+    pub database: String,
+    /// Rebuild though the log has lost records, which a rebuild refuses otherwise: what the
+    /// views still show of them is dropped from the site for good, and so is what a record
+    /// that is left says where it rests on one that is lost, such as the end of a job whose
+    /// start is gone. The rebuild names what it passed over. What a lost record deleted, hid
+    /// or restricted shows again. Of a partition that is gone whole, rows may stay in the
+    /// views, such as its entries among the recent changes: a restore of a backup made since
+    /// is without them.
+    #[arg(long)]
+    pub accept_lost: bool,
 }
 
 /// `status`.
@@ -203,12 +226,15 @@ pub async fn migrate(args: Database) -> Result<()> {
              `triplespace rebuild` fills them for earlier revisions (0083 A2)"
         );
     }
+    if let Some(warning) = ahead_of_clock(&client).await? {
+        println!("{warning}");
+    }
     Ok(())
 }
 
 /// Prints every partition with its head, how many of its records a checkpoint or a segment
 /// manifest covers (01 §4.2), and each projection's lag, and the migrations the database has
-/// not applied.
+/// not applied. Says so where the log is ahead of the database's clock (03 §2.1).
 pub async fn status(args: Target) -> Result<()> {
     let client = connect_to_log(&args.database).await?;
     let pending = triplespace_db::migrator()
@@ -224,6 +250,8 @@ pub async fn status(args: Target) -> Result<()> {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+    } else if let Some(warning) = ahead_of_clock(&client).await? {
+        println!("{warning}");
     }
     let parts = partitions(&client).await?;
     if let Some(mark) = triplespace_db::rebuild::standing(&client).await? {
@@ -272,9 +300,15 @@ pub async fn status(args: Target) -> Result<()> {
 /// Replays every projection from offset 0, in replay order (03 §6.1). The views are
 /// emptied first, so a replay that stops leaves them short of the log, marked so that
 /// nothing is served from them (0013 A133), and the error says which partitions they lack
-/// and what to run (0013 A131).
-pub async fn rebuild(args: Target) -> Result<()> {
-    let client = connect_to_log(&args.database).await?;
+/// and what to run (0013 A131). A log that has lost records is not replayed unless
+/// `accept_lost` says so, since the views may be the last to show what they held (0006 A83);
+/// and not at all where the `farm` record is one of them.
+///
+/// # Errors
+///
+/// As above; and a database that lacks migrations, or whose restore has not ended.
+pub async fn rebuild(args: Rebuild) -> Result<()> {
+    let mut client = connect_to_log(&args.database).await?;
     // Asked again as the views are emptied, which a restore begun since then stops.
     if let Some(mark) = triplespace_db::rebuild::standing(&client).await?
         && mark.restore
@@ -292,18 +326,67 @@ pub async fn rebuild(args: Target) -> Result<()> {
             pending.len()
         );
     }
-    let farm = instance_in(&PgLog::new(client)).await?;
-    let done = match rebuild_database(&args.database, &farm).await {
+    let Accepted {
+        farm,
+        lost,
+        unregistered,
+    } = losses(&mut client).await?.accept(
+        args.accept_lost,
+        "nothing was rebuilt: the log has lost records",
+        "The views may still show what they held, and a rebuild would drop it. An earlier \
+             backup may hold them; to rebuild without them, pass --accept-lost",
+    )?;
+    let replayed = async {
+        let mut replayed =
+            Replayed::from_the_log(&args.database, &farm, BATCH, None, !lost.is_empty()).await?;
+        replayed.end().await?;
+        anyhow::Ok(replayed)
+    };
+    let done = match replayed.await {
         Ok(done) => done,
         Err(e) => {
             let left = left(&args.database, &farm).await.ok();
             return Err(e.context(stopped(left.as_ref())));
         }
     };
-    for (id, records, rows) in done {
+    for (id, records, rows) in &done.progress {
         println!("{id:#018x}: {records} records, {rows} rows");
     }
+    if !lost.is_empty() {
+        println!(
+            "note: rebuilt without what the log has lost: {}.{}",
+            Lost::list(&lost),
+            meaning(&lost, &unregistered)
+        );
+    }
+    for line in passed_over(&done.passed_over) {
+        println!("note: passed over, for want of what is lost: {line}");
+    }
     Ok(())
+}
+
+/// What the instance's log lacks, from one snapshot: a server or a provisioner may be making
+/// a tenant or a source meanwhile, whose partition and whose registration are committed
+/// together, and one seen without the other would look lost.
+async fn losses(client: &mut tokio_postgres::Client) -> Result<Loss> {
+    let snapshot = client
+        .build_transaction()
+        .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()
+        .await?;
+    let rows = triplespace_rdf::bundle::partition_rows(&snapshot, None)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    let lost = triplespace_rdf::bundle::lost_from(&snapshot, &rows, &|_, _| true)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    let held: Vec<(Option<&str>, &str)> = rows.iter().map(PartitionRow::whose).collect();
+    let found = Loss::of(&PgLog::new(&snapshot), lost, &held)
+        .await
+        .context(NO_INSTANCE)?;
+    snapshot.commit().await?;
+    Ok(found)
 }
 
 /// The state a rebuild that did not finish left the views in.
@@ -419,7 +502,7 @@ pub async fn rebuild_in(
     farm: &triplespace_projections::Farm,
     batch: usize,
 ) -> Result<Vec<(u64, u64, u64)>> {
-    let replayed = Replayed::from_the_log(database, farm, batch, None).await?;
+    let mut replayed = Replayed::from_the_log(database, farm, batch, None, false).await?;
     replayed.end().await?;
     Ok(replayed.progress)
 }
@@ -436,37 +519,49 @@ pub(crate) struct Replayed {
     batch: usize,
     /// Per partition, the records replayed and the rows written.
     progress: Vec<(u64, u64, u64)>,
+    /// What some projection could not apply of a log with losses, by partition.
+    pub(crate) passed_over: Vec<(u64, PassedOver)>,
 }
 
 impl Replayed {
     /// Empties the views of the database at `database`, once what was open before has ended,
     /// and replays its log. `restore` names the mark of the restore whose rebuild this is.
+    /// `lossy` says that the log is known to have lost records, and that what cannot be
+    /// applied without them is passed over (03 §6.1; 0006 A83).
     pub(crate) async fn from_the_log(
         database: &str,
         farm: &triplespace_projections::Farm,
         batch: usize,
         restore: Option<&str>,
+        lossy: bool,
     ) -> Result<Self> {
         let client = connect_to_log(database).await?;
-        let (store, pipeline) = store(database, farm)?;
+        let (store, mut pipeline) = store(database, farm)?;
+        if lossy {
+            pipeline = pipeline.passing_over();
+        }
         if let Some(run) = restore {
             store.backend().restoring(run);
         }
         let groups = grouped(&partitions(&client).await?);
         let log = PgLog::new(client);
-        let progress = pipeline
+        let mut progress = Vec::new();
+        let mut passed_over = Vec::new();
+        for (id, p) in pipeline
             .rebuild_grouped(&store, &log, &groups, batch)
             .await
             .context("rebuild")?
-            .into_iter()
-            .map(|(id, p)| (id, p.records, u64::try_from(p.rows).unwrap_or(u64::MAX)))
-            .collect();
+        {
+            progress.push((id, p.records, u64::try_from(p.rows).unwrap_or(u64::MAX)));
+            passed_over.extend(p.passed_over.into_iter().map(|passed| (id, passed)));
+        }
         Ok(Self {
             store,
             pipeline,
             log,
             batch,
             progress,
+            passed_over,
         })
     }
 
@@ -479,7 +574,7 @@ impl Replayed {
     /// # Errors
     ///
     /// The store's or a projection's; or records were still being written after [`ROUNDS`].
-    pub(crate) async fn end(&self) -> Result<()> {
+    pub(crate) async fn end(&mut self) -> Result<()> {
         let names = self.pipeline.names();
         let mut behind =
             triplespace_db::projection_state::behind(self.log.client(), &names).await?;
@@ -490,10 +585,15 @@ impl Replayed {
                 for group in &mut groups {
                     group.retain(|partition| late.contains(partition));
                 }
-                self.pipeline
+                let late = self
+                    .pipeline
                     .catch_up_grouped(&self.store, &self.log, &groups, self.batch)
                     .await
                     .context("what was written to the log while the rebuild ran")?;
+                for (id, p) in late {
+                    let passed = p.passed_over.into_iter().map(|passed| (id, passed));
+                    self.passed_over.extend(passed);
+                }
             }
             // Every L1 key from before the rebuild is unreachable from here (03 §9.4), and
             // every server's L0 drops what it held.

@@ -2481,6 +2481,37 @@ async fn a_bundle_carries_the_files_its_records_name() {
         .unwrap();
     assert_eq!(done, triplespace_cli::restore::Files::Carried(2));
 
+    // 01 §8.3 (0103 A24): the bundle says that it was written with them, and with which
+    // list, so either is missed where it is gone; unless the bytes are in a store named
+    // apart, which holds them to the list.
+    let wrong = async |store: bool| {
+        let opened = scatter_integrity::bundle::Bundle::open(&bundle).unwrap();
+        triplespace_cli::backup::check(&opened, &bundle, true, store)
+            .await
+            .problems
+            .into_iter()
+            .filter(|p| p.contains("blobs"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(wrong(false).await, Vec::<String>::new());
+    let aside = dir.join("aside");
+    std::fs::rename(&carried, &aside).unwrap();
+    let gone = "it was written with the bytes of 2 file references, and `blobs/` is gone";
+    assert_eq!(wrong(false).await, [gone]);
+    assert_eq!(wrong(true).await, Vec::<String>::new());
+    let files_alone = triplespace_cli::restore::RestoreBlobs {
+        bundle: bundle.clone(),
+        blob_dir: dir.join("files-alone"),
+    };
+    let e = triplespace_cli::restore::run_blobs(files_alone).await;
+    assert!(e.unwrap_err().to_string().contains(gone));
+    std::fs::rename(&aside, &carried).unwrap();
+    std::fs::rename(bundle.join(blobs::LIST), &aside).unwrap();
+    for store in [false, true] {
+        assert_eq!(wrong(store).await, ["`blobs.txt` is missing"]);
+    }
+    std::fs::rename(&aside, bundle.join(blobs::LIST)).unwrap();
+
     // Bytes changed in the bundle pass `presence` and fail `full`; bytes gone fail both;
     // a list that names what no record does fails; an object nothing names is an orphan.
     std::fs::write(object(&carried, &sha(&first)), b"not the file").unwrap();

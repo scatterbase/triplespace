@@ -912,8 +912,149 @@ async fn a_sweep_in_blocks_writes_what_one_operation_at_a_time_writes() {
     }
 }
 
+/// 03 §9.10; 0013 §2 (A137): a unit of a sync that is to give a keyed entity its number
+/// holds the instance's `log` before its first record dates it. An edit that names the
+/// entity while the unit is under way so waits for the number, and is not the one to mint
+/// it, which would date the number after the mirror's record that is written under it.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_unit_of_a_sync_is_dated_after_the_numbers_it_names() {
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let client = seed(client).await;
+    let store = PgIngest::new(backend);
+    let p = pipeline();
+    let registry = Registry::default_registry();
+    let log_store = PgLog::new(client);
+    p.catch_up(&store, &log_store, CONFIG_PARTITION, 10)
+        .await
+        .unwrap();
+    let client = log_store.into_inner();
+    // The second unit stops once its first record is in the mirror, until the lock is let
+    // go. The first has the `log` in any case, from the record its job starts with.
+    client
+        .batch_execute(&format!(
+            "CREATE FUNCTION public.stop() RETURNS trigger LANGUAGE plpgsql AS
+               'BEGIN PERFORM pg_advisory_xact_lock_shared(136); RETURN NULL; END';
+             CREATE TRIGGER stop AFTER INSERT ON log.record FOR EACH ROW
+               WHEN (NEW.partition = {MIRROR} AND NEW.key = 'XDQ3') EXECUTE FUNCTION public.stop();
+             SELECT pg_advisory_lock(136)"
+        ))
+        .await
+        .unwrap();
+    let state = |kind: &str, id: &str, n: u64, upstream: Option<&str>| SyncItem::State {
+        entity: Box::new(entity(json!({"type": kind, "id": id,
+            "labels": {"en": {"language": "en", "value": id}}}))),
+        upstream: Upstream::revision(10 + n, None),
+        upstream_id: upstream.map(str::to_string),
+        upstream_aliases: Vec::new(),
+    };
+    let syncing = run_sync(
+        &store,
+        &p,
+        JobHeader::mirror("internetdomains", "2026-10-01", Mode::Upsert),
+        Attestation::by("instance:scatter"),
+        vec![
+            state("item", "XDQ1", 1, None),
+            state("item", "XDQ2", 2, None),
+            state("item", "XDQ3", 3, None),
+            state("domain", "domain:new.example", 4, Some("Q9")),
+        ],
+        100,
+        registry,
+        NOW,
+        2,
+    );
+    let editing = async {
+        let request = Request::new(TENANT, Attestation::by("librarybase:7"), NOW + 1);
+        let op: Operation = serde_json::from_value(
+            json!({"op": "add", "id": "domain:new.example", "labels": {"de": "Neu"}}),
+        )
+        .unwrap();
+        let mut cx = store.begin().await.unwrap();
+        write_operation(&store, &p, &mut cx, &request, &op, registry)
+            .await
+            .unwrap();
+        store.commit(cx).await.unwrap();
+    };
+    let waits = async |n: i64| {
+        while count(
+            &client,
+            "SELECT count(*) FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .await
+            < n
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    let meanwhile = async {
+        waits(1).await;
+        let mut editing = std::pin::pin!(editing);
+        let done = tokio::select! {
+            () = &mut editing => true,
+            () = waits(2) => false,
+        };
+        client
+            .batch_execute("SELECT pg_advisory_unlock(136)")
+            .await
+            .unwrap();
+        if !done {
+            editing.await;
+        }
+    };
+    let (synced, ()) = tokio::join!(syncing, meanwhile);
+    synced.unwrap();
+    let named = rows(
+        &client,
+        "SELECT row_number() OVER (ORDER BY r.appended_at, p.tenant NULLS FIRST, p.name)
+                || '|' || p.name || '|' || r.payload_type
+           FROM log.record r JOIN log.partition p USING (partition)
+          WHERE r.key = 'domain#1'",
+    )
+    .await;
+    assert_eq!(
+        named,
+        [
+            "1|log|scatter:v0/keyed-surrogate",
+            "2|mirror/internetdomains|scatter:v0/changeset",
+            "3|local|scatter:v0/changeset"
+        ],
+        "in the order a rebuild reads them in"
+    );
+}
+
+/// How [`views`] gives the times of the log's records, which the log settles (0013 A137),
+/// so that no two runs have the same ones.
+#[derive(Clone, Copy, PartialEq)]
+enum Times {
+    /// By their order: the first time of the log is `#1`. For runs that append the same
+    /// records in the same transactions.
+    InOrder,
+    /// Not told apart, for runs that append in different numbers of transactions.
+    Any,
+}
+
 /// Every row of every `view` table, as text, by table: what the projections left.
-async fn views(client: &Client) -> BTreeMap<String, Vec<String>> {
+async fn views(client: &Client, times: Times) -> BTreeMap<String, Vec<String>> {
+    // A compacted record's time is where it was first seen.
+    let named: Vec<(String, String)> = rows(
+        client,
+        "SELECT to_json('epoch'::timestamptz + appended_at * interval '1 microsecond')::text
+           FROM log.record
+         UNION SELECT to_json(first_seen)::text FROM view.entity WHERE first_seen IS NOT NULL",
+    )
+    .await
+    .into_iter()
+    .zip(1..)
+    .map(|(at, n)| match times {
+        Times::InOrder => (at, format!("\"#{n}\"")),
+        Times::Any => (at, "\"#\"".to_string()),
+    })
+    .collect();
     let tables = rows(
         client,
         "SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -943,6 +1084,14 @@ async fn views(client: &Client) -> BTreeMap<String, Vec<String>> {
         if table == "activity" {
             found = found.iter().map(|r| without_head_roots(r)).collect();
         }
+        for row in &mut found {
+            for (at, name) in &named {
+                if row.contains(at) {
+                    *row = row.replace(at, name);
+                }
+            }
+        }
+        found.sort();
         out.insert(table, found);
     }
     out
@@ -980,9 +1129,10 @@ fn without_head_roots(row: &str) -> String {
 /// own page and revision IDs.
 ///
 /// The projections say where a key may repeat in a stretch (0013 A89): that block is one
-/// stretch, and two more blocks are the cases the entity projection keeps apart, an
-/// entity that goes and comes back and records appended at two times, which leave the
-/// same rows because their stretches end there.
+/// stretch, and another is a case the entity projection keeps apart, an entity that goes
+/// and comes back, which leaves the same rows because its stretches end there. Records
+/// that ask for two times take one (0013 A137) and are one stretch; the same records with
+/// two times, as a rebuild may read them, are two.
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn a_block_of_local_records_leaves_what_one_record_at_a_time_leaves() {
@@ -1057,8 +1207,7 @@ async fn a_block_of_local_records_leaves_what_one_record_at_a_time_leaves() {
         ),
     ];
     // A key repeats in a stretch only where the entity projection has shown it leaves the
-    // same rows (0013 A89): not past a revision that takes the entity away, and not when
-    // its records were appended at different times.
+    // same rows (0013 A89): not past a revision that takes the entity away.
     let redirect = Operation::Adopt {
         id: EntityId::parse("Q7").unwrap(),
         entity: None,
@@ -1134,7 +1283,7 @@ async fn a_block_of_local_records_leaves_what_one_record_at_a_time_leaves() {
             &gone_and_back,
             vec![2, 3, 6],
         ),
-        ("records appended at two times", &two_times, vec![5, 6]),
+        ("records that ask for two times", &two_times, vec![6]),
     ];
     for (case, block, stretches) in cases {
         let mut runs = Vec::new();
@@ -1171,6 +1320,13 @@ async fn a_block_of_local_records_leaves_what_one_record_at_a_time_leaves() {
                 .await
                 .unwrap();
                 assert_eq!(p.stretches(&written), stretches, "{case}: its stretches");
+                if std::ptr::eq(block, &raw const two_times) {
+                    let (mut header, body) = written[5].clone().into_parts();
+                    header.appended_at += 5_000_000;
+                    let mut apart = written.clone();
+                    apart[5] = scatter_log::record::Record::seal(header, body);
+                    assert_eq!(p.stretches(&apart), [5, 6], "records of two times");
+                }
             } else {
                 for (request, op) in block {
                     write_operation(&store, &p, &mut cx, request, op, registry)
@@ -1186,7 +1342,7 @@ async fn a_block_of_local_records_leaves_what_one_record_at_a_time_leaves() {
                  FROM log.record WHERE partition = 12289",
             )
             .await;
-            runs.push((records, views(&client).await));
+            runs.push((records, views(&client, Times::InOrder).await));
         }
         let (records_one, views_one) = &runs[0];
         let (records_block, views_block) = &runs[1];
@@ -1295,7 +1451,7 @@ async fn a_batch_in_blocks_leaves_what_one_operation_at_a_time_leaves() {
                 block,
                 (out.counts, out.ids, out.rejects),
                 records,
-                views(&client).await,
+                views(&client, if atomic { Times::InOrder } else { Times::Any }).await,
             ));
         }
         let (_, outcome_one, records_one, views_one) = &runs[0];
@@ -1404,7 +1560,7 @@ async fn a_block_seeds_a_state_from_the_records_before_it() {
             }
         }
         store.commit(cx).await.unwrap();
-        runs.push(views(&client).await);
+        runs.push(views(&client, Times::InOrder).await);
     }
     let (one, blocks) = (&runs[0], &runs[1]);
     assert_eq!(
@@ -1728,7 +1884,7 @@ async fn a_mixed_unit_leaves_what_one_item_at_a_time_leaves() {
              FROM log.record WHERE partition IN (12305, 12306)",
         )
         .await;
-        runs.push((batch, outcomes, records, views(&client).await));
+        runs.push((batch, outcomes, records, views(&client, Times::Any).await));
     }
     let (_, outcomes_one, records_one, views_one) = &runs[0];
     let second = &outcomes_one[1].0;
@@ -1995,7 +2151,13 @@ async fn a_sync_after_compaction_leaves_what_one_item_at_a_time_leaves() {
              FROM log.record WHERE partition = 12306",
         )
         .await;
-        runs.push((batch, outcomes, removed, records, views(&client).await));
+        runs.push((
+            batch,
+            outcomes,
+            removed,
+            records,
+            views(&client, Times::Any).await,
+        ));
     }
     let (_, outcomes_one, removed_one, records_one, views_one) = &runs[0];
     assert!(
@@ -2192,7 +2354,7 @@ async fn a_run_of_page_revisions_leaves_what_one_at_a_time_leaves() {
             assert!(out.rejects.is_empty(), "batch {batch}: {:?}", out.rejects);
             counts.push(out.counts);
         }
-        runs.push((batch, counts, views(&client).await));
+        runs.push((batch, counts, views(&client, Times::Any).await));
     }
     let (_, counts_one, views_one) = &runs[0];
     assert_eq!(counts_one[0].adopted, 17);
@@ -2345,7 +2507,7 @@ async fn an_adoption_in_blocks_leaves_what_one_revision_at_a_time_leaves() {
              FROM log.record WHERE partition IN (12289, 12290, 12292)",
         )
         .await;
-        runs.push((batch, counts, records, views(&client).await));
+        runs.push((batch, counts, records, views(&client, Times::Any).await));
     }
     let (_, counts_one, records_one, views_one) = &runs[0];
     assert_eq!(

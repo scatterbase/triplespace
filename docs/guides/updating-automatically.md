@@ -377,7 +377,10 @@ sudo -u triplespace-update -H bash -c '
   /srv/triplespace/releases/current/triplespace rebuild --database "$OWNER_URL"'
 ```
 
-During a rebuild the wiki answers 503 to everyone, and no update is made.
+During a rebuild the wiki answers 503 to everyone, and no update is made. If it says *nothing was
+rebuilt: the log has lost records*, the wiki goes on as it was: look for a backup that still holds
+them before you pass `--accept-lost`, which rebuilds without them and ends by naming what the wiki
+now lacks.
 
 ## When a rebuild has stopped
 

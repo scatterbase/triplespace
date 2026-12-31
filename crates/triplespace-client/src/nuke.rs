@@ -20,7 +20,7 @@ pub struct NukeAsk {
     pub subsidiaries: bool,
     /// The start of the window, a timestamp; empty for the default.
     pub from: String,
-    /// The end of the window; empty for now.
+    /// The end of the window; empty for none.
     pub until: String,
     /// A `LIKE` pattern on titles.
     pub pattern: String,

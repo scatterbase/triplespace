@@ -27,12 +27,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use scatter_log::cbor::{self, Value};
 
-use sha2::{Digest as _, Sha256};
 use std::io::Write as _;
 
+use crate::backup::{Digest, SectionFile, Stored, digests_from, digests_value};
 use crate::sealed::{
-    Table, applied_migrations, close, columns, copy_out, create, migrations_from, migrations_value,
-    table_from, table_value,
+    Table, applied_migrations, columns, copy_out, migrations_from, migrations_value, table_from,
+    table_value,
 };
 
 /// The directory of the carried sections inside a bundle.
@@ -68,17 +68,6 @@ pub struct Manifest {
     pub digests: Option<Vec<Digest>>,
 }
 
-/// A carried file's length and digest.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Digest {
-    /// The file, as its table names it.
-    pub file: String,
-    /// Its length in bytes.
-    pub bytes: u64,
-    /// Its SHA-256.
-    pub sha256: [u8; 32],
-}
-
 /// Writes the carried sections of a backup into `bundle` from `client`'s snapshot.
 ///
 /// # Errors
@@ -92,21 +81,9 @@ pub async fn write(client: &tokio_postgres::Transaction<'_>, bundle: &Path) -> R
     for table in triplespace_db::ops::carried_tables() {
         let columns = columns(client, "ops", table).await?;
         let file = format!("ops.{table}.bin");
-        let mut out = create(&dir.join(&file))?;
-        let mut hash = Sha256::new();
-        let mut bytes = 0u64;
-        copy_out(client, "ops", table, &columns, |piece| {
-            hash.update(piece);
-            bytes += piece.len() as u64;
-            out.write_all(piece)
-        })
-        .await?;
-        close(out)?;
-        digests.push(Digest {
-            file: file.clone(),
-            bytes,
-            sha256: hash.finalize().into(),
-        });
+        let mut out = SectionFile::create(&dir, file.clone())?;
+        copy_out(client, "ops", table, &columns, |piece| out.write_all(piece)).await?;
+        digests.push(out.finish()?);
         tables.push(Table {
             schema: "ops".into(),
             table: table.into(),
@@ -167,20 +144,7 @@ impl Manifest {
             pairs.push((text("migrations"), migrations_value(m)));
         }
         if let Some(d) = &self.digests {
-            pairs.push((
-                text("digests"),
-                Value::Array(
-                    d.iter()
-                        .map(|d| {
-                            Value::map(vec![
-                                (text("file"), text(&d.file)),
-                                (text("bytes"), Value::Int(i128::from(d.bytes))),
-                                (text("sha256"), Value::Bytes(d.sha256.to_vec())),
-                            ])
-                        })
-                        .collect(),
-                ),
-            ));
+            pairs.push((text("digests"), digests_value(d)));
         }
         Value::map(pairs)
     }
@@ -222,37 +186,11 @@ impl Manifest {
             Some(_) => bail!("carried manifest: `migrations`"),
             None => None,
         };
-        let digests = match v.get("digests") {
-            Some(Value::Array(d)) => Some(
-                d.iter()
-                    .map(|d| {
-                        let (Some(file), Some(bytes), Some(Value::Bytes(sha))) = (
-                            d.get("file").and_then(Value::as_text),
-                            d.get("bytes").and_then(Value::as_u64),
-                            d.get("sha256"),
-                        ) else {
-                            bail!("carried manifest: a digest");
-                        };
-                        Ok(Digest {
-                            file: file.to_string(),
-                            bytes,
-                            sha256: sha
-                                .as_slice()
-                                .try_into()
-                                .ok()
-                                .context("carried manifest: a digest's `sha256`")?,
-                        })
-                    })
-                    .collect::<Result<_>>()?,
-            ),
-            Some(_) => bail!("carried manifest: `digests`"),
-            None => None,
-        };
         Ok(Self {
             tables,
             sequences,
             migrations,
-            digests,
+            digests: digests_from(v).context("carried")?,
         })
     }
 }
@@ -283,35 +221,14 @@ impl Carried {
         Ok(Self { dir, manifest })
     }
 
-    /// One table's binary `COPY`, opened for reading, with the digest the manifest holds
-    /// for it, which the reader checks once it has read the file through.
+    /// The file of `table`, one of the manifest's: its binary `COPY`, with the digest the
+    /// manifest states for it, which the reader checks once it has read the file through.
     ///
     /// # Errors
     ///
-    /// A table the backup does not hold, or a file that does not open.
-    pub fn open_table(
-        &self,
-        schema: &str,
-        table: &str,
-    ) -> Result<(std::fs::File, Option<&Digest>)> {
-        let t = self
-            .manifest
-            .tables
-            .iter()
-            .find(|t| t.schema == schema && t.table == table)
-            .with_context(|| format!("the backup holds no {schema}.{table}"))?;
-        let file = std::fs::File::open(self.dir.join(&t.file))
-            .with_context(|| format!("the backup's {}", t.file))?;
-        let digest = self
-            .manifest
-            .digests
-            .as_ref()
-            .map(|d| {
-                d.iter()
-                    .find(|d| d.file == t.file)
-                    .with_context(|| format!("the backup states no digest for {}", t.file))
-            })
-            .transpose()?;
-        Ok((file, digest))
+    /// A file that does not open, or one the manifest states no digest for though it states
+    /// others'.
+    pub(crate) fn stored(&self, table: &Table) -> Result<Stored<'_>> {
+        Stored::open(&self.dir, table, self.manifest.digests.as_ref())
     }
 }

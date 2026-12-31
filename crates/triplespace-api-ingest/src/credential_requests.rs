@@ -16,6 +16,7 @@ use scatter_log::body::Body;
 use scatter_log::cbor::Value;
 use scatter_log::record::Record;
 use scatter_log::store::Draft;
+use scatter_log_postgres::log;
 use scatter_projection::{Budget, Pipeline};
 use serde_json::json;
 use tokio_postgres::GenericClient;
@@ -116,6 +117,8 @@ async fn append(
     let comment = reason.map_or(Value::Null, Value::text);
     let mut attestation = vec![(Value::text("actor"), Value::text(actor))];
     if let Some(signature) = signature {
+        // Before the signature's key is judged at the time the record takes.
+        log::lock_partition(cx.conn(), partition).await?;
         let parts = Parts {
             content: &content,
             comment: &comment,

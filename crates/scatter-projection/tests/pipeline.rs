@@ -11,8 +11,8 @@ use scatter_log::store::{Draft, LogStore};
 use scatter_log::tree::Segments;
 use scatter_projection::memory::MemoryCx;
 use scatter_projection::{
-    Applied, Backend, BoxFuture, Budget, MemoryBackend, Pipeline, Projection, ProjectionError,
-    Step, Target, Worker,
+    Applied, Backend, BoxFuture, Budget, MemoryBackend, PassedOver, Pipeline, Projection,
+    ProjectionError, Step, Target, Worker,
 };
 
 const PARTITION: u64 = 7;
@@ -79,7 +79,7 @@ impl Projection<MemoryBackend> for Counter {
 }
 
 /// Step 4: the latest `n` per key, for changesets only; fans out to the keys the record
-/// refers to, writing a `referrers` row for each; fails on a key named `BOOM`.
+/// refers to, writing a `referrers` row for each; fails half way on a key named `BOOM`.
 struct Index;
 
 impl Projection<MemoryBackend> for Index {
@@ -100,6 +100,7 @@ impl Projection<MemoryBackend> for Index {
         Box::pin(async move {
             let key = record.header().key.clone().unwrap();
             if key.contains("BOOM") {
+                cx.put("index", &key, "half done");
                 return Err("boom".into());
             }
             let content = record.body().content().value().unwrap().unwrap();
@@ -274,6 +275,52 @@ fn a_failing_record_rolls_its_batch_back() {
             row(&backend, "counter", "scatter:v0/changeset").as_deref(),
             Some("2")
         );
+    });
+}
+
+/// 03 §6.1 (0006 A83): a replay of a log known to have lost records goes on past what a
+/// projection cannot apply, which that projection alone lacks, and says so.
+#[test]
+fn a_replay_that_passes_over_lacks_only_what_failed() {
+    pollster::block_on(async {
+        let records: &[(&str, &[&str])] = &[
+            ("Q1", &[]),
+            ("QBOOM", &["Q1"]),
+            ("Q2", &[]),
+            ("QBOOM2", &[]),
+            ("Q4", &["Q1"]),
+        ];
+        let store = store_with(records).await;
+        for batch in [2, 100] {
+            let backend = MemoryBackend::new();
+            let p = pipeline().passing_over();
+            let replayed = p
+                .rebuild_grouped(&backend, &store, &[vec![PARTITION]], batch)
+                .await
+                .unwrap();
+            let passed = PassedOver {
+                projection: "index".into(),
+                records: 2,
+                first: 1,
+                message: "boom".into(),
+            };
+            assert_eq!(replayed[0].1.passed_over, [passed]);
+            assert_eq!(replayed[0].1.records, 5);
+            let lags = p.lags(&backend, &store, PARTITION).await.unwrap();
+            assert!(lags.iter().all(|l| l.behind() == 0), "{lags:?}");
+            assert_eq!(row(&backend, "index", "Q4").as_deref(), Some("4"));
+            assert_eq!(
+                row(&backend, "index", "QBOOM"),
+                None,
+                "what it did is undone"
+            );
+            assert_eq!(
+                row(&backend, "counter", "scatter:v0/changeset").as_deref(),
+                Some("5"),
+                "the other projection has them"
+            );
+            assert_eq!(backend.state().work.items.len(), 1, "Q4's reference alone");
+        }
     });
 }
 

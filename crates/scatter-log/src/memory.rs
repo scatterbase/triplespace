@@ -18,6 +18,8 @@ struct Partition {
 #[derive(Debug, Clone, Default)]
 pub struct MemoryStore {
     partitions: BTreeMap<u64, Partition>,
+    /// The latest time any record was appended at, in any partition.
+    newest: u64,
 }
 
 impl MemoryStore {
@@ -91,16 +93,21 @@ impl LogStore for MemoryStore {
     }
 
     async fn append(&mut self, partition: u64, draft: Draft) -> Result<Appended, StoreError> {
+        // 0013 A136
+        let at = draft.appended_at.max(self.newest);
         let p = self.partition_mut(partition)?;
         let offset = p.frontier.size();
-        let record = draft.seal(partition, offset);
+        let record = draft.dated(at).seal(partition, offset);
         let leaf = record.leaf();
         p.frontier.push_leaf(leaf);
         p.slots.push(Slot::Record(record));
+        let root = p.frontier.root();
+        self.newest = at;
         Ok(Appended {
             offset,
+            appended_at: Some(at),
             leaf,
-            root: p.frontier.root(),
+            root,
         })
     }
 
@@ -109,12 +116,16 @@ impl LogStore for MemoryStore {
         let offset = p.frontier.size();
         check_restorable(&slot, partition, offset)?;
         let leaf = slot.leaf();
+        let appended_at = slot.appended_at();
         p.frontier.push_leaf(leaf);
         p.slots.push(slot);
+        let root = p.frontier.root();
+        self.newest = self.newest.max(appended_at.unwrap_or(0));
         Ok(Appended {
             offset,
+            appended_at,
             leaf,
-            root: p.frontier.root(),
+            root,
         })
     }
 

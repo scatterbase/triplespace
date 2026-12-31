@@ -21,6 +21,7 @@ use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
 use crate::cbor::{self, Value};
+use crate::durable;
 use crate::hash::Hash;
 use crate::record::Record;
 use crate::store::{Appended, Draft, Head, LogStore, Slot, StoreError, check_restorable};
@@ -45,6 +46,8 @@ struct Partition {
     segments: Segments,
     files: Vec<SegmentIndex>,
     frontier: Frontier,
+    /// The latest time any of its records was appended at.
+    newest: u64,
 }
 
 /// The file backend.
@@ -86,21 +89,6 @@ fn encode_slot(slot: &Slot) -> Vec<u8> {
             cbor::encode(&Value::Bytes(leaf.to_vec())).expect("bytes encode")
         }
     }
-}
-
-/// Writes `bytes` to `path` through a temporary file and a rename.
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
-    let tmp = path.with_extension("tmp");
-    {
-        let mut f = File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
-    fs::rename(&tmp, path)?;
-    if let Some(dir) = path.parent() {
-        File::open(dir)?.sync_all()?;
-    }
-    Ok(())
 }
 
 impl SegmentStore {
@@ -166,6 +154,7 @@ impl SegmentStore {
             segments,
             files: Vec::new(),
             frontier: Frontier::new(),
+            newest: 0,
         };
         let mut n = 0;
         loop {
@@ -195,6 +184,7 @@ impl SegmentStore {
                                 record.header().offset
                             )));
                         }
+                        p.newest = p.newest.max(record.header().appended_at);
                         record.leaf()
                     }
                 };
@@ -290,8 +280,14 @@ impl SegmentStore {
 }
 
 impl Partition {
-    /// Appends one encoded slot with its leaf at the next offset.
-    fn append_bytes(&mut self, bytes: &[u8], leaf: Hash) -> Result<Appended, StoreError> {
+    /// Appends one encoded slot with its leaf, and its record's time if it has one, at the
+    /// next offset.
+    fn append_bytes(
+        &mut self,
+        bytes: &[u8],
+        leaf: Hash,
+        appended_at: Option<u64>,
+    ) -> Result<Appended, StoreError> {
         let offset = self.frontier.size();
         let n = self.segments.segment_of(offset);
         let new_file = offset == self.segments.range(n).start;
@@ -319,8 +315,10 @@ impl Partition {
         index.starts.push(start);
         index.end = start + bytes.len() as u64;
         self.frontier.push_leaf(leaf);
+        self.newest = self.newest.max(appended_at.unwrap_or(0));
         Ok(Appended {
             offset,
+            appended_at,
             leaf,
             root: self.frontier.root(),
         })
@@ -377,7 +375,7 @@ impl Partition {
             bytes.extend_from_slice(s);
         }
         index.end = bytes.len() as u64;
-        write_atomically(&self.dir.join(segment_file_name(n)), &bytes)?;
+        durable::replace(&self.dir.join(segment_file_name(n)), &bytes)?;
         self.files[usize::try_from(n).expect("fits")] = index;
         Ok(())
     }
@@ -418,7 +416,7 @@ impl LogStore for SegmentStore {
                 Value::Int(i128::from(segments.exponent())),
             ),
         ]);
-        write_atomically(
+        durable::replace(
             &dir.join(PARTITION_FILE),
             &cbor::encode(&meta).expect("the manifest encodes"),
         )?;
@@ -429,6 +427,7 @@ impl LogStore for SegmentStore {
                 segments,
                 files: Vec::new(),
                 frontier: Frontier::new(),
+                newest: 0,
             },
         );
         Ok(())
@@ -448,18 +447,21 @@ impl LogStore for SegmentStore {
     }
 
     async fn append(&mut self, partition: u64, draft: Draft) -> Result<Appended, StoreError> {
+        // 0013 A136
+        let newest = self.partitions.values().map(|p| p.newest).max();
+        let at = draft.appended_at.max(newest.unwrap_or(0));
         let p = self.partition_mut(partition)?;
         let offset = p.frontier.size();
-        let record = draft.seal(partition, offset);
+        let record = draft.dated(at).seal(partition, offset);
         let leaf = record.leaf();
-        p.append_bytes(&record.encode(), leaf)
+        p.append_bytes(&record.encode(), leaf, Some(at))
     }
 
     async fn append_slot(&mut self, partition: u64, slot: Slot) -> Result<Appended, StoreError> {
         let p = self.partition_mut(partition)?;
         check_restorable(&slot, partition, p.frontier.size())?;
         let leaf = slot.leaf();
-        p.append_bytes(&encode_slot(&slot), leaf)
+        p.append_bytes(&encode_slot(&slot), leaf, slot.appended_at())
     }
 
     async fn read(&self, partition: u64, offset: u64) -> Result<Slot, StoreError> {

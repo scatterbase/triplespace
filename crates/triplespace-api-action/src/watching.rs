@@ -325,18 +325,34 @@ pub async fn first_unseen(ctx: &Ctx, holder: &str, w: &Watch) -> Result<Option<i
         .map(|r| i64::try_from(r.time).unwrap_or(i64::MAX)))
 }
 
-/// The holder's newest-seen time for a target becomes now: they have looked at it.
+/// Up to when whoever looks now has seen what happened, in microseconds: the time of the
+/// log's newest record. This server's clock would not do. What is written next is dated
+/// after that record and not after the clock, so a mark that is ahead would hide a change
+/// that follows it, and one that is behind would leave marked what was looked at (0013
+/// A137; 16 §4.3).
+///
+/// # Errors
+///
+/// A database failure.
+pub async fn seen_up_to(ctx: &Ctx) -> Result<i64, ApiError> {
+    let newest = scatter_log_postgres::log::newest(ctx.db())
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(i64::try_from(newest).unwrap_or(i64::MAX))
+}
+
+/// The holder's newest-seen time for a target becomes now ([`seen_up_to`]): they have
+/// looked at it.
 ///
 /// # Errors
 ///
 /// A database failure.
 pub async fn seen_now(ctx: &Ctx, holder: &str, target: &Target) -> Result<(), ApiError> {
-    let now = i64::try_from(crate::edit::now_micros()).unwrap_or(i64::MAX);
     watch::mark_seen(
         ctx.accounts().await?,
         holder,
         Some((target.0, &target.1)),
-        now,
+        seen_up_to(ctx).await?,
     )
     .await?;
     Ok(())

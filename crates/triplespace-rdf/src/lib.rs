@@ -44,6 +44,7 @@ use flate2::write::GzEncoder;
 use oxrdf::{GraphName, NamedNode, NamedOrBlankNode, Quad, Term, Triple};
 use scatter_actors::{Effective, ReadDecision, Timestamp, read_decision};
 use scatter_keyed::KeyedRegistry;
+use scatter_log::Lost;
 use scatter_providers::Registry;
 use scatter_wikibase_ids::TriplespaceIris;
 use scatter_wikibase_ids::rdf::upstream_nodes;
@@ -177,6 +178,10 @@ pub enum DumpError {
     /// A rebuild has emptied the views and not made them all again (0013 A133).
     #[error("{NOT_WHOLE}")]
     NotWhole,
+    /// The log has lost records of a partition the dump holds (01 §8.3; 0006 A83), so it
+    /// would be published as whole and is not: the dumps before it stay.
+    #[error("the log has lost records, and no dump was written: {}", Lost::list(.0))]
+    Lost(Vec<Lost>),
     /// A database failure.
     #[error("database: {0}")]
     Database(String),
@@ -322,7 +327,8 @@ fn now_micros() -> u64 {
 /// # Errors
 ///
 /// [`DumpError::NotPublic`] for a tenant an anonymous reader may not read;
-/// [`DumpError::NotWhole`] while a rebuild has not finished the views; a database or file
+/// [`DumpError::NotWhole`] while a rebuild has not finished the views; [`DumpError::Lost`]
+/// where the log has lost records of what the dump holds; a database or file
 /// failure otherwise, after which no dump directory is left.
 pub async fn dump(client: &mut Client, req: &Request<'_>) -> Result<Manifest, DumpError> {
     let tx = client
@@ -745,11 +751,16 @@ async fn write_bundle(
     let rows = bundle::partition_rows(tx, Some(req.tenant))
         .await
         .map_err(DumpError::Database)?;
-    let Some(row) = rows
-        .into_iter()
-        .find(|r| r.name == "local" && r.export == "public")
-    else {
-        return Ok(None);
+    let holds: bundle::Holds<'_> = &|name, export| name == "local" && export == "public";
+    let Some(row) = rows.iter().find(|r| holds(&r.name, &r.export)) else {
+        let lost = bundle::lost_from(tx, &rows, holds)
+            .await
+            .map_err(DumpError::Database)?;
+        return if lost.is_empty() {
+            Ok(None)
+        } else {
+            Err(DumpError::Lost(lost))
+        };
     };
     let reader = bundle::Reader::new(tx, req.tenant, req.reader.clone())
         .await
@@ -757,7 +768,7 @@ async fn write_bundle(
     if reader.viewer.hidden.graphs.contains(&row.name) {
         return Ok(None);
     }
-    let origin = bundle::origin_of(tx, &row, "")
+    let origin = bundle::origin_of(tx, row, "")
         .await
         .map_err(DumpError::Database)?;
     let ids = [scatter_log_postgres::ids::partition_to_db(row.partition)];
@@ -773,7 +784,7 @@ async fn write_bundle(
         head: None,
         signed: None,
     };
-    bundle::write(
+    let mut lost = bundle::write(
         tx,
         &bundle::Plan {
             tenant: Some(req.tenant),
@@ -783,11 +794,21 @@ async fn write_bundle(
             reader: Some(&reader),
             farm_host: "",
             created: now_micros(),
+            holds,
             dest,
         },
     )
     .await
     .map_err(|e| DumpError::Io(dest.to_path_buf(), io::Error::other(e)))?;
+    // What the extract alone lacks is not the wiki's own, and the bundle shows it: a leaf
+    // where a record would be (01 §8.5).
+    lost.retain(|l| holds(&l.name, "public"));
+    if !lost.is_empty() {
+        return Err(DumpError::Lost(lost));
+    }
+    scatter_log::durable::sync_tree(dest).map_err(|e| DumpError::Io(dest.to_path_buf(), e))?;
+    scatter_integrity::bundle::finish(dest, &scatter_integrity::bundle::Beside::default())
+        .map_err(|e| DumpError::Io(dest.to_path_buf(), io::Error::other(e.to_string())))?;
     let opened = scatter_integrity::bundle::Bundle::open(dest)
         .map_err(|e| DumpError::Io(dest.to_path_buf(), io::Error::other(e.to_string())))?;
     let report = opened

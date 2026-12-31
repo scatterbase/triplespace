@@ -47,7 +47,9 @@ triplespace mediawiki-dump --database "$TRIPLESPACE_DATABASE_URL" \
 A wiki that the public may not read needs `--reader`; all of it is then in `restricted.xml`.
 
 The command ends by listing what became something else and what was not carried.
-`manifest.json` has the same, for later.
+`manifest.json` has the same, for later. If it ends with an error that says the log has lost
+records, the dump holds everything else, and revisions are missing from it: a backup made before
+the loss may still have them.
 
 ## 2. Prepare the new wiki
 

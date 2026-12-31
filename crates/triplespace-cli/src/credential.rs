@@ -117,19 +117,8 @@ fn run_key(args: &KeyArgs) -> Result<()> {
 }
 
 fn write_seed(path: &Path, seed: &[u8; 32]) -> Result<()> {
-    use std::io::Write as _;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    let hex = hex(seed);
-    let mut file = options
-        .open(path)
-        .with_context(|| format!("create key file {}", path.display()))?;
-    writeln!(file, "{hex}").with_context(|| format!("write key file {}", path.display()))
+    scatter_log::durable::create_private(path, format!("{}\n", hex(seed)).as_bytes())
+        .with_context(|| format!("create key file {}", path.display()))
 }
 
 fn hex(bytes: &[u8]) -> String {

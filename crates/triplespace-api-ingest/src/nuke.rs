@@ -78,7 +78,8 @@ pub struct NukeRequest {
     /// The start of the window, in microseconds; `rc.max_age` ago by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<u64>,
-    /// The end of the window, in microseconds; now by default.
+    /// The end of the window, in microseconds; none by default, as the newest records may
+    /// be dated after this server's clock (0013 A136).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<u64>,
     /// A title pattern, as SQL's `LIKE` reads one (`%` and `_`), matched against a page's
@@ -252,10 +253,10 @@ async fn window<C: GenericClient>(
             .unwrap_or(DEFAULT_WINDOW_DAYS);
         now.saturating_sub(days * 86_400 * 1_000_000)
     };
-    let until = request.until.unwrap_or(now.saturating_add(1_000_000));
+    let until = request.until.map_or(Ok(i64::MAX), i64::try_from);
     Ok((
         i64::try_from(from).map_err(store_err)?,
-        i64::try_from(until).map_err(store_err)?,
+        until.map_err(store_err)?,
     ))
 }
 

@@ -29,7 +29,10 @@
 //!   partitions, or from the extract it carries of those it does not hold (01 §8.5). What
 //!   the bundle does not include is counted and reported as not checked, and so are the
 //!   erased parts that only an `erase` record whose content is withheld could account for
-//!   (01 §8.3). Level 3, which rebuilds the projections, needs a database and is not built.
+//!   (01 §8.3). A record lost from a partition that is never compacted is a problem, and so
+//!   is a partition that a backup lacks and its own records name, and whatever a restore
+//!   would refuse a backup for ([`crate::backup`]; 0006 A82).
+//!   Level 3, which rebuilds the projections, needs a database and is not built.
 //!
 //! **Origins.** A partition's origin line is fixed when the partition is created, under
 //! the tenant's host then, or the farm's for an instance partition, and recorded on its
@@ -40,23 +43,27 @@
 
 use crate::blobs::{Carry, Depth};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use scatter_actors::{GrantRegistry, KeyHistory, Principal, SigningError, Timestamp, evaluate};
-use scatter_integrity::bundle::{Bundle, BundlePartition};
+use scatter_integrity::bundle::{Beside, Bundle, BundlePartition};
 use scatter_integrity::records::PartitionReport;
-use scatter_integrity::verify::{KeyAnswer, KeyAsked, Level};
+use scatter_integrity::verify::{KeyAnswer, KeyAsked, Level, Problem};
+use scatter_log::Lost;
 use scatter_log::header::CONFIG_PARTITION;
+use scatter_log::store::NAMED_RUNS;
 use scatter_log_postgres::PgLog;
 pub use scatter_log_postgres::signer::Signed;
 use tokio_postgres::IsolationLevel;
+use triplespace_projections::Farm;
 use triplespace_projections::actors::payload;
 use triplespace_rdf::bundle::{
     PartitionRow, Plan, Reader, host_of, origin_of, partition_rows, signing_key,
 };
 
 use crate::common::{connect, connect_to_log, farm_of, instance_in, now, views_whole};
+use crate::loss::Loss;
 use crate::signer::{Signer, take_over};
 use crate::tenant::{current_key, project};
 
@@ -178,23 +185,17 @@ pub struct Export {
     pub blob_dir: Option<PathBuf>,
 }
 
-/// Writes a bundle.
+/// Writes a bundle, and once all of it is written, forces it to disk (01 §8.2; 0103 A24): a
+/// bundle this says is written survives a power cut, and it says that it is finished only
+/// after everything that vouches for.
 ///
 /// # Errors
 ///
-/// A scope not built yet, a database failure, or a directory that is not empty.
+/// A scope not built yet, a database failure, or a directory that is not empty; and, once
+/// the bundle is written with everything there is, records the log has lost (01 §8.2;
+/// 0103 A24).
 pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
-    let (scope, tenant) = match (args.scope, &args.tenant) {
-        (Scope::Backup, Some(_)) if !args.without_private => bail!(
-            "`private` is the instance's, every tenant's together, so a backup of one tenant \
-             cannot carry it: pass --without-private, or back the whole instance up (0103 A8)"
-        ),
-        (Scope::Backup, t) => ("backup", t.clone()),
-        (Scope::Export, Some(t)) => ("export", Some(t.clone())),
-        (Scope::Export, None) => bail!("the export scope is one tenant's: name it with --tenant"),
-        // The transfer scope (0103 §3; 0006 §9.2) is not built yet.
-        (Scope::Transfer, _) => bail!("the transfer scope (0103 §3) is not built yet"),
-    };
+    let (scope, tenant) = scope_of(args)?;
     let carry = carry_of(args, scope)?;
     // A backup is the log and no view, so it is made whatever state they are in; an export
     // is what they say an anonymous reader may see (0013 A133).
@@ -206,11 +207,17 @@ pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
         .read_only(true)
         .start()
         .await?;
-    let farm = instance_in(&PgLog::new(&tx)).await?;
+    let farm = farm_logged(&tx).await?;
     let farm_host = host_of(&farm.base);
     let mut rows = partition_rows(&tx, tenant.as_deref())
         .await
         .map_err(anyhow::Error::msg)?;
+    // Of one tenant whose `config` is gone nothing is written: its key chain is there.
+    let mut lost = Vec::new();
+    if tenant.is_none() {
+        let held: Vec<(Option<&str>, &str)> = rows.iter().map(PartitionRow::whose).collect();
+        lost = Loss::of(&PgLog::new(&tx), lost, &held).await?.lost;
+    }
     let mut withhold = BTreeMap::new();
     let mut as_read_by = None;
     if scope == "export" {
@@ -254,7 +261,11 @@ pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
         bail!("no partitions to bundle");
     }
     let created = now();
-    triplespace_rdf::bundle::write(
+    let hidden = as_read_by.as_ref().map(|r| &r.viewer.hidden.graphs);
+    let holds = |name: &str, export: &str| {
+        hidden.is_none_or(|hidden| export == "public" && !hidden.contains(name))
+    };
+    let found = triplespace_rdf::bundle::write(
         &tx,
         &Plan {
             tenant: tenant.as_deref(),
@@ -264,31 +275,112 @@ pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
             reader: as_read_by.as_ref(),
             farm_host: &farm_host,
             created,
+            holds: &holds,
             dest: &args.out,
         },
     )
     .await
     .map_err(anyhow::Error::msg)
     .with_context(|| format!("writing {}", args.out.display()))?;
+    lost.extend(found);
     write_files(args, carry, &file_scopes).await?;
-    if scope == "backup" {
-        // The carried sections of a whole instance's backup: the carried `ops` tables and
-        // the `log` sequences, from the same snapshot as the log (0103 A4, A9).
-        if tenant.is_none() {
-            crate::carried::write(&tx, &args.out)
-                .await
-                .context("the carried sections")?;
-        }
-        // The sealed sections, from the same snapshot as the log (0103 A2, A7, A8).
-        if !args.without_private {
-            crate::sealed::write(&tx, &args.out, &farm.slug, created)
-                .await
-                .context("the sealed sections")?;
-        }
-        scatter_integrity::bundle::mark_sealed(&args.out, !args.without_private)?;
-    }
+    let sealed = if scope == "backup" {
+        write_sections(&tx, args, &farm.slug, created).await?;
+        Some(!args.without_private)
+    } else {
+        None
+    };
+    finish(&args.out, carry, sealed)?;
     tx.commit().await?;
+    whole(&args.out, &lost)?;
     Ok(partitions)
+}
+
+/// Refuses to call the bundle written at `out` whole where the log has `lost` something.
+fn whole(out: &Path, lost: &[Lost]) -> Result<()> {
+    if !lost.is_empty() {
+        bail!(
+            "wrote everything the log still has to {}, but it is not whole: the log has lost \
+             records, of which the bundle holds the hashes at most: {}. Keep every earlier \
+             backup: one may still hold them",
+            out.display(),
+            Lost::list(lost)
+        );
+    }
+    Ok(())
+}
+
+/// The scope a bundle is asked for, by name, and the tenant it is of.
+fn scope_of(args: &Export) -> Result<(&'static str, Option<String>)> {
+    Ok(match (args.scope, &args.tenant) {
+        (Scope::Backup, Some(_)) if !args.without_private => bail!(
+            "`private` is the instance's, every tenant's together, so a backup of one tenant \
+             cannot carry it: pass --without-private, or back the whole instance up (0103 A8)"
+        ),
+        (Scope::Backup, t) => ("backup", t.clone()),
+        (Scope::Export, Some(t)) => ("export", Some(t.clone())),
+        (Scope::Export, None) => bail!("the export scope is one tenant's: name it with --tenant"),
+        // The transfer scope (0103 §3; 0006 §9.2) is not built yet.
+        (Scope::Transfer, _) => bail!("the transfer scope (0103 §3) is not built yet"),
+    })
+}
+
+/// The instance whose log this is. Its `farm` record may be among what the log has lost,
+/// and what is left is still to be written: the views may yet say what it said.
+async fn farm_logged(tx: &tokio_postgres::Transaction<'_>) -> Result<Farm> {
+    match instance_in(&PgLog::new(tx)).await {
+        Ok(farm) => Ok(farm),
+        Err(e) => triplespace_projections::tenants::farm(tx)
+            .await
+            .ok()
+            .flatten()
+            .ok_or(e),
+    }
+}
+
+/// Forces every file of a written bundle to disk, whichever wrote it, and only then writes
+/// the word that it is whole, with what stands in it beside the log: whether its files'
+/// bytes are there, and of a backup whether the sealed sections are.
+fn finish(out: &Path, carry: Carry, sealed: Option<bool>) -> Result<()> {
+    scatter_log::durable::sync_tree(out)
+        .with_context(|| format!("forcing {} to disk", out.display()))?;
+    let stated = [
+        crate::blobs::LIST.to_string(),
+        crate::backup::manifest_of(crate::carried::DIR),
+        crate::backup::manifest_of(crate::sealed::DIR),
+    ];
+    let beside = Beside {
+        sealed,
+        blobs: (carry != Carry::Omit).then_some(carry == Carry::Include),
+        files: stated
+            .into_iter()
+            .filter(|path| out.join(path).exists())
+            .collect(),
+    };
+    Ok(scatter_integrity::bundle::finish(out, &beside)?)
+}
+
+/// The sections a backup holds beside the log, from the same snapshot as the log.
+async fn write_sections(
+    tx: &tokio_postgres::Transaction<'_>,
+    args: &Export,
+    farm: &str,
+    created: u64,
+) -> Result<()> {
+    // The carried sections of a whole instance's backup: the carried `ops` tables and the
+    // `log` sequences (0103 A4, A9).
+    if args.tenant.is_none() {
+        crate::carried::write(tx, &args.out)
+            .await
+            .context("the carried sections")?;
+    }
+    // The sealed sections (0103 A2, A7, A8).
+    if !args.without_private {
+        crate::sealed::write(tx, &args.out, farm, created)
+            .await
+            .context("the sealed sections")?;
+    }
+    Ok(())
 }
 
 /// The scope each `pages` partition's files are stored in.
@@ -343,8 +435,9 @@ async fn write_files(args: &Export, carry: Carry, file_scopes: &[(u64, String)])
     if let (Carry::Include, Some(dir)) = (carry, &args.blob_dir) {
         let from = scatter_blob::BlobStore::filesystem(dir)
             .with_context(|| format!("the blob store at {}", dir.display()))?;
-        let to = scatter_blob::BlobStore::filesystem(args.out.join(crate::blobs::DIR))
-            .context("the bundle's blobs")?;
+        let own = args.out.join(crate::blobs::DIR);
+        std::fs::create_dir_all(&own).with_context(|| format!("making {}", own.display()))?;
+        let to = scatter_blob::BlobStore::filesystem(own).context("the bundle's blobs")?;
         crate::blobs::copy(&from, &to, &named)
             .await
             .context("copying the files' bytes")?;
@@ -396,9 +489,11 @@ pub async fn run_export(args: Export) -> Result<()> {
 /// How deep `verify` goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum VerifyLevel {
-    /// Level 1: headers, the tree, checkpoints, consistency, manifests and the key chain.
+    /// Level 1: headers, the tree, lost records, checkpoints, consistency, manifests and the
+    /// key chain; and that a backup's carried and sealed files are there, as long as stated.
     Structure,
-    /// Level 2: also bodies, erasures, signatures and the authorities instance acts cite.
+    /// Level 2: also bodies, erasures, signatures and the authorities instance acts cite; and
+    /// a backup's carried and sealed files, each read through.
     Bodies,
 }
 
@@ -591,12 +686,15 @@ pub async fn verify(args: &Verify) -> Result<Vec<Verified>> {
     Ok(check(args).await?.0)
 }
 
+/// What a check of a bundle found: of its partitions, of its extract (01 §8.5), and of what
+/// it holds beside the log ([`crate::backup::check`]).
+type Found = (Vec<Verified>, Vec<PartitionReport>, crate::backup::Checked);
+
 /// A partition of a bundle, and what `verify` found in it.
 pub type Verified = (BundlePartition, scatter_integrity::verify::Report);
 
-/// [`verify`], with the checks of the bundle's extract (01 §8.5) beside it, one report per
-/// partition it carries records of.
-async fn check(args: &Verify) -> Result<(Vec<Verified>, Vec<PartitionReport>)> {
+/// [`verify`], with the checks of the rest of the bundle beside it.
+async fn check(args: &Verify) -> Result<Found> {
     let bundle =
         Bundle::open(&args.bundle).with_context(|| format!("opening {}", args.bundle.display()))?;
     let level = match args.level {
@@ -615,7 +713,55 @@ async fn check(args: &Verify) -> Result<(Vec<Verified>, Vec<PartitionReport>)> {
         )
         .await;
     let partitions = bundle.manifest().partitions.iter().cloned();
-    Ok((partitions.zip(reports).collect(), bundle.verify_extract()))
+    let read = args.level == VerifyLevel::Bodies;
+    Ok((
+        partitions.zip(reports).collect(),
+        bundle.verify_extract(),
+        crate::backup::check(&bundle, &args.bundle, read, args.blob_dir.is_some()).await,
+    ))
+}
+
+/// What `verify` says of a partition's problems, a line each: of its runs of lost records,
+/// the first few and then how many more there are (01 §8.3).
+fn problem_lines(problems: &[Problem]) -> Vec<String> {
+    let mut out = Vec::new();
+    let (mut runs, mut more) = (0, 0);
+    for problem in problems {
+        out.push(match problem {
+            Problem::Lost { first, last } => {
+                runs += 1;
+                if runs > NAMED_RUNS {
+                    more += last - first + 1;
+                    continue;
+                }
+                if first == last {
+                    format!("lost: the record at offset {first}, of which only the hash is left")
+                } else {
+                    format!(
+                        "lost: {} records, at offsets {first} to {last}, of which only the \
+                         hashes are left",
+                        last - first + 1
+                    )
+                }
+            }
+            Problem::Missing { partition, name } => format!(
+                "lost: the whole partition `{name}` ({partition:#018x}), which a record here \
+                 registers and the backup lacks"
+            ),
+            Problem::Registration { signed, stated } => format!(
+                "registration: the signed record of the partition says {signed}; the bundle, \
+                 or a later record, says {stated}"
+            ),
+            other => format!("{other:?}"),
+        });
+    }
+    if more > 0 {
+        out.push(format!(
+            "lost: {more} more records, in {} more places",
+            runs - NAMED_RUNS
+        ));
+    }
+    out
 }
 
 /// What `verify` says of the `erase` records whose content the bundle withheld, and of the
@@ -638,7 +784,7 @@ pub async fn run_verify(args: Verify) -> Result<()> {
     if args.records {
         return run_verify_records(&args.bundle, args.keys.as_deref());
     }
-    let (results, extract) = check(&args).await?;
+    let (results, extract, beside) = check(&args).await?;
     let mut problems = 0;
     for (p, r) in &results {
         println!(
@@ -653,8 +799,8 @@ pub async fn run_verify(args: Verify) -> Result<()> {
             r.compacted,
             if r.is_clean() { "ok" } else { "PROBLEMS" }
         );
-        for problem in &r.problems {
-            println!("    {problem:?}");
+        for line in problem_lines(&r.problems) {
+            println!("    {line}");
         }
         if r.claims > 0 {
             println!(
@@ -663,6 +809,13 @@ pub async fn run_verify(args: Verify) -> Result<()> {
             );
         }
         // What could not be checked is said rather than skipped silently (01 §2.4, §8.3).
+        if r.unjudged > 0 {
+            println!(
+                "    {} leaf only, compacted or lost: the bundle does not say whether the \
+                 partition is compacted",
+                r.unjudged
+            );
+        }
         if r.opaque > 0 {
             println!("    {}", unaccounted_line(r.opaque, r.unaccounted));
         }
@@ -682,10 +835,11 @@ pub async fn run_verify(args: Verify) -> Result<()> {
     }
     for r in &extract {
         println!(
-            "extract: {:<28} records {:>5}  withheld {:>5}  pending {:>5}  {}",
+            "extract: {:<28} records {:>5}  withheld {:>5}  leaf only {:>5}  pending {:>5}  {}",
             r.origin,
             r.records,
             r.withheld,
+            r.leaf_only,
             r.pending,
             if r.is_clean() { "ok" } else { "PROBLEMS" }
         );
@@ -694,6 +848,17 @@ pub async fn run_verify(args: Verify) -> Result<()> {
         }
         problems += r.problems.len();
     }
+    // What the bundle holds beside the log (0103 A24): of an export, nothing is said but
+    // what is wrong.
+    if !beside.said.is_empty() {
+        println!("backup: {}", beside.said.join("; "));
+    } else if !beside.problems.is_empty() {
+        println!("bundle: PROBLEMS");
+    }
+    for problem in &beside.problems {
+        println!("    {problem}");
+    }
+    problems += beside.problems.len();
     // The files the records name (01 §8.3 level 2; 0039 §14).
     if args.level == VerifyLevel::Bodies {
         match crate::blobs::verify_bundle(&args.bundle, args.blob_dir.as_deref(), args.blobs)
@@ -719,6 +884,37 @@ pub async fn run_verify(args: Verify) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 01 §8.3 (0006 A82): lost records are named by run, and not without end.
+    #[test]
+    fn the_first_runs_of_lost_records_are_named_and_the_rest_counted() {
+        let lost = |first, last| Problem::Lost { first, last };
+        assert_eq!(
+            problem_lines(&[lost(1, 1), lost(3, 5)]),
+            [
+                "lost: the record at offset 1, of which only the hash is left",
+                "lost: 3 records, at offsets 3 to 5, of which only the hashes are left",
+            ]
+        );
+        let runs = u64::try_from(NAMED_RUNS).unwrap();
+        let mut many: Vec<Problem> = (0..runs + 40).map(|n| lost(n * 3, n * 3 + 1)).collect();
+        many.push(Problem::Missing {
+            partition: 9,
+            name: "pages".into(),
+        });
+        let lines = problem_lines(&many);
+        assert_eq!(lines.len(), NAMED_RUNS + 2);
+        assert_eq!(
+            lines[NAMED_RUNS],
+            "lost: the whole partition `pages` (0x0000000000000009), which a record here \
+             registers and the backup lacks"
+        );
+        assert_eq!(
+            lines[NAMED_RUNS + 1],
+            "lost: 80 more records, in 40 more places"
+        );
+        assert_eq!(problem_lines(&many[..NAMED_RUNS]).len(), NAMED_RUNS);
+    }
 
     /// 01 §8.3 (0006 A81): what nothing the bundle shows accounts for is counted on one
     /// line, one of each as one.

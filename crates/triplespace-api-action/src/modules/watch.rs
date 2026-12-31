@@ -131,7 +131,7 @@ pub async fn setnotificationtimestamp(ctx: &mut Ctx) -> Result<ApiResponse, ApiE
             ));
         }
     }
-    let now = i64::try_from(crate::edit::now_micros()).unwrap_or(i64::MAX);
+    let now = watching::seen_up_to(ctx).await?;
     let v2 = ctx.formatversion == 2;
     let yes = if v2 { json!(true) } else { json!("") };
     if ctx.params.flag("entirewatchlist") {

@@ -5,6 +5,7 @@
 //! accounts and whether the dump carries history, then the adoption job itself; a third
 //! converts the talk pages (`triplespace_api_ingest::talk_import`, 0090 §10).
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -16,7 +17,7 @@ use scatter_adapter_wikibase::adoption::{
     AdoptedRevision, ENTITY_MODELS, Survey, adopt_history, adopt_page,
 };
 use scatter_adapter_wikibase::xml_dump;
-use scatter_ingest::adopt::{Adopted, AdoptedItem, Adoption, Floors, run_adoption};
+use scatter_ingest::adopt::{Adopted, AdoptedItem, Adoption, Floors, run_adoption_then};
 use scatter_ingest::write::Attestation;
 use scatter_providers::Registry;
 use scatter_wikibase_model::id::EntityId;
@@ -266,7 +267,8 @@ pub async fn run(args: Adopt) -> Result<()> {
     let mut pages_read = 0u64;
     let mut deferred: BTreeMap<String, u64> = BTreeMap::new();
     let mut ignored: BTreeMap<String, u64> = BTreeMap::new();
-    let mut talk_pages = 0u64;
+    // Counted as the revisions are read, and asked for once they are all written.
+    let talk_pages = Cell::new(0u64);
     let tenant = issuer.clone();
     let current_only = args.current_only;
     let revisions = xml_dump::open(&args.dump)
@@ -286,10 +288,10 @@ pub async fn run(args: Adopt) -> Result<()> {
                 .and_then(|r| r.model.as_deref())
                 .is_some_and(|m| ENTITY_MODELS.contains(&m));
             if !entity_page {
-                // Talk pages are converted after the job, through the thread writer
-                // (0090 §10; `talk_import`), once their subjects and accounts are here.
+                // Talk pages are converted once their subjects and accounts are here,
+                // through the thread writer (0090 §10; `talk_import`).
                 if !args.skip_talk && talk_import::is_talk_page(&page) {
-                    talk_pages += 1;
+                    talk_pages.set(talk_pages.get() + 1);
                     return Vec::new();
                 }
                 return match crate::adopt_pages::read_page(&page, &tenant, current_only) {
@@ -357,7 +359,8 @@ pub async fn run(args: Adopt) -> Result<()> {
                 }
             }
         });
-    let outcome = run_adoption(
+    let mut talk = None;
+    let outcome = Box::pin(run_adoption_then(
         &store,
         &pipeline,
         &args.tenant,
@@ -367,7 +370,51 @@ pub async fn run(args: Adopt) -> Result<()> {
         registry,
         t,
         args.batch.max(1),
-    )
+        // Pass 3: the talk pages, comment by comment (0090 §10), under the job and before
+        // its finish record (0035 A18).
+        async |job| {
+            let mut extra = serde_json::Map::new();
+            if talk_pages.get() == 0 {
+                return Ok(extra);
+            }
+            eprintln!("converting {} talk pages", talk_pages.get());
+            let failed = |e: String| {
+                scatter_ingest::IngestError::Store(format!("converting the talk pages: {e}"))
+            };
+            // The site is the dump's own (0090 §5), known once its first page is read.
+            let mut dump = xml_dump::open(&args.dump).map_err(|e| failed(e.to_string()))?;
+            let first = dump.next();
+            let wiki = talk_import::site_of(dump.site_info())
+                .with(&args.wiki.names())
+                .map_err(|e| failed(e.to_string()))?;
+            let ctx = talk_import::TalkContext {
+                tenant: &args.tenant,
+                source: &args.source,
+                authors: talk_import::Authors::Adopted {
+                    issuer: &issuer,
+                    accounts: &survey.accounts,
+                },
+                actor: &actor,
+                job: Some(job),
+                site: &wiki.site,
+                options: &wiki.options,
+            };
+            let pages = first
+                .into_iter()
+                .chain(dump)
+                .filter_map(Result::ok)
+                .filter(talk_import::is_talk_page);
+            let counts = talk_import::convert_all(&store, &pipeline, &ctx, pages, t)
+                .await
+                .map_err(|e| failed(e.to_string()))?;
+            extra.insert(
+                "talk".into(),
+                serde_json::to_value(&counts).map_err(|e| failed(e.to_string()))?,
+            );
+            talk = Some(counts);
+            Ok(extra)
+        },
+    ))
     .await
     .context("adoption")?;
     println!(
@@ -426,35 +473,7 @@ pub async fn run(args: Adopt) -> Result<()> {
         println!("  reject #{}: {}", r.line, r.reason);
     }
 
-    // Pass 3: the talk pages, comment by comment (0090 §10).
-    if talk_pages > 0 {
-        eprintln!("converting {talk_pages} talk pages");
-        // The site is the dump's own (0090 §5), known once its first page is read.
-        let mut dump = xml_dump::open(&args.dump).context("open dump")?;
-        let first = dump.next();
-        let wiki = talk_import::site_of(dump.site_info())
-            .with(&args.wiki.names())
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
-        let ctx = talk_import::TalkContext {
-            tenant: &args.tenant,
-            source: &args.source,
-            authors: talk_import::Authors::Adopted {
-                issuer: &issuer,
-                accounts: &survey.accounts,
-            },
-            actor: &actor,
-            job: Some(outcome.job_id),
-            site: &wiki.site,
-            options: &wiki.options,
-        };
-        let pages = first
-            .into_iter()
-            .chain(dump)
-            .filter_map(Result::ok)
-            .filter(talk_import::is_talk_page);
-        // At the time of the job's start, as every record of the job: it is what tells a later
-        // run that a thread was an adoption's once the thread is erased whole (0035 A17).
-        let talk = talk_import::convert_all(&store, &pipeline, &ctx, pages, t).await?;
+    if let Some(talk) = talk {
         println!(
             "  talk       {} pages converted into {} threads, {} posts; {} already present",
             talk.pages, talk.threads, talk.posts, talk.present

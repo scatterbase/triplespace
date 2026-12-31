@@ -110,8 +110,9 @@ fn pipeline() -> Pipeline<PgBackend> {
 }
 
 /// A record: content from JSON, a comment, and an attestation with an actor and a job.
-/// Every record has one time, so that a feed orders a test's records by their partitions and
-/// offsets alone, whatever tests run beside it.
+/// Every record asks for one time, and the log dates each after the one before it (0013
+/// A136), so that a feed orders a test's records as they were appended, whatever tests run
+/// beside it.
 fn draft(
     payload_type: &str,
     key: &str,
@@ -1061,14 +1062,14 @@ async fn feeds(client: &Client) {
     assert_eq!(
         brief(&page),
         vec![
+            "sync|put|domain:example.org",
             "edit|add|domain:example.org",
             "edit|override|domain:example.org",
             "edit|retain|domain:example.org",
-            "sync|put|domain:example.org",
         ],
-        "in time order, the mirror's sync after the local edits that preceded it"
+        "in time order, the mirror's sync before the local edits that followed it"
     );
-    let sync = &page.rows[3];
+    let sync = &page.rows[0];
     assert_eq!(sync.source, "mirror/internetdomains");
     assert_eq!(sync.size, Some(400));
     assert_eq!(sync.delta, Some(20));

@@ -23,6 +23,8 @@ pub struct State {
 pub struct MemoryCx {
     /// The state as this unit sees it.
     pub state: State,
+    /// The state as it stood at the last [`Backend::save`].
+    saved: Option<State>,
 }
 
 impl MemoryCx {
@@ -74,6 +76,7 @@ impl Backend for MemoryBackend {
     async fn begin(&self) -> Result<MemoryCx, ProjectionError> {
         Ok(MemoryCx {
             state: clone_state(&self.state()),
+            saved: None,
         })
     }
 
@@ -85,6 +88,19 @@ impl Backend for MemoryBackend {
     async fn rollback(&self, cx: MemoryCx) -> Result<(), ProjectionError> {
         drop(cx);
         Ok(())
+    }
+
+    async fn save(&self, cx: &mut MemoryCx) -> Result<(), ProjectionError> {
+        cx.saved = Some(clone_state(&cx.state));
+        Ok(())
+    }
+
+    /// Every failure is the record's: memory has none of its own.
+    async fn undo(&self, cx: &mut MemoryCx, _message: &str) -> Result<bool, ProjectionError> {
+        if let Some(saved) = &cx.saved {
+            cx.state = clone_state(saved);
+        }
+        Ok(true)
     }
 
     async fn applied(

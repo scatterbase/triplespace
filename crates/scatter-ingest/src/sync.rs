@@ -835,6 +835,11 @@ async fn sync_job<S: IngestStore, H: BeforeCommit<S> + Send>(
             tenant: tenant.to_string(),
             graph: graph_name.clone(),
         })?;
+    // The job's start dates its first unit too. The mirror comes before the `log` that
+    // record goes to, as it does at a job's end (03 §9.10).
+    if graph.is_mirror() {
+        store.lock_partition(&mut cx, partition).await?;
+    }
     // Who owned which key before this job (0009 §9).
     let owners_before = store.keyed_owners(&mut cx, &graph_name).await?;
     let mut job = if let Some(job) = job {
@@ -923,6 +928,14 @@ async fn sync_job<S: IngestStore, H: BeforeCommit<S> + Send>(
         } else {
             unit
         };
+        // Before the unit's first append, which dates all of it: an entity that a key makes
+        // new here may be one that somebody else is numbering meanwhile (03 §9.10).
+        let stated: Vec<&EntityId> = unit
+            .iter()
+            .filter(|item| matches!(item, SyncItem::State { .. }))
+            .filter_map(subject_of)
+            .collect();
+        crate::write::hold_numbers(store, &mut cx, &stated, registry).await?;
         for segment in segments(unit, provider, &owners_before, &upstream_of) {
             let item = match segment {
                 Segment::Block(unit) => {

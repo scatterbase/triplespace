@@ -69,6 +69,38 @@ pub struct Progress {
     pub queued: usize,
     /// The head the partition was caught up to.
     pub head: u64,
+    /// What was passed over ([`Pipeline::passing_over`]), one entry for each projection
+    /// that could not apply some record.
+    pub passed_over: Vec<PassedOver>,
+}
+
+/// The records of a partition that one projection could not apply and passed over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassedOver {
+    /// The projection.
+    pub projection: String,
+    /// How many.
+    pub records: u64,
+    /// The offset of the first.
+    pub first: u64,
+    /// Why it could not apply that one.
+    pub message: String,
+}
+
+impl Progress {
+    fn pass_over(&mut self, projection: &str, offset: u64, message: String) {
+        let of = |p: &&mut PassedOver| p.projection == projection;
+        if let Some(p) = self.passed_over.iter_mut().find(of) {
+            p.records += 1;
+        } else {
+            self.passed_over.push(PassedOver {
+                projection: projection.into(),
+                records: 1,
+                first: offset,
+                message,
+            });
+        }
+    }
 }
 
 /// Projections in step order.
@@ -78,6 +110,8 @@ pub struct Pipeline<B: Backend> {
     prelude: Option<fn(&[Record])>,
     /// What the budget's time is measured by ([`Self::with_clock`]).
     clock: fn() -> Duration,
+    /// Whether a replay goes on past what it cannot apply ([`Self::passing_over`]).
+    passing_over: bool,
 }
 
 /// The machine's monotonic clock, as time since the process first read it.
@@ -92,6 +126,7 @@ impl<B: Backend> Default for Pipeline<B> {
             projections: Vec::new(),
             prelude: None,
             clock: monotonic,
+            passing_over: false,
         }
     }
 }
@@ -120,6 +155,19 @@ impl<B: Backend> Pipeline<B> {
     #[must_use]
     pub fn with_clock(mut self, clock: fn() -> Duration) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// Makes a catch-up or a rebuild go on past a record that a projection cannot apply: it
+    /// is undone for that projection alone, which is moved past it, and is counted
+    /// ([`Progress::passed_over`]). For a log known to have lost records, since a record may
+    /// rest on one that is gone, such as a job's end on its start; in a log that is whole a
+    /// record that cannot be applied is a fault, and stops the replay. A failure that is not
+    /// about the record stops it here too ([`Backend::undo`]). What the write path applies
+    /// inline is not changed.
+    #[must_use]
+    pub fn passing_over(mut self) -> Self {
+        self.passing_over = true;
         self
     }
 
@@ -581,10 +629,19 @@ impl<B: Backend> Pipeline<B> {
                 continue;
             }
             if p.accepts(h) {
-                let Applied { rows, fanout } = p
-                    .apply(cx, record)
-                    .await
-                    .map_err(|m| Self::failed(p.as_ref(), record, m))?;
+                if self.passing_over {
+                    backend.save(cx).await?;
+                }
+                let Applied { rows, fanout } = match p.apply(cx, record).await {
+                    Ok(applied) => applied,
+                    Err(message) => {
+                        if !self.passing_over || !backend.undo(cx, &message).await? {
+                            return Err(Self::failed(p.as_ref(), record, message));
+                        }
+                        progress.pass_over(p.name(), h.offset, message);
+                        Applied::default()
+                    }
+                };
                 progress.rows += rows;
                 queue.extend(fanout.into_iter().map(|t| Work {
                     projection: p.name().into(),

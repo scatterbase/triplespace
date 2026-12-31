@@ -87,6 +87,12 @@ pub struct Cursor {
     pub size: u64,
 }
 
+/// The record a draft became, from where and when it was appended.
+fn sealed_as(draft: Draft, partition: u64, appended: &Appended) -> Record {
+    let at = appended.appended_at.unwrap_or(draft.appended_at);
+    draft.dated(at).seal(partition, appended.offset)
+}
+
 /// What the store knows beyond the pipeline's backend.
 pub trait IngestStore: Backend {
     /// Held while a sync job of one tenant, source and graph runs: released when dropped,
@@ -105,7 +111,17 @@ pub trait IngestStore: Backend {
         wait: Option<std::time::Duration>,
     ) -> impl Future<Output = Result<Self::LoadLock, IngestError>> + Send;
 
-    /// Appends a draft to a partition inside the unit of work.
+    /// The one time the unit of work's records take, header field 3 (0013 A136, A137; 03
+    /// §6.1): `asked`, the writer's clock, or what the store dates them instead so that none
+    /// is before a record it already holds. The first append settles it; a writer that needs
+    /// it sooner asks here, once it holds the partition it writes to.
+    fn time(
+        &self,
+        cx: &mut Self::Cx,
+        asked: u64,
+    ) -> impl Future<Output = Result<u64, IngestError>> + Send;
+
+    /// Appends a draft to a partition inside the unit of work, at the unit's [`Self::time`].
     fn append(
         &self,
         cx: &mut Self::Cx,
@@ -124,16 +140,17 @@ pub trait IngestStore: Backend {
     ) -> impl Future<Output = Result<(Appended, Record), IngestError>> + Send {
         async move {
             let appended = self.append(cx, partition, draft.clone()).await?;
-            let record = draft.seal(partition, appended.offset);
+            let record = sealed_as(draft, partition, &appended);
             Ok((appended, record))
         }
     }
 
     /// Verifies a client signature a write submitted (01 §2.4; 0015 §1) inside the write's
     /// unit of work: `signature` must be by a key `actor` holds in `tenant`, current and
-    /// valid at `at` (µs since the epoch), and must verify over `preimage`,
-    /// [`scatter_log::hash::signature_preimage`] of the content and comment parts the write
-    /// is about to append. The default knows no keys and refuses every signature.
+    /// valid at the time the unit's records take, which is [`Self::time`] of `asked`, and must
+    /// verify over `preimage`, [`scatter_log::hash::signature_preimage`] of the content and
+    /// comment parts the write is about to append. The default knows no keys and refuses
+    /// every signature.
     ///
     /// # Errors
     ///
@@ -145,9 +162,9 @@ pub trait IngestStore: Backend {
         actor: &str,
         signature: &crate::write::ClientSignature,
         preimage: &scatter_log::hash::Hash,
-        at: u64,
+        asked: u64,
     ) -> impl Future<Output = Result<(), IngestError>> + Send {
-        let _ = (cx, tenant, actor, preimage, at);
+        let _ = (cx, tenant, actor, preimage, asked);
         let key = signature.key.clone();
         async move {
             Err(IngestError::bad_signature(format!(
@@ -217,8 +234,8 @@ pub trait IngestStore: Backend {
     }
 
     /// Moves a partition's next offset from `start` to `end`, last in a bootstrap block's
-    /// unit of work (0013 §9, A82). Fails if the next offset is not `start`, which would
-    /// mean a block committing out of order. Only for a store whose
+    /// unit of work (0013 §9, A82), whose records are dated `at`. Fails if the next offset is
+    /// not `start`, which would mean a block committing out of order. Only for a store whose
     /// [`Self::concurrent_blocks`] is `true`; the default refuses.
     fn advance_partition(
         &self,
@@ -226,8 +243,9 @@ pub trait IngestStore: Backend {
         partition: u64,
         start: u64,
         end: u64,
+        at: u64,
     ) -> impl Future<Output = Result<(), IngestError>> + Send {
-        let _ = (cx, partition, start, end);
+        let _ = (cx, partition, start, end, at);
         async { Err(IngestError::Adapter(NOT_CONCURRENT.into())) }
     }
 
@@ -245,7 +263,7 @@ pub trait IngestStore: Backend {
             let mut out = Vec::with_capacity(drafts.len());
             for (draft, _) in drafts {
                 let appended = self.append(cx, partition, draft.clone()).await?;
-                out.push(draft.seal(partition, appended.offset));
+                out.push(sealed_as(draft, partition, &appended));
             }
             Ok(out)
         }

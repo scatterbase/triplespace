@@ -9,7 +9,7 @@ use std::time::Duration;
 use super::erasure::{rebuilds_alike, record_of};
 use super::moves::{history, moderated, save};
 use super::*;
-use triplespace_cli::status::{Target, rebuild, rebuild_in};
+use triplespace_cli::status::{Rebuild, Target, rebuild, rebuild_in};
 use triplespace_cli::{log_bundle, tenant, worker};
 
 /// What a hidden revision says, in a word no other text has.
@@ -311,8 +311,9 @@ async fn nothing_is_served_from_views_a_rebuild_has_not_finished() {
     // Run again, it starts over and comes to its end: served again, and hidden still.
     unstop(&database).await;
     assert!(marked(&database).await);
-    rebuild(Target {
+    rebuild(Rebuild {
         database: database.clone(),
+        accept_lost: false,
     })
     .await
     .expect("run again, it comes to its end");
@@ -447,8 +448,9 @@ async fn nothing_works_on_views_a_rebuild_has_not_finished() {
     log_bundle::run_export(bundle(log_bundle::Scope::Backup, "backup"))
         .await
         .expect("a backup, which holds the log");
-    rebuild(Target {
+    rebuild(Rebuild {
         database: database.clone(),
+        accept_lost: false,
     })
     .await
     .expect("rebuild");
@@ -479,8 +481,9 @@ async fn a_rebuild_that_stops_says_what_it_left_and_what_to_run() {
     .await
     .expect("a view the replay cannot write");
     let run = || {
-        rebuild(Target {
+        rebuild(Rebuild {
             database: database.clone(),
+            accept_lost: false,
         })
     };
     let e = run().await.expect_err("the replay stops");
@@ -542,8 +545,9 @@ async fn a_rebuild_that_empties_nothing_leaves_the_instance_served() {
     )
     .await
     .expect("a view that cannot be emptied");
-    let e = rebuild(Target {
+    let e = rebuild(Rebuild {
         database: database.clone(),
+        accept_lost: false,
     })
     .await
     .expect_err("the views are not emptied");
@@ -718,6 +722,7 @@ async fn a_backup_made_meanwhile_restores_to_an_instance_that_is_served() {
         shares: vec![share],
         without_private: false,
         blob_dir: None,
+        accept_lost: false,
     })
     .await
     .expect("the restore");
@@ -1035,8 +1040,9 @@ async fn what_is_in_the_log_is_answered_as_done() {
         if !done {
             not_done.push(format!("{path}: {} {}", r.status, r.body));
         }
-        rebuild(Target {
+        rebuild(Rebuild {
             database: database.clone(),
+            accept_lost: false,
         })
         .await
         .expect("the rebuild");
@@ -1130,8 +1136,9 @@ async fn a_rebuild_ends_only_where_nothing_is_behind_the_log() {
     )
     .await
     .unwrap();
-    let e = triplespace_cli::status::rebuild(Target {
+    let e = triplespace_cli::status::rebuild(Rebuild {
         database: database.clone(),
+        accept_lost: false,
     })
     .await
     .expect_err("called whole, and one view behind");
@@ -1143,8 +1150,9 @@ async fn a_rebuild_ends_only_where_nothing_is_behind_the_log() {
     db.batch_execute("DROP TRIGGER one_more ON ops.cache_epoch")
         .await
         .unwrap();
-    triplespace_cli::status::rebuild(Target {
+    triplespace_cli::status::rebuild(Rebuild {
         database: database.clone(),
+        accept_lost: false,
     })
     .await
     .expect("the cause, fixed");
@@ -1183,6 +1191,7 @@ async fn restoring(
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        accept_lost: false,
     };
     let task = tokio::spawn(async move { triplespace_cli::restore::restore(&restore).await });
     let db = direct(database).await;
@@ -1269,8 +1278,9 @@ async fn a_restore_that_stopped_is_made_again_and_not_rebuilt() {
         .batch_execute("ALTER TABLE view.page DROP CONSTRAINT stops")
         .await
         .unwrap();
-    let e = rebuild(Target {
+    let e = rebuild(Rebuild {
         database: half.clone(),
+        accept_lost: false,
     })
     .await
     .expect_err("a rebuild took half a restore for an instance");

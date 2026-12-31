@@ -186,6 +186,28 @@ impl InstanceAct {
     }
 }
 
+/// Takes the partitions [`file()`] writes to, the instance `config` and `log`, for a unit of
+/// work that has a tenant's partitions to lock before the act's record dates it (03 §9.10):
+/// the instance's come before any tenant's.
+///
+/// # Errors
+///
+/// The store's, or [`IngestError::Store`] when the instance has no `log`.
+pub async fn lock(store: &PgIngest, cx: &mut PgCx) -> Result<(), IngestError> {
+    let log = instance_log(store, cx).await?;
+    for partition in [CONFIG_PARTITION, log] {
+        scatter_log_postgres::log::lock_partition(&*cx, partition).await?;
+    }
+    Ok(())
+}
+
+async fn instance_log(store: &PgIngest, cx: &mut PgCx) -> Result<u64, IngestError> {
+    store
+        .partition(cx, "", "log")
+        .await?
+        .ok_or_else(|| IngestError::Store("the instance has no `log` partition".into()))
+}
+
 /// Files the authority record of an operator's act on `tenant`: an `instance/act` log
 /// event in the instance `log`, attested by `operator`, its params the tenant and
 /// `command`, and the public reason its comment (08 §8.4; 0040 A10, A11). Returns the act,
@@ -209,10 +231,7 @@ pub async fn file(
     now: u64,
 ) -> Result<InstanceAct, IngestError> {
     hold_key(&*cx, key).await?;
-    let partition = store
-        .partition(cx, "", "log")
-        .await?
-        .ok_or_else(|| IngestError::Store("the instance has no `log` partition".into()))?;
+    let partition = instance_log(store, cx).await?;
     let logid = store.next_id(cx, "", &Sequence::Log).await?;
     let event = serde_json::json!({
         "type": AUTHORITY_TYPE, "action": AUTHORITY_ACTION, "time": now,

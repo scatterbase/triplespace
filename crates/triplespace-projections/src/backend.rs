@@ -104,6 +104,8 @@ pub struct PgCx {
     attester: Option<AttesterSlot>,
     /// The rebuild this unit of work empties the views for, by its name in the mark it set.
     rebuild: Option<String>,
+    /// Whether the savepoint of [`Backend::save`] is set.
+    saved: bool,
 }
 
 /// [`Attester`], shown by its presence alone.
@@ -134,6 +136,7 @@ impl PgCx {
             leaving: Mutex::default(),
             attester: None,
             rebuild: None,
+            saved: false,
         }
     }
 
@@ -318,6 +321,19 @@ fn queued(r: &tokio_postgres::Row) -> Result<Queued, ProjectionError> {
 #[allow(clippy::needless_pass_by_value)]
 fn pg(e: tokio_postgres::Error) -> ProjectionError {
     ProjectionError::Backend(crate::common::describe(&e))
+}
+
+/// Whether `message`, an error as [`crate::common::describe`] gives it, is the database's
+/// refusal of a row for what it holds: SQLSTATE class 22, a value that does not fit, or 23,
+/// one that breaks a constraint.
+fn refuses_the_row(message: &str) -> bool {
+    message.split('[').skip(1).any(|rest| {
+        rest.split_once(']').is_some_and(|(code, _)| {
+            code.len() == 5
+                && (code.starts_with("22") || code.starts_with("23"))
+                && code.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+    })
 }
 
 /// When the worker tries a stalled row of `ops.projection_work` again, in SQL, with `$1` the
@@ -544,6 +560,40 @@ impl Backend for PgBackend {
         cx.conn.batch_execute("ROLLBACK").await.map_err(pg)?;
         cx.conn.release();
         Ok(())
+    }
+
+    async fn save(&self, cx: &mut PgCx) -> Result<(), ProjectionError> {
+        let sql = if cx.saved {
+            "RELEASE SAVEPOINT apply; SAVEPOINT apply"
+        } else {
+            "SAVEPOINT apply"
+        };
+        cx.conn.batch_execute(sql).await.map_err(pg)?;
+        cx.saved = true;
+        Ok(())
+    }
+
+    /// The failure is about the record where the projection itself refused it, which leaves
+    /// the transaction as it was, or where the database refused a row for what it holds
+    /// (`refuses_the_row`).
+    async fn undo(&self, cx: &mut PgCx, message: &str) -> Result<bool, ProjectionError> {
+        use tokio_postgres::error::SqlState;
+        if !cx.saved {
+            return Ok(false);
+        }
+        if !refuses_the_row(message)
+            && let Err(e) = cx.conn.batch_execute("SELECT 1").await
+        {
+            return match e.code() {
+                Some(code) if *code == SqlState::IN_FAILED_SQL_TRANSACTION => Ok(false),
+                _ => Err(pg(e)),
+            };
+        }
+        cx.conn
+            .batch_execute("ROLLBACK TO SAVEPOINT apply")
+            .await
+            .map_err(pg)?;
+        Ok(true)
     }
 
     async fn applied(
@@ -789,5 +839,25 @@ impl Backend for PgBackend {
                 oldest_seconds: u64::try_from(r.get::<_, i64>(4)).unwrap_or(0),
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refuses_the_row;
+
+    /// 03 §6.1 (0006 A83): what the database refuses for the row is told by its SQLSTATE.
+    #[test]
+    fn a_refusal_of_the_row_is_told_by_its_code() {
+        for (message, row) in [
+            ("jobs: db error: duplicate key [23505]: Key (id)=(1)", true),
+            ("db error: value too long [22001]", true),
+            ("db error: could not extend file [53100]", false),
+            ("db error: canceling statement [57014]: [23] rows", false),
+            ("no job [2350x", false),
+            ("no job starts at offset 3", false),
+        ] {
+            assert_eq!(refuses_the_row(message), row, "{message}");
+        }
     }
 }

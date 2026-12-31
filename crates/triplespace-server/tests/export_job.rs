@@ -815,6 +815,7 @@ async fn a_restore_serves_no_export_file_from_before_it() {
         shares: vec![share],
         without_private: false,
         blob_dir: Some(blobs.clone()),
+        accept_lost: false,
     })
     .await
     .expect("the restore");
@@ -1068,6 +1069,112 @@ async fn an_export_job_that_cannot_run_fails() {
         !file_of(&blobs, mine, "export.xml").exists(),
         "nothing was exported for a reader who may not read"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 01 §8.3 (0006 A83): a file that lacks a record the log has lost would be taken for whole,
+/// so a queued export that would hold one fails, in either format, naming it, and a dump
+/// fails and leaves the one before it as it was. What reads no lost record goes on.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn an_export_or_a_dump_that_would_lack_lost_records_fails() {
+    let Some((database, key_file, dir)) = setup("tsexport_lost").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let (blobs, dumps) = (dir.join("blobs"), dir.join("dumps"));
+    let (app, api) = app(&database, &key_file, Some(&blobs)).await;
+    let mut owner = Client::new(&api);
+    owner.login("Owner").await;
+    let imported = owner.import(&dump_xml()).await;
+    assert_eq!(imported["error"], Value::Null, "{imported}");
+    for n in 0..2 {
+        let token = owner.token("csrf").await;
+        let data = json!({"labels": {"en": {"language": "en", "value": format!("Item {n}")}}});
+        let form = format!("data={}&token={}", enc(&data.to_string()), enc(&token));
+        let made = owner.post("action=wbeditentity&new=item", &form).await;
+        assert_eq!(made["success"], 1, "{made}");
+    }
+    set_setting(&database, &key_file, "export.sync_revisions", "1").await;
+    let selection =
+        |title: &str, format: &str| json!({"pages": [title], "history": true, "format": format});
+    let dump = async || {
+        let submitted = jobs::submit(
+            app.store(),
+            &jobs::Submission {
+                tenant: TENANT.into(),
+                kind: jobs::Kind::Dump,
+                params: json!({}),
+                payload: None,
+                actor: "local:1".into(),
+                authority: triplespace_api_ingest::authority::Authority::operators(),
+            },
+        )
+        .await
+        .expect("submit");
+        let runner = jobs::Runner::new("d").with_dumps(&dumps);
+        let ran = Box::pin(jobs::run_once(app.store(), app.pipeline(), &runner, now))
+            .await
+            .expect("the pass")
+            .expect("the dump waited");
+        assert_eq!(ran.job_id, submitted);
+        ran.error
+    };
+    let published = || {
+        std::fs::read_dir(dumps.join(TENANT))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect::<Vec<_>>()
+    };
+
+    // While the log is whole, both are written.
+    assert_eq!(dump().await, None);
+    let first = published();
+    assert_eq!(first.len(), 1);
+    for format in ["xml", "records"] {
+        queue_export(&mut owner, &selection("Project:Home", format)).await;
+        assert_eq!(run_pass(&app).await.error, None, "{format}");
+    }
+
+    // The first revision of one page, and the first record of `local`.
+    let db = triplespace_cli::common::connect(&database).await.unwrap();
+    db.batch_execute(&format!(
+        "ALTER TABLE log.record DISABLE TRIGGER append_only_delete;
+         DELETE FROM log.record r USING log.partition p
+          WHERE p.partition = r.partition AND p.tenant = '{TENANT}'
+            AND (p.name = 'local' AND r.\"offset\" = 0
+                 OR p.name = 'pages' AND r.\"offset\" =
+                    (SELECT min(x.\"offset\") FROM log.record x
+                       JOIN view.page g ON g.page_id = x.page_id
+                      WHERE x.partition = p.partition AND g.title = 'Home'));
+         ALTER TABLE log.record ENABLE TRIGGER append_only_delete"
+    ))
+    .await
+    .unwrap();
+    for format in ["xml", "records"] {
+        let id = queue_export(&mut owner, &selection("Project:Home", format)).await;
+        let ran = run_pass(&app).await;
+        let error = ran.error.clone().unwrap_or_default();
+        assert!(
+            ran.job_id == id
+                && error.contains(&format!("`pages` of `{TENANT}`"))
+                && error.contains("lost"),
+            "{format}: {ran:?}"
+        );
+        assert_eq!(job_row(&database, id).await.0, "failed", "{format}");
+        for name in ["export.xml", "export.cbor"] {
+            assert!(!file_of(&blobs, id, name).exists(), "{format}");
+        }
+    }
+    queue_export(&mut owner, &selection("Project:Scope", "xml")).await;
+    assert_eq!(run_pass(&app).await.error, None, "it reads no lost record");
+
+    let error = dump().await.expect("the dump failed");
+    assert!(
+        error.contains("no dump was written") && error.contains(&format!("`local` of `{TENANT}`")),
+        "{error}"
+    );
+    assert_eq!(published(), first, "the dump before it stays, alone");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

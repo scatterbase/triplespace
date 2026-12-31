@@ -36,7 +36,7 @@ use triplespace_projections::pages::TenantNames;
 use triplespace_projections::read::iso8601;
 use triplespace_projections::revision_state;
 
-use crate::bundle::{Offsets, PartitionRef, Reader, Shown, published, redact};
+use crate::bundle::{Offsets, PartitionRef, Reader, Shown, Sources, published, redact};
 pub use crate::records::BuildError;
 use scatter_wikibase_ids::TriplespaceId as _;
 
@@ -208,6 +208,25 @@ impl Plan {
             .flat_map(|p| &p.revisions)
             .map(|r| ((r.partition, r.offset), r.withhold.clone()))
             .collect()
+    }
+
+    /// The records the export is written from: each revision's, and for a move the one that
+    /// holds the text it kept. A talk page's text is made of posts of any of its threads, so
+    /// it may be written from any record of its partition.
+    #[must_use]
+    pub fn sources(&self) -> Sources {
+        let mut out = Sources::new();
+        for page in &self.pages {
+            for r in &page.revisions {
+                let read = out.entry(r.partition).or_insert_with(|| Some(Vec::new()));
+                if matches!(page.kind, Kind::Talk) {
+                    *read = None;
+                } else if let Some(offsets) = read {
+                    offsets.extend(std::iter::once(r.offset).chain(r.text_offset));
+                }
+            }
+        }
+        out
     }
 
     /// The revisions the export holds.

@@ -45,7 +45,6 @@ use scatter_projection::Backend as _;
 use scatter_titles::Namespaces;
 use serde_json::{Value, json};
 use triplespace_api_ingest::acl::{AclWrite, AclWriteError, write as write_acl};
-use triplespace_projections::PgCx;
 
 use crate::api::Ctx;
 use crate::edit::now_micros;
@@ -323,19 +322,6 @@ fn moderation_missing(ctx: &Ctx) -> ApiError {
     }
 }
 
-/// Takes the locks of the partitions a move over a redirect writes to: the tenant's `log`,
-/// for the redirect's deletion, and then `pages`, the order of every write (03 §9.10; 0126
-/// A80).
-async fn lock_partitions(ctx: &Ctx, cx: &mut PgCx) -> Result<(), IngestError> {
-    let store = ctx.app.store();
-    for graph in ["log", "pages"] {
-        if let Some(partition) = store.partition(cx, &ctx.tenant.slug, graph).await? {
-            store.lock_partition(cx, partition).await?;
-        }
-    }
-    Ok(())
-}
-
 /// `action=move`.
 #[allow(clippy::too_many_lines)]
 pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
@@ -456,24 +442,22 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let store = ctx.app.store();
     let pipeline = ctx.app.pipeline();
     let mut cx = store.begin().await?;
-    let batch = match crate::batch::join(ctx, &mut cx).await {
+    // Before anything is written, whichever page displaces a redirect, the locks of the
+    // redirect's deletion: the tenant's `log` and then `pages`, the order of every write. An
+    // erasure of a page's record takes the pages' before the tenant's epochs, which the
+    // deletion moves, and a deletion of a page has the `log`'s when it comes to the page's
+    // row (03 §9.10; 0126 A74, A80).
+    let joined = match displaced.first() {
+        Some((id, ..)) => moderation::lock_and_join(ctx, &mut cx, &Target::Page(*id)).await,
+        None => crate::batch::join(ctx, &mut cx).await,
+    };
+    let batch = match joined {
         Ok(b) => b,
         Err(e) => {
             let _ = store.rollback(cx).await;
             return Err(e);
         }
     };
-    // Before the first page is written, whichever of them displaces a redirect: a write that
-    // opens a batch takes the two partitions in this order, an erasure of a page's record
-    // takes the pages' before the tenant's epochs, which the redirect's deletion moves, and a
-    // deletion of a page has the `log`'s when it comes to the page's row (03 §9.10; 0126 A74,
-    // A80).
-    if !displaced.is_empty()
-        && let Err(e) = lock_partitions(ctx, &mut cx).await
-    {
-        let _ = store.rollback(cx).await;
-        return Err(ApiError::new("failed-save", e.to_string()));
-    }
     let mut moved: Vec<Value> = Vec::new();
     let mut first_redirect: Option<u64> = None;
     let mut redirect_count = 0;

@@ -13,7 +13,8 @@
 //!   configuration records;
 //! - [`store`]: the `LogStore` contract, with [`memory`] and the [`segments`] file
 //!   backend, the [`conformance`] suite every backend passes, and [`genesis`], which
-//!   starts a `config` partition.
+//!   starts a `config` partition;
+//! - [`durable`]: files that are on the disk before their writer goes on.
 //!
 //! Each shape is specified in `docs/api/payloads.md` §1–2 and §4, with test vectors
 //! under `docs/api/vectors/`. Checkpoints, proofs and `verify` are `scatter-integrity`'s.
@@ -21,6 +22,7 @@
 pub mod body;
 pub mod cbor;
 pub mod conformance;
+pub mod durable;
 pub mod genesis;
 pub mod hash;
 pub mod header;
@@ -39,5 +41,5 @@ pub use memory::MemoryStore;
 pub use record::{Record, RecordError};
 pub use registry::{Graph, GraphRegistry};
 pub use segments::SegmentStore;
-pub use store::{Draft, LogStore, Slot, StoreError};
+pub use store::{Draft, LogStore, Lost, Slot, StoreError};
 pub use tree::{Frontier, Segments};

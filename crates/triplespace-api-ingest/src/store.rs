@@ -400,6 +400,14 @@ impl Backend for PgIngest {
         self.backend.read_record(cx, partition, offset).await
     }
 
+    async fn save(&self, cx: &mut PgCx) -> Result<(), ProjectionError> {
+        self.backend.save(cx).await
+    }
+
+    async fn undo(&self, cx: &mut PgCx, message: &str) -> Result<bool, ProjectionError> {
+        self.backend.undo(cx, message).await
+    }
+
     async fn rollback(&self, cx: PgCx) -> Result<(), ProjectionError> {
         self.backend.rollback(cx).await
     }
@@ -535,6 +543,10 @@ impl IngestStore for PgIngest {
         Ok(PgLoadLock { _client: client })
     }
 
+    async fn time(&self, cx: &mut PgCx, asked: u64) -> Result<u64, IngestError> {
+        Ok(log::time(&*cx, asked).await?)
+    }
+
     async fn append(
         &self,
         cx: &mut PgCx,
@@ -571,9 +583,9 @@ impl IngestStore for PgIngest {
         actor: &str,
         signature: &scatter_ingest::write::ClientSignature,
         preimage: &scatter_log::hash::Hash,
-        at: u64,
+        asked: u64,
     ) -> Result<(), IngestError> {
-        crate::signing_keys::verify(cx.conn(), tenant, actor, signature, preimage, at).await
+        crate::signing_keys::verify(cx.conn(), tenant, actor, signature, preimage, asked).await
     }
 
     /// `ANALYZE` of every table in the `log` and `view` schemas: those a load writes, and
@@ -690,8 +702,9 @@ impl IngestStore for PgIngest {
         partition: u64,
         start: u64,
         end: u64,
+        at: u64,
     ) -> Result<(), IngestError> {
-        Ok(log::advance_next_offset(cx, partition, start, end).await?)
+        Ok(log::advance_next_offset(cx, partition, start, end, at).await?)
     }
 
     async fn read(

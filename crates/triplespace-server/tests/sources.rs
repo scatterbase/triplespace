@@ -761,6 +761,7 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
     let local = clusters(&c, &l0).await;
     a_restricted_member_leaves_its_cluster(&c, &local).await;
     a_loaded_record_follows_its_entity(&c, &database).await;
+    a_compacted_source_is_exported_whole(&database, &dir).await;
     policy_records(&database, &dir).await;
     standalone_worker(&database).await;
 
@@ -1306,6 +1307,85 @@ async fn a_loaded_record_follows_its_entity(c: &Client, database: &str) {
     assert_eq!(status, StatusCode::OK, "{body}");
     let (_, again) = c.raw(&record).await;
     assert!(again["record"].is_string(), "published again: {again}");
+}
+
+/// 01 §6, §8.3 (0006 A82): an entity gone upstream leaves its key's newest record and, for
+/// its revision ID, one that compaction empties, with no `erase` record. The tenant's own
+/// `config` says in its signed `graph:` record that the source keeps the latest state, so
+/// `verify` takes the tenant's export, whose manifest states no policy, for whole.
+async fn a_compacted_source_is_exported_whole(database: &str, dir: &std::path::Path) {
+    use std::io::Read as _;
+    let mut xml = String::new();
+    flate2::read::MultiGzDecoder::new(std::fs::File::open(fixture()).unwrap())
+        .read_to_string(&mut xml)
+        .unwrap();
+    let title = xml.find("<title>Item:Q246966</title>").unwrap();
+    let from = xml[..title].rfind("<page>").unwrap();
+    let to = title + xml[title..].find("</page>").unwrap() + "</page>".len();
+    xml.replace_range(from..to, "");
+    let dump = dir.join("without.xml");
+    std::fs::write(&dump, xml).unwrap();
+    sync::run(sync::Sync {
+        job_id: None,
+        database: database.to_string(),
+        provider: None,
+        tenant: Some(TENANT.into()),
+        source: Some("lb".into()),
+        dump: Some(dump),
+        version: Some("without".into()),
+        snapshot: true,
+        threshold: 100,
+        batch: 50,
+        rejects: None,
+        no_bootstrap: false,
+        writers: sync::WRITERS,
+        no_gap_check: true,
+        keep_stream: false,
+        subsidiary: Some(owner_key(database).await),
+    })
+    .await
+    .expect("a snapshot without one entity");
+
+    let client = triplespace_cli::common::connect(database).await.unwrap();
+    let source = scatter_log_postgres::registry::find(&client, Some(TENANT), "source/lb")
+        .await
+        .unwrap()
+        .expect("the source's partition");
+    let farm = triplespace_cli::common::farm_at(database).await.unwrap();
+    let (store, _) = triplespace_cli::common::store(database, &farm).unwrap();
+    let size = source.next_offset;
+    scatter_ingest::compact::compact(&store, source.partition, 0, size, size, |_, _| {})
+        .await
+        .unwrap();
+
+    let export = dir.join("compacted");
+    triplespace_cli::log_bundle::export(&triplespace_cli::log_bundle::Export {
+        database: database.to_string(),
+        scope: triplespace_cli::log_bundle::Scope::Export,
+        tenant: Some(TENANT.into()),
+        out: export.clone(),
+        without_private: false,
+        blobs: None,
+        blob_dir: None,
+    })
+    .await
+    .unwrap();
+    let reports = triplespace_cli::log_bundle::verify(&triplespace_cli::log_bundle::Verify {
+        bundle: export,
+        level: triplespace_cli::log_bundle::VerifyLevel::Bodies,
+        records: false,
+        keys: None,
+        blobs: triplespace_cli::blobs::Depth::Presence,
+        blob_dir: None,
+    })
+    .await
+    .unwrap();
+    for (p, r) in &reports {
+        assert!(p.registry.is_none(), "an export states no registry row");
+        assert!(r.is_clean(), "{}: {:?}", p.origin, r.problems);
+        let ours = p.partition == source.partition;
+        assert_eq!((r.claims, r.unjudged), (u64::from(ours), 0), "{}", p.origin);
+    }
 }
 
 /// The history of a member of the cluster `local` and `lb:Q1` are in.

@@ -20,7 +20,9 @@
 //! What a key's records say at a time is what was true of it then (01 §2.4; 0024 A38): a
 //! signed write holds its key until it commits, and a change to the key waits for it and
 //! is dated after it, so that no record in the log is dated later than the revocation of
-//! the key that signed it, and `verify` can tell one that should not be there.
+//! the key that signed it, and `verify` can tell one that should not be there. Both are
+//! dated by the log (0013 A136), whose times do not go back, and not by the clocks of the
+//! servers they were made on.
 
 use scatter_actors::key::ActorKey;
 use scatter_actors::signing::{
@@ -30,7 +32,7 @@ use scatter_actors::time::Timestamp;
 use scatter_ingest::IngestError;
 use scatter_ingest::store::{IngestStore as _, Sequence};
 use scatter_ingest::write::{ClientSignature, append_projected};
-use scatter_log_postgres::PgClient;
+use scatter_log_postgres::{PgClient, log};
 use scatter_projection::{Budget, Pipeline};
 use triplespace_projections::PgCx;
 use triplespace_projections::actors::payload;
@@ -119,9 +121,10 @@ async fn hold_key<C: PgClient>(
 }
 
 /// Verifies a write's client signature (01 §2.4): the key must be one `actor` holds on
-/// `tenant`, not revoked and valid at `at`, and the signature must verify over
+/// `tenant`, not revoked and valid at the time the write's records take ([`log::time`]),
+/// `asked` being the one the write asks for, and the signature must verify over
 /// `preimage`. The caller is inside the write's unit of work, which holds the key until it
-/// ends, and dates the record `at`, a time before this call.
+/// ends, and holds the partition it writes.
 ///
 /// # Errors
 ///
@@ -132,7 +135,7 @@ pub async fn verify<C: PgClient>(
     actor: &str,
     signature: &ClientSignature,
     preimage: &scatter_log::hash::Hash,
-    at: u64,
+    asked: u64,
 ) -> Result<(), IngestError> {
     if signature.alg != ED25519 {
         return Err(IngestError::bad_signature(
@@ -154,6 +157,8 @@ pub async fn verify<C: PgClient>(
     hold_key(client, tenant, &key, true)
         .await
         .map_err(IngestError::Store)?;
+    // After the lock, so after whatever changed the key.
+    let at = log::time(client, asked).await?;
     let keys = signing_keys(client, tenant, actor)
         .await
         .map_err(|e| IngestError::Store(e.to_string()))?;
@@ -174,13 +179,43 @@ pub async fn verify<C: PgClient>(
         .map_err(|e| IngestError::bad_signature(e.to_string()))
 }
 
-/// Appends a key record for the subsidiary, attested by its operator, as a log event.
+/// Holds the tenant's `actors` partition, which it returns, and then the key alone, with the
+/// time a change to the key is given, after whatever the key signed (0024 A38). In that
+/// order, since a signed write holds its partition while it waits for its key: were the key
+/// held here while this waited for `actors`, an adoption that holds `actors` and waits for
+/// the signed write's partition would close a circle (03 §9.10).
+async fn hold_to_change(
+    store: &PgIngest,
+    cx: &mut PgCx,
+    tenant: &str,
+    key_id: &KeyId,
+    asked: u64,
+) -> Result<(u64, u64), KeyError> {
+    let actors = store
+        .partition(cx, tenant, "actors")
+        .await
+        .map_err(failed)?
+        .ok_or_else(|| failed(format!("`{tenant}` has no actors partition")))?;
+    log::lock_partition(cx.conn(), actors)
+        .await
+        .map_err(failed)?;
+    hold_key(cx.conn(), tenant, key_id, false)
+        .await
+        .map_err(failed)?;
+    let asked = asked.max(now_micros());
+    let at = log::time(cx.conn(), asked).await.map_err(failed)?;
+    Ok((actors, at))
+}
+
+/// Appends a key record for the subsidiary to the `actors` partition, attested by its
+/// operator, as a log event.
 #[allow(clippy::too_many_arguments)]
 async fn append(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     cx: &mut PgCx,
     tenant: &str,
+    actors: u64,
     sub: &Subsidiary,
     record: &KeyRecord,
     operator: &str,
@@ -188,11 +223,6 @@ async fn append(
     now: u64,
 ) -> Result<(), KeyError> {
     let key = ActorKey::parse(&sub.actor_key).map_err(failed)?;
-    let actors = store
-        .partition(cx, tenant, "actors")
-        .await
-        .map_err(failed)?
-        .ok_or_else(|| failed(format!("`{tenant}` has no actors partition")))?;
     // The public key is a CBOR byte string in the record (payloads-actors.md), which a
     // trip through JSON would turn into an array of numbers.
     let content = scatter_log::cbor::to_value(record).map_err(failed)?;
@@ -227,9 +257,9 @@ async fn append(
 }
 
 /// Registers `public_key` as a signing key of the operator's subsidiary `sub`, valid from
-/// `now` and until `valid_until` where one is given, in the caller's unit of work, and
-/// returns the record. Registering a key the subsidiary already holds current replaces
-/// its expiry and nothing else.
+/// the time of the record and until `valid_until` where one is given, in the caller's unit
+/// of work, and returns the record. Registering a key the subsidiary already holds current
+/// replaces its expiry and nothing else.
 ///
 /// # Errors
 ///
@@ -261,10 +291,7 @@ pub async fn register(
     // One key, one actor (01 §2.4; 0024 A32), which the table's unique index states
     // (0129 §1, A5); the read below is what answers `ts-signing-key-taken`. Dated after the
     // lock, so after whatever the key signed under the validity this may change.
-    hold_key(cx.conn(), tenant, &id, false)
-        .await
-        .map_err(failed)?;
-    let now = now.max(now_micros());
+    let (actors, now) = hold_to_change(store, cx, tenant, &id, now).await?;
     if signing_key_owner(cx.conn(), tenant, &id)
         .await
         .map_err(failed)?
@@ -294,7 +321,7 @@ pub async fn register(
         "signing key registered"
     };
     append(
-        store, pipeline, cx, tenant, sub, &record, operator, comment, now,
+        store, pipeline, cx, tenant, actors, sub, &record, operator, comment, now,
     )
     .await?;
     Ok(record)
@@ -318,10 +345,7 @@ pub async fn revoke(
     now: u64,
 ) -> Result<(), KeyError> {
     // Dated after the lock, so after whatever the key signed (0024 A38).
-    hold_key(cx.conn(), tenant, key_id, false)
-        .await
-        .map_err(failed)?;
-    let now = now.max(now_micros());
+    let (actors, now) = hold_to_change(store, cx, tenant, key_id, now).await?;
     let held = signing_keys(cx.conn(), tenant, &sub.actor_key)
         .await
         .map_err(failed)?;
@@ -340,6 +364,7 @@ pub async fn revoke(
         pipeline,
         cx,
         tenant,
+        actors,
         sub,
         &record,
         operator,

@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use scatter_actors::{Effective, GrantRegistry, Principal, evaluate};
+use scatter_log::Lost;
 use serde_json::{Value, json};
 use triplespace_api_action::mediawiki_xml::Talk;
 use triplespace_projections::acl_read::Hidden;
@@ -67,7 +68,8 @@ struct Document {
 /// # Errors
 ///
 /// An unknown tenant or account, a tenant the public may not read without `--reader`, or a
-/// database or file failure.
+/// database or file failure; and, once everything is written, records the log has lost of
+/// what a dump is written from.
 #[allow(clippy::too_many_lines)]
 pub async fn run(args: MediawikiDump) -> Result<()> {
     let client = connect(&args.database).await?;
@@ -217,6 +219,16 @@ pub async fn run(args: MediawikiDump) -> Result<()> {
         beside = plan.written();
         before = Some(reader.viewer.hidden);
     }
+    // The log's own pages and entities, in the same snapshot: a revision whose record is
+    // lost is left out of a page without a word (01 §8.3; 0006 A83).
+    let rows = triplespace_rdf::bundle::partition_rows(&client, Some(tenant))
+        .await
+        .map_err(anyhow::Error::msg)?;
+    let lost = triplespace_rdf::bundle::lost_from(&client, &rows, &|name, _| {
+        ["pages", "local"].contains(&name)
+    })
+    .await
+    .map_err(anyhow::Error::msg)?;
     client.batch_execute("COMMIT").await?;
 
     // What the last reader's plan still lacks has nothing that reader may read.
@@ -247,6 +259,12 @@ pub async fn run(args: MediawikiDump) -> Result<()> {
         &format!("{}\n", serde_json::to_string_pretty(&manifest)?),
     )?;
     report(&args.out, &documents, &stand_ins, &left);
+    if !lost.is_empty() {
+        bail!(
+            "the dump holds what the log still has, and is not whole: the log has lost records: {}",
+            Lost::list(&lost)
+        );
+    }
     Ok(())
 }
 

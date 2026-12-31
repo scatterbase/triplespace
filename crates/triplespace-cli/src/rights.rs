@@ -388,6 +388,12 @@ pub async fn run_acl(cmd: AclCommand) -> Result<()> {
     let suppress = triplespace_accounts::groups::suppress_group(&client, &at.tenant).await?;
     let (store, pipeline) = store(&at.database, &farm)?;
     let mut cx = store.begin().await?;
+    // The instance's record dates the unit of work, so the locks the ACL is written under
+    // come before it, after the instance's own (03 §9.10).
+    triplespace_api_ingest::instance_act::lock(&store, &mut cx).await?;
+    triplespace_api_ingest::acl::lock(&store, &mut cx, &at.tenant, &t)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
     open_instance_act(
         &client,
         &store,

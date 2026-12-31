@@ -232,8 +232,9 @@ async fn an_imported_author_is_not_the_account_of_the_same_name() {
     drop(client);
 
     // A rebuild from the log marks the same accounts, and drops what the log never held.
-    triplespace_cli::status::rebuild(triplespace_cli::status::Target {
+    triplespace_cli::status::rebuild(triplespace_cli::status::Rebuild {
         database: database.clone(),
+        accept_lost: false,
     })
     .await
     .expect("rebuild");

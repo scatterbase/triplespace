@@ -17,7 +17,9 @@
 //!   and the queued remainder are applied.
 //!
 //! [`Pipeline::rebuild`] truncates and replays from offset 0; [`Pipeline::lags`] is the
-//! distance from each position to the head, which job pages report.
+//! distance from each position to the head, which job pages report. A record that a
+//! projection cannot apply stops either, unless the log is known to have lost records
+//! ([`Pipeline::passing_over`]).
 //!
 //! The queued remainder, and every tier-3 consumer that follows other projections'
 //! tables rather than the log (0083 §3), is applied by a [`Worker`]: one generic loop
@@ -42,6 +44,6 @@ pub mod worker;
 pub use backend::{Backend, Lag, QueueLag, Queued, Stored, Work};
 pub use memory::MemoryBackend;
 pub use parallel::par_map;
-pub use pipeline::{Budget, Inline, Pipeline, Progress};
+pub use pipeline::{Budget, Inline, PassedOver, Pipeline, Progress};
 pub use projection::{Applied, BoxFuture, Projection, ProjectionError, Step, Target};
 pub use worker::{Consumer, Failure, Ran, Worker};

@@ -89,6 +89,47 @@ async fn restoring_slots<S: LogStore>(make: &impl AsyncFn() -> S) {
     assert_eq!(a.leaf, [9; 32]);
 }
 
+/// A record is never dated before one the store already holds, in whichever partition
+/// (01 §1.3; 0013 A136): a writer whose clock is behind gets a later time than it asks for,
+/// one whose clock is not gets the time it asks for, and a restored record, which keeps its
+/// own, moves on what is appended after it.
+async fn times_never_go_back<S: LogStore>(make: &impl AsyncFn() -> S) {
+    let segments = Segments::new(2).unwrap();
+    let mut s = make().await;
+    s.create_partition(1, segments).await.unwrap();
+    s.create_partition(2, segments).await.unwrap();
+    let mut newest = 0;
+    let mut written = Vec::new();
+    for (partition, n) in [(1, 50), (2, 40), (1, 45), (2, 60), (1, 10), (2, 61)] {
+        let asked = draft(n).appended_at;
+        let a = s.append(partition, draft(n)).await.unwrap();
+        let at = a.appended_at.expect("an appended record has its time");
+        assert!(at >= newest, "asked {asked}: {at} is before {newest}");
+        if asked > newest {
+            assert_eq!(at, asked, "a clock that is not behind is taken at its word");
+        }
+        let slot = s.read(partition, a.offset).await.unwrap();
+        assert_eq!(slot.appended_at(), Some(at), "the record has the time told");
+        assert_eq!(slot.leaf(), a.leaf);
+        newest = at;
+        written.push((partition, slot));
+    }
+    let mut to = make().await;
+    to.create_partition(1, segments).await.unwrap();
+    to.create_partition(2, segments).await.unwrap();
+    // The later partition first: a restored record keeps its time, whatever is there.
+    for partition in [2, 1] {
+        for (_, slot) in written.iter().filter(|(p, _)| *p == partition) {
+            let a = to.append_slot(partition, slot.clone()).await.unwrap();
+            assert_eq!(a.appended_at, slot.appended_at());
+            let restored = to.read(partition, a.offset).await.unwrap();
+            assert_eq!(restored, *slot);
+        }
+    }
+    let a = to.append(1, draft(0)).await.unwrap();
+    assert!(a.appended_at >= Some(newest), "after a restore");
+}
+
 /// Runs the suite against fresh stores from `make`.
 ///
 /// # Panics
@@ -102,6 +143,7 @@ pub async fn run<S: LogStore>(make: impl AsyncFn() -> S) {
     compaction_leaves_holes(&mut make().await).await;
     segment_boundaries(&mut make().await).await;
     restoring_slots(&make).await;
+    times_never_go_back(&make).await;
 }
 
 /// Runs the persistence checks: everything written before `reopen` is read after it.
@@ -154,6 +196,10 @@ pub async fn run_reopen<S: LogStore>(make: impl AsyncFn() -> S, reopen: impl Asy
     let mut s = s;
     let a = s.append(7, draft(11)).await.unwrap();
     assert_eq!(a.offset, 11);
+    assert!(
+        a.appended_at >= Some(draft(99).appended_at),
+        "nor before a record written before the reopen, in another partition"
+    );
     leaves.push(a.leaf);
     assert_eq!(a.root, root_of(&leaves));
 }

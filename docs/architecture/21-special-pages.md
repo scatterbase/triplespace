@@ -308,7 +308,7 @@ All four are in the `identity` group of `Special:SpecialPages`.
 
 ### 4.1 Special:Nuke
 
-*Sources: [0047](../decisions/0047-special-pages.md) §7, A42, A44; [0104](../decisions/0104-batches-and-the-job-runner.md) A24; [0117](../decisions/0117-rollback.md) A8; [0118](../decisions/0118-enforcement-below-the-handler.md) A36.*
+*Sources: [0013](../decisions/0013-postgres-storage.md) A137; [0047](../decisions/0047-special-pages.md) §7, A42, A44; [0104](../decisions/0104-batches-and-the-job-runner.md) A24; [0117](../decisions/0117-rollback.md) A8; [0118](../decisions/0118-enforcement-below-the-handler.md) A36.*
 
 **MediaWiki's Nuke** lists pages that one user created, taken from recent changes, and deletes the selected pages one deletion at a time. It takes `target`, `pattern`, `namespace` and `limit`, and needs the `nuke` right, held by `sysop` ([09](09-security-and-moderation.md) §8.6). Triplespace serves `Special:Nuke` at that address with that right and those parameters. It extends Nuke in three ways that the log makes cheap.
 
@@ -332,7 +332,7 @@ Foreign entities are never deleted (0023 §1). The target's local assertions abo
 - Alternatively a **change tag**. An `oauth:{slug}` tag ([0025](../decisions/0025-oauth-server.md) §4) cleans up after a tool that misbehaved.
 - IP addresses are private state ([0016](../decisions/0016-permissions-and-access-control.md) §3) and are not a target.
 
-**When.** The window defaults to the recent-changes window, `rc.max_age` (0010 §7). MediaWiki's Nuke can see no further back than that, because it reads `recentchanges`. Here the log is complete, so the window can be extended to the target's whole history: for an account, `view.activity` by actor over the window; for a change-tag target, `view.activity` through the GIN index on its `tags` column ([03](03-storage-caches-and-search.md) §4.6), so a tag's whole history is one index scan. `pattern` (a title pattern) and `namespace` narrow it further.
+**When.** The window defaults to the recent-changes window, `rc.max_age` (0010 §7), up to the newest record, whatever its time ([0013](../decisions/0013-postgres-storage.md) A137). MediaWiki's Nuke can see no further back than that, because it reads `recentchanges`. Here the log is complete, so the window can be extended to the target's whole history: for an account, `view.activity` by actor over the window; for a change-tag target, `view.activity` through the GIN index on its `tags` column ([03](03-storage-caches-and-search.md) §4.6), so a tag's whole history is one index scan. `pattern` (a title pattern) and `namespace` narrow it further.
 
 **How it runs.**
 
@@ -374,7 +374,7 @@ The REST routes `GET /nuke/preview` and `POST /nuke`, and the revert `POST /jobs
 
 ### 4.2 Special:Export
 
-*Sources: [0047](../decisions/0047-special-pages.md) §8.1, A37; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A25, A78; [0130](../decisions/0130-leaving-for-mediawiki.md) §7.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) A83; [0047](../decisions/0047-special-pages.md) §8.1, A37; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A25, A78; [0130](../decisions/0130-leaving-for-mediawiki.md) §7.*
 
 **`Special:Export` keeps MediaWiki's form and parameters:**
 
@@ -408,7 +408,7 @@ The `records` format of §4.4 is the second format the page offers.
 **Size.**
 
 - An export up to `export.sync_revisions` (default 5,000 revisions) streams. The defaults, 5,000 here and 1,000 for `export.max_history`, stand, as tenant settings a tenant raises ([0047](../decisions/0047-special-pages.md) A34).
-- A larger one becomes an export job of the runner's ([16](16-logs-feeds-and-notifications.md) §2.2; [0104](../decisions/0104-batches-and-the-job-runner.md) A9), for a reader who is signed in: `POST /export` answers `202` with the job and the URL of its file, and the page says so, naming the job. Queuing is a write, where an export answered in place is a read: with a session it needs the session's CSRF token, which the form of a signed-in reader carries ([0104](../decisions/0104-batches-and-the-job-runner.md) A10). `Special:Export?job={id}` then serves the file once the job has finished, to the account that asked and to nobody else, with no credential that reads less than the file was made with ([09](09-security-and-moderation.md) §9.5; 0126 A78), and until then says what has become of the job. The file is kept `export.keep_days` days (7 by default), or until an erasure on the wiki, after which the export is asked for again ([03](03-storage-caches-and-search.md) §9.9; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A25). A reader who is not signed in is told to narrow the list, as is anyone on a server that keeps no blob store.
+- A larger one becomes an export job of the runner's ([16](16-logs-feeds-and-notifications.md) §2.2; [0104](../decisions/0104-batches-and-the-job-runner.md) A9), for a reader who is signed in: `POST /export` answers `202` with the job and the URL of its file, and the page says so, naming the job. Queuing is a write, where an export answered in place is a read: with a session it needs the session's CSRF token, which the form of a signed-in reader carries ([0104](../decisions/0104-batches-and-the-job-runner.md) A10). `Special:Export?job={id}` then serves the file once the job has finished, to the account that asked and to nobody else, with no credential that reads less than the file was made with ([09](09-security-and-moderation.md) §9.5; 0126 A78), and until then says what has become of the job. The file is kept `export.keep_days` days (7 by default), or until an erasure on the wiki, after which the export is asked for again ([03](03-storage-caches-and-search.md) §9.9; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A25). A reader who is not signed in is told to narrow the list, as is anyone on a server that keeps no blob store. A job whose file would lack a record the log has lost fails, naming it, and keeps no file; this holds for both formats ([0006](../decisions/0006-log-integrity-and-erasure.md) A83; [01](01-log-and-records.md) §8.3).
 - Exports count in a rate class of their own, `export` ([0024](../decisions/0024-subsidiary-accounts.md) §5; [07](07-actors-and-accounts.md) §6.2), default 30 / 300 per hour for `user` / `bot`.
 - Export needs only `read`, and every response is redacted per viewer ([0012](../decisions/0012-api-requirements.md) §8). A queued export is redacted for the request that queued it.
 

@@ -57,6 +57,7 @@ use scatter_blob::{BlobError, BlobStore, Key, Prefix, Scope};
 use scatter_ingest::IngestError;
 use scatter_ingest::job::{Counts, Job};
 use scatter_ingest::write::Attestation;
+use scatter_log::Lost;
 use scatter_projection::Backend as _;
 use scatter_wikibase_changeset::job::JobHeader;
 use serde_json::{Value, json};
@@ -397,6 +398,46 @@ async fn store_file(
     })
 }
 
+/// Prepares a job's export ([`prepare`]), of any length, and refuses one that would be
+/// written without records the log has lost, since a file that lacks them says nothing of it
+/// (01 §8.3; 0006 A83).
+async fn prepare_whole(
+    app: &App,
+    client: &tokio_postgres::Client,
+    who: For<'_>,
+    params: &Value,
+    now: u64,
+) -> Result<Prepared, IngestError> {
+    let limit = Some(usize::MAX);
+    let prepared = Box::pin(prepare(app, client, who, params, limit, now))
+        .await
+        .map_err(failed)?;
+    let sources = match &prepared {
+        Prepared::Xml { plan, .. } => plan.plan.sources(),
+        Prepared::Records(export) => export
+            .partitions
+            .iter()
+            .map(|p| {
+                let offsets = p.entries.iter().map(|e| e.offset);
+                (
+                    p.partition,
+                    Some(offsets.chain(p.pending.clone()).collect()),
+                )
+            })
+            .collect(),
+    };
+    let lost = triplespace_rdf::bundle::lost_among(client, &sources)
+        .await
+        .map_err(failed)?;
+    if lost.is_empty() {
+        return Ok(prepared);
+    }
+    Err(failed(format!(
+        "the log has lost records the export would hold, and no file was written: {}",
+        Lost::list(&lost)
+    )))
+}
+
 /// Runs a claimed export job.
 async fn run(app: &App, job: &Claimed, now: fn() -> u64) -> Result<Outcome, IngestError> {
     let blobs = app
@@ -449,16 +490,7 @@ async fn run(app: &App, job: &Claimed, now: fn() -> u64) -> Result<Outcome, Inge
         base: &base,
         effective,
     };
-    let prepared = Box::pin(prepare(
-        app,
-        client,
-        who,
-        &job.params,
-        Some(usize::MAX),
-        now(),
-    ))
-    .await
-    .map_err(failed)?;
+    let prepared = prepare_whole(app, client, who, &job.params, now()).await?;
     let output = Prefix::job(&scope, job.job_id);
     let key = Key::job(scope.clone(), job.job_id, file_name(format)).map_err(failed)?;
     let beside = Key::job(scope, job.job_id, READER).map_err(failed)?;

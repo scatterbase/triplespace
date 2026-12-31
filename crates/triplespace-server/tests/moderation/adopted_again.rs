@@ -786,12 +786,13 @@ async fn jobs(database: &str) -> Vec<String> {
         .collect()
 }
 
-/// 03 §9.10; 0035 §3 (A17); 0126 A81: an adoption writes its finish record once its
-/// revisions are committed, and holds neither `local` nor `pages` while it waits for the
-/// `log`. A write that has the `log` and then takes them, as one that opens a batch does,
-/// is let through. A run whose process dies between the two leaves every revision written,
-/// its job running and the talk pages to come; one run again passes the revisions over,
-/// finishes a job of its own and converts the talk pages.
+/// 03 §9.10; 0035 §3 (A17, A18); 0126 A81: an adoption writes its finish record once its
+/// revisions are committed and its talk pages converted, and holds neither `local` nor
+/// `pages` while it waits for the `log`. A write that has the `log` and then takes them, as
+/// one that opens a batch does, is let through. A run whose process dies between the two
+/// leaves every revision and thread written and its job running; one run again passes the
+/// revisions over, finishes a job of its own and converts nothing twice. A rebuild meets
+/// what the three jobs wrote in the order they wrote it (0013 A137).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_adoption_holds_no_page_while_it_waits_for_the_log() {
     use scatter_log_postgres::log::lock_partition;
@@ -887,11 +888,12 @@ async fn an_adoption_holds_no_page_while_it_waits_for_the_log() {
     }
     assert_eq!(jobs(&database).await, ["finished", "running"]);
     assert_eq!(record_under(&database, "31", Some(111)).await.0, pages);
-    assert_eq!(threads(&database).await.len(), 1);
+    assert_eq!(threads(&database).await.len(), 2);
     adopted(&database, &dump, false).await.expect("again");
     assert_eq!(came_to(&database).await, (0, 3, 0, 0));
     assert_eq!(jobs(&database).await, ["finished", "running", "finished"]);
     assert_eq!(threads(&database).await.len(), 2);
+    rebuilds_alike_once_worked(&database).await;
 }
 
 /// 0035 §3 (A17); 0006 §8 (A71); 03 §9.10: an erasure of a page or an entity that lands

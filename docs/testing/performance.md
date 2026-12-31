@@ -1072,3 +1072,40 @@ entities of a full mirror. *Grown* is the index as inserts leave it, *built* as 
   the sample, held in memory, each took about 1.5 µs; not measured on a full mirror, where the rows
   come from disk.
 - Each further term language adds its own labels and aliases.
+
+## 16. What dating a transaction's records costs an append (2026-12-31)
+
+Since 0013 A136 the first append of a transaction reads the newest time of any partition, in a
+statement of its own (03 §2.1). What that costs, and whether `log.partition.newest_at` should have
+an index. A bench of `scatter-log-postgres` alone, release build, over one pooled connection with
+its statements prepared: transactions a second of one append, of three appends to three
+partitions, records a second of `append_many` in blocks of 500, and transactions a second of four
+connections at once, each to a partition of its own. Medians of ten rounds, the three variants in
+turn, in a log of 12 partitions and in one of 5,000.
+
+| | One append | Three appends | Blocks of 500 | Four writers |
+|---|---|---|---|---|
+| 12 partitions, before | 2,284 | 709 | 51,600 | 2,970 |
+| 12 partitions, now | 1,419 | 662 | 49,600 | 2,488 |
+| 12 partitions, with an index | 1,435 | 701 | 54,500 | 2,644 |
+| 5,000 partitions, before | 1,568 | 715 | 56,600 | 3,004 |
+| 5,000 partitions, now | 1,038 | 615 | 52,900 | 1,476 |
+| 5,000 partitions, with an index | 1,592 | 672 | 55,600 | 2,527 |
+
+- **One round trip a transaction**, 0.1 to 0.3 ms here, whatever it appends; a load in blocks
+  shows nothing. The scan of 5,000 rows adds a few tenths of a millisecond, against the 2.4 ms an
+  edit holds its transaction on a faster machine (§12). It takes processor time, so it shows most where nothing else
+  does: four writers that only append made half as many transactions with 5,000 partitions.
+- **With an index no update of the table is HOT**, where 99% are without one. That costs nothing
+  in a table that is vacuumed. Beside a snapshot held open, as a backup's or a dump's is, the
+  versions of a row cannot be taken away, and each has its entry in every index: after some
+  27,000 updates beside one, in a log of 1,000 partitions, transactions of one append ran at 718
+  a second before, 448 now and 166 with an index (one run).
+- **So there is no index.** The scan grows with the partitions, and an instance of some tens of
+  thousands of them (a tenant has about ten) should be measured again.
+- **Not measured since:** the statement now chooses between the two clocks in another way, over the
+  same rows, and the update has a second trigger, whose condition is false for every append of this
+  release (03 §2.1).
+- **Measured on** a cloud sandbox of 4 cores with other work running, `fsync` off and the client on
+  the same machine. The rounds of one variant differ by a factor of two to three, so a small
+  difference between two medians means nothing.

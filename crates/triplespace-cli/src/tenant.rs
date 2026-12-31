@@ -58,7 +58,7 @@ pub const SEGMENT_K: u8 = scatter_log::tree::DEFAULT_SEGMENT_K;
 const ENTITY_TYPES: [&str; 3] = ["item", "property", "lexeme"];
 
 /// A tenant's source partitions besides `config` (0018 §2).
-const PARTITIONS: [&str; 5] = ["local", "pages", "log", "actors", "accounts"];
+pub(crate) const PARTITIONS: [&str; 5] = ["local", "pages", "log", "actors", "accounts"];
 
 /// Whether `s` can be a slug: lower-case ASCII letters, digits and hyphens, not empty and
 /// not `instance` (0018 §1; 0046 §6).

@@ -4,7 +4,7 @@
 //! leaves out of each record for a reader (0006 A30, A31), and [`write()`], which writes the
 //! bundle with its extract: the records its own rest on that it does not hold (01 §8.5).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use scatter_actors::{Effective, KeyRecord, ReadDecision, Timestamp, read_decision};
@@ -16,8 +16,9 @@ use scatter_integrity::records::{Entry, RecordsPartition};
 use scatter_log::body::{ATTESTATION, Body, COMMENT, CONTENT, CORE_PARTS, MAX_PARTS};
 use scatter_log::header::CONFIG_PARTITION;
 use scatter_log::record::Record;
-use scatter_log::store::Slot;
-use scatter_log_postgres::{PgClient, checkpoints, log, merkle};
+use scatter_log::registry::{History, Registrations};
+use scatter_log::store::{Lost, Slot};
+use scatter_log_postgres::{PgClient, checkpoints, log, merkle, reads};
 use tokio_postgres::types::ToSql;
 use tokio_postgres::{GenericClient, Transaction};
 use triplespace_projections::acl_read;
@@ -63,6 +64,12 @@ pub struct PartitionRow {
 }
 
 impl PartitionRow {
+    /// The tenant whose it is, none for the instance, and its name.
+    #[must_use]
+    pub fn whose(&self) -> (Option<&str>, &str) {
+        (tenant_of(&self.tenant), &self.name)
+    }
+
     /// The row as a backup bundle carries it (0103 A2), for a restore to register the
     /// partition again.
     #[must_use]
@@ -795,6 +802,9 @@ pub async fn published<C: GenericClient>(
         .filter(|r| r.export == "public" && !reader.viewer.hidden.graphs.contains(&r.name)))
 }
 
+/// Whether what is asked of holds a partition, by its name and its export policy.
+pub type Holds<'a> = &'a (dyn Fn(&str, &str) -> bool + Send + Sync);
+
 /// A bundle to write.
 #[derive(Clone, Copy)]
 pub struct Plan<'a> {
@@ -812,18 +822,125 @@ pub struct Plan<'a> {
     pub farm_host: &'a str,
     /// When, microseconds since the epoch.
     pub created: u64,
+    /// Which of the tenant's partitions, or of the instance's and everyone's, the bundle is
+    /// to hold: one that is registered and gone is said ([`lost_from`]).
+    pub holds: Holds<'a>,
     /// The directory, which must not exist or be empty.
     pub dest: &'a Path,
 }
 
+/// What the `config` partitions among `rows` say of the partitions they register.
+async fn registrations<C: PgClient>(
+    client: &C,
+    rows: &[PartitionRow],
+) -> Result<Registrations, String> {
+    let mut out = Registrations::default();
+    for config in rows.iter().filter(|r| r.name == "config") {
+        let records = reads::by_key_prefix(client, config.partition, "graph:").await;
+        for (_, record, _) in records.map_err(|e| e.to_string())? {
+            out.note(tenant_of(&config.tenant), &record);
+        }
+    }
+    Ok(out)
+}
+
+/// The tenant a registry row names: the empty string is the instance.
+fn tenant_of(row: &str) -> Option<&str> {
+    (!row.is_empty()).then_some(row)
+}
+
+/// The records lost from the partition of `row`, or of those at `offsets` alone, where what
+/// `said` registers it as, or its row where nothing does, is never compacted (01 §8.1).
+async fn lost_of<C: PgClient>(
+    client: &C,
+    said: &Registrations,
+    row: &PartitionRow,
+    offsets: Option<&[u64]>,
+) -> Result<Option<Lost>, String> {
+    let stated = History::parse(&row.history);
+    if said.history(row.partition, &row.name, stated) != Some(History::Full) {
+        return Ok(None);
+    }
+    match offsets {
+        Some(offsets) => reads::lost_among(client, row.partition, offsets).await,
+        None => reads::lost(client, row.partition).await,
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// What is lost of the partitions that `holds` names among `rows`, which are the whole
+/// instance's or all of one tenant's (01 §8.3; 0006 A82, A83): the records lost from each,
+/// and those partitions that a `config` among `rows` registers and that are gone whole.
+///
+/// # Errors
+///
+/// A database failure, or a hash function this release does not compute.
+pub async fn lost_from<C: PgClient>(
+    client: &C,
+    rows: &[PartitionRow],
+    holds: Holds<'_>,
+) -> Result<Vec<Lost>, String> {
+    let said = registrations(client, rows).await?;
+    let mut out = said.missing(|partition| rows.iter().any(|r| r.partition == partition));
+    out.retain(|gone| {
+        let registered = gone.partition.map_or(&[][..], |p| said.of(p));
+        let export = registered.first().map_or("", |(_, g)| g.export.as_str());
+        holds(&gone.name, export)
+    });
+    for row in rows.iter().filter(|r| holds(&r.name, &r.export)) {
+        out.extend(lost_of(client, &said, row, None).await?);
+    }
+    Ok(out)
+}
+
+/// The records a document is written from, by partition: their offsets, or `None` where it
+/// may be written from any of the partition's.
+pub type Sources = BTreeMap<u64, Option<Vec<u64>>>;
+
+/// Those of `sources` that are lost, each partition being what the `config` of whoever it is
+/// registers it as.
+///
+/// # Errors
+///
+/// As [`lost_from`].
+pub async fn lost_among<C: PgClient>(client: &C, sources: &Sources) -> Result<Vec<Lost>, String> {
+    let mut rows = Vec::new();
+    for partition in sources.keys() {
+        rows.extend(partition_row(client, *partition).await?);
+    }
+    let owners: BTreeSet<&str> = rows.iter().map(|r| r.tenant.as_str()).collect();
+    let mut configs = Vec::new();
+    for owner in owners {
+        let config = scatter_log_postgres::registry::find(client, tenant_of(owner), "config")
+            .await
+            .map_err(|e| format!("reading the partition registry: {e}"))?;
+        configs.extend(config.map(PartitionRow::from));
+    }
+    let said = registrations(client, &configs).await?;
+    let mut out = Vec::new();
+    for row in &rows {
+        let offsets = sources.get(&row.partition).and_then(Option::as_deref);
+        out.extend(lost_of(client, &said, row, offsets).await?);
+    }
+    Ok(out)
+}
+
 /// Writes a bundle from one snapshot, with the key chain that signs its partitions (the
-/// tenant's own, or the instance's; 01 §4.3) and its extract (01 §8.5).
+/// tenant's own, or the instance's; 01 §4.3) and its extract (01 §8.5). Gives what the log
+/// has lost of what the bundle is to hold ([`lost_from`]) and of what its extract carries: a
+/// record of which it holds the leaf alone, or a partition it lacks. The bundle is written
+/// all the same, with everything there is, and is not to be passed off as whole (01 §8.2;
+/// 0103 A24). It says that it is not finished, until whoever writes the last of it says so
+/// ([`scatter_integrity::bundle::finish`]).
 ///
 /// # Errors
 ///
 /// A database or file system failure, or a log the bundle cannot be written from.
-pub async fn write(tx: &Transaction<'_>, plan: &Plan<'_>) -> Result<(), String> {
+#[must_use = "a bundle that lacks records is not whole"]
+pub async fn write(tx: &Transaction<'_>, plan: &Plan<'_>) -> Result<Vec<Lost>, String> {
     let s = |e: &dyn std::fmt::Display| e.to_string();
+    let rows = partition_rows(tx, plan.tenant).await?;
+    let mut lost = lost_from(tx, &rows, plan.holds).await?;
     let keys = key_records(tx, plan.tenant).await?;
     let needs = export_scoped(
         &log::PgLog::new(tx),
@@ -839,13 +956,19 @@ pub async fn write(tx: &Transaction<'_>, plan: &Plan<'_>) -> Result<(), String> 
     .map_err(|e| s(&e))?;
     // Under a chain that does not verify nothing can be proved, and the bundle says so.
     let Ok(chain) = KeyChain::from_records(&keys) else {
-        return Ok(());
+        return Ok(lost);
     };
     let extract = extract(tx, plan, &needs, &chain).await?;
     if !extract.is_empty() {
         add_extract(plan.dest, &extract).map_err(|e| s(&e))?;
     }
-    Ok(())
+    let carried = extract.iter().map(|p| {
+        let offsets = p.entries.iter().map(|e| e.offset);
+        let offsets = offsets.chain(p.pending.iter().copied());
+        (p.partition, Some(offsets.collect()))
+    });
+    lost.extend(lost_among(tx, &carried.collect()).await?);
+    Ok(lost)
 }
 
 /// The records a bundle's own rest on that it does not hold (01 §8.5; 08 §6.2), each

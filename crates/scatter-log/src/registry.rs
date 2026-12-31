@@ -2,9 +2,13 @@
 //! `docs/registry/graphs.toml`, which this crate embeds, and the two `config` record
 //! kinds the log cannot start without, `key:` and `graph:` (payloads.md §4).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::cbor::{self, SerdeError, Value};
+use crate::record::Record;
+use crate::store::Lost;
 
 /// The default registry, `docs/registry/graphs.toml`.
 pub const GRAPHS_TOML: &str = include_str!("../../../docs/registry/graphs.toml");
@@ -47,6 +51,25 @@ pub enum History {
     Latest,
 }
 
+impl History {
+    /// The policy as the registry's rows and the `graph:` records spell it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Latest => "latest",
+        }
+    }
+
+    /// The policy [`History::as_str`] spells `text`.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Full, Self::Latest]
+            .into_iter()
+            .find(|h| h.as_str() == text)
+    }
+}
+
 /// The integrity policy (0006 §4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -55,6 +78,17 @@ pub enum Integrity {
     Logged,
     /// One tree per sealed segment, with a signed manifest each.
     Hashed,
+}
+
+impl Integrity {
+    /// The policy as the registry's rows and the `graph:` records spell it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Logged => "logged",
+            Self::Hashed => "hashed",
+        }
+    }
 }
 
 /// The export policy (0005 §4.1; 0007 §8).
@@ -67,6 +101,18 @@ pub enum Export {
     Internal,
     /// Never leaves the instance except in a tenant move.
     Private,
+}
+
+impl Export {
+    /// The policy as the registry's rows and the `graph:` records spell it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Internal => "internal",
+            Self::Private => "private",
+        }
+    }
 }
 
 /// What a name's placeholder is instantiated with.
@@ -418,6 +464,20 @@ impl GraphEntry {
         cbor::to_value(self)
     }
 
+    /// The entry of a `graph:` record whose content is there and is what its header commits
+    /// to; `None` for any other record.
+    #[must_use]
+    pub fn of(record: &Record) -> Option<Self> {
+        let h = record.header();
+        let key = h.key.as_deref()?;
+        if h.payload_type != PAYLOAD_CONFIG || !key.starts_with("graph:") {
+            return None;
+        }
+        record.body().verify(&h.commitment).ok()?;
+        let entry = Self::from_value(record.body().content().value().ok()??).ok()?;
+        (key == entry.key()).then_some(entry)
+    }
+
     /// From a content part's value.
     pub fn from_value(v: Value) -> Result<Self, SerdeError> {
         let entry: Self = cbor::from_value(v)?;
@@ -428,6 +488,75 @@ impl GraphEntry {
             )));
         }
         Ok(entry)
+    }
+}
+
+/// What `config` partitions say of the partitions their `graph:` records register (01 §8.1;
+/// 0006 A83): the signed statement of a partition's policies, of its name and of whose it
+/// is, which a database's registry row and a bundle's only repeat.
+#[derive(Debug, Clone, Default)]
+pub struct Registrations {
+    /// By partition, each `graph:` record that names it, in the order noted, with the
+    /// tenant whose `config` holds it: `None` for the instance's.
+    graphs: BTreeMap<u64, Vec<(Option<String>, GraphEntry)>>,
+}
+
+impl Registrations {
+    /// Notes `record`, which stands in the `config` of `tenant`, if it registers a
+    /// partition. It counts for the partition it gives the ID of, which every header of that
+    /// partition repeats, whatever else calls the partition by another name or says it is
+    /// another tenant's; and only with a body its header commits to.
+    pub fn note(&mut self, tenant: Option<&str>, record: &Record) {
+        if let Some(graph) = GraphEntry::of(record)
+            && let Some(partition) = graph.partition
+        {
+            let tenant = tenant.map(str::to_owned);
+            self.graphs
+                .entry(partition)
+                .or_default()
+                .push((tenant, graph));
+        }
+    }
+
+    /// The registrations of `partition`: the first is the one that made it, and a later one
+    /// is to say the same, since a partition's policies are fixed when it is created.
+    #[must_use]
+    pub fn of(&self, partition: u64) -> &[(Option<String>, GraphEntry)] {
+        self.graphs.get(&partition).map_or(&[], Vec::as_slice)
+    }
+
+    /// The history policy the partition `partition`, called `name`, is held to: `full`
+    /// where any registration of it says so, else what one says. Where none does, a `config`
+    /// is `full`, since it holds its own registration and no `config` is compacted, and any
+    /// other is what `row` says, the registry's row, which nothing signs.
+    #[must_use]
+    pub fn history(&self, partition: u64, name: &str, row: Option<History>) -> Option<History> {
+        let mut said = self.of(partition).iter().filter_map(|(_, g)| g.history);
+        match said.next() {
+            None if name == "config" => Some(History::Full),
+            None => row,
+            Some(_) if said.any(|h| h == History::Full) => Some(History::Full),
+            first => first,
+        }
+    }
+
+    /// The partitions registered that `held` does not have: each gone whole.
+    #[must_use]
+    pub fn missing(&self, held: impl Fn(u64) -> bool) -> Vec<Lost> {
+        let gone = self
+            .graphs
+            .iter()
+            .filter(|(partition, _)| !held(**partition));
+        gone.filter_map(|(partition, graphs)| {
+            let (tenant, graph) = graphs.first()?;
+            Some(Lost {
+                partition: Some(*partition),
+                tenant: tenant.clone(),
+                name: graph.name.clone(),
+                runs: Vec::new(),
+            })
+        })
+        .collect()
     }
 }
 
@@ -550,6 +679,8 @@ impl KeyEntry {
 
 #[cfg(test)]
 mod tests {
+    use crate::store::LogStore as _;
+
     use super::*;
 
     #[test]
@@ -701,6 +832,54 @@ mod tests {
             k
         );
         assert!(KeyEntry::from_value(&Value::Null).is_err());
+    }
+
+    /// 01 §8.1 (0006 A83): a partition is held to what the signed records that give its ID
+    /// say, whatever else calls it, to `full` where any says so, and to its unsigned row
+    /// only where none does; one they register and nothing holds is gone.
+    #[test]
+    fn a_partition_is_what_its_signed_records_say() {
+        let registry = GraphRegistry::embedded();
+        let mut config = crate::MemoryStore::new();
+        pollster::block_on(config.create_partition(1, crate::Segments::new(4).unwrap())).unwrap();
+        let mut said = Registrations::default();
+        let mut register = |tenant: Option<&str>, key: &str, name: &str, partition, history| {
+            let graph = registry.lookup("local").unwrap().0;
+            let mut entry = GraphEntry::source(graph, name.into(), partition, 4);
+            entry.history = Some(history);
+            let mut d = crate::conformance::draft(0);
+            d.payload_type = PAYLOAD_CONFIG.into();
+            d.key = Some(key.into());
+            d.body =
+                crate::Body::core(&entry.to_value().unwrap(), &Value::Null, &Value::Null).unwrap();
+            pollster::block_on(async {
+                let at = config.append(1, d).await.unwrap().offset;
+                said.note(tenant, config.read(1, at).await.unwrap().record().unwrap());
+            });
+        };
+        let (full, latest) = (History::Full, History::Latest);
+        register(Some("wiki"), "graph:local", "local", 7, full);
+        register(None, "graph:mirror/x", "mirror/x", 8, latest);
+        register(None, "graph:mirror/y", "mirror/y", 9, latest);
+        register(Some("wiki"), "graph:theirs", "theirs", 9, full);
+        // Under another key than its own name's, a record registers nothing.
+        register(None, "graph:other", "local", 10, latest);
+
+        assert_eq!(said.history(7, "renamed", Some(latest)), Some(full));
+        assert_eq!(said.history(8, "mirror/x", Some(full)), Some(latest));
+        assert_eq!(said.history(9, "mirror/y", None), Some(full));
+        assert!(said.of(10).is_empty());
+        assert_eq!(said.history(10, "local", Some(latest)), Some(latest));
+        assert_eq!(said.history(10, "local", None), None);
+        assert_eq!(said.history(10, "config", Some(latest)), Some(full));
+
+        assert!(said.missing(|_| true).is_empty());
+        let gone = said.missing(|p| p == 8);
+        assert_eq!(
+            Lost::list(&gone),
+            "`local` of `wiki` (0x0000000000000007) is gone, the whole partition; \
+             `mirror/y` (0x0000000000000009) is gone, the whole partition"
+        );
     }
 
     #[test]

@@ -3,8 +3,16 @@
 //! **Level 1, structure:** gapless offsets whose headers name their partition and
 //! offset; the tree head over every leaf; the root at every checkpoint, each
 //! checkpoint's origin and signature against the key chain, and consistency between
-//! successive checkpoints; segment manifests against their segments' own trees; and,
-//! for a `config` partition, the key chain itself.
+//! successive checkpoints; segment manifests against their segments' own trees; for a
+//! `config` partition, the key chain itself; and no record lost.
+//!
+//! **A lost record** (01 §8.3; 0006 A82). An offset may hold a leaf alone, since compaction
+//! keeps the leaf of what it removes, and every root and checkpoint still verifies over it.
+//! Only a partition whose history is `latest` is ever compacted, so in one whose history is
+//! `full` such an offset is a record that was lost, unless the bundle lists it as withheld.
+//! In a `latest` partition the two look alike, and a lost record there does not show; where
+//! the policy is not known ([`Verify::history`]) neither can be told, and the offsets are
+//! counted ([`Report::unjudged`]).
 //!
 //! **Level 2, bodies:** every present part against the commitment; every erased part
 //! against an `erase` record after it in the same partition (0015 §1); every client
@@ -33,7 +41,7 @@ use scatter_log::body::CONTENT;
 use scatter_log::cbor::Value;
 use scatter_log::hash::{Hash, hex};
 use scatter_log::record::Record;
-use scatter_log::registry::KeyId;
+use scatter_log::registry::{History, KeyId};
 use scatter_log::store::{LogStore, Slot, StoreError};
 use scatter_log::tree::{Frontier, root_of};
 
@@ -120,10 +128,12 @@ pub struct Verify<'a> {
     /// not listed is still a problem. `None` where nothing may be withheld: a log itself,
     /// and a bundle of any scope but an export.
     pub withheld: Option<&'a std::collections::BTreeMap<u64, Option<Vec<usize>>>>,
-    /// Whether the partition's history policy is `latest`, so that it is compacted by key
-    /// (01 §6): a record there that carries a key and a revision ID and has lost every part
-    /// is one compaction kept for its ID, and needs no `erase` record.
-    pub compacts: bool,
+    /// The partition's history policy (01 §1.2), `None` where it is not known. One that is
+    /// `full` is never compacted, so an offset that holds a leaf alone is a lost record. One
+    /// that is `latest` is compacted by key (01 §6): a record there that carries a key and a
+    /// revision ID and has lost every part is one compaction kept for its ID, and needs no
+    /// `erase` record.
+    pub history: Option<History>,
 }
 
 /// One thing wrong.
@@ -209,6 +219,31 @@ pub enum Problem {
         /// How many records it lists.
         records: usize,
     },
+    /// Records are lost: these offsets hold a leaf alone, in a partition whose history is
+    /// `full`, and the bundle does not list them as withheld (01 §8.3; 0006 A82).
+    Lost {
+        /// The first offset of the run.
+        first: u64,
+        /// The last.
+        last: u64,
+    },
+    /// What the signed `graph:` record that made the partition says of it, and what another
+    /// such record or `bundle.cbor`, which nothing signs, says, differ: its name, whose it
+    /// is or its policies, which are fixed when it is created (01 §8.1; 0006 A83).
+    Registration {
+        /// What the first `graph:` record says.
+        signed: String,
+        /// What the other statement says.
+        stated: String,
+    },
+    /// The bundle, a backup, lacks a partition that this one, a `config`, registers
+    /// (01 §8.3; 0006 A83).
+    Missing {
+        /// The partition.
+        partition: u64,
+        /// The graph name.
+        name: String,
+    },
     /// A signature is wrong, or by an unknown key.
     Signature {
         /// The offset.
@@ -264,10 +299,16 @@ pub struct Report {
     pub partition: u64,
     /// The head size.
     pub size: u64,
-    /// Records present (not compacted).
+    /// Records present.
     pub records: u64,
-    /// Compacted offsets.
+    /// Offsets that hold a leaf alone and are not listed as withheld: compacted, or lost.
     pub compacted: u64,
+    /// Those of `compacted` that are lost records, each in a [`Problem::Lost`].
+    pub lost: u64,
+    /// Those of `compacted` of which it is not known whether they were compacted or lost,
+    /// since the partition's history policy is not ([`Verify::history`]). Not a problem;
+    /// reported so that a skipped check is never silent.
+    pub unjudged: u64,
     /// Records with at least one erased part, but for those counted in `claims`.
     pub erased: u64,
     /// Records of a compacted partition kept with every part erased and no `erase` record,
@@ -318,7 +359,7 @@ struct ErasedRecord {
     page_id: Option<u64>,
     /// The parts that are erased and not withheld.
     parts: Vec<usize>,
-    /// Whether it can be one compaction kept for its revision ID ([`Verify::compacts`]).
+    /// Whether it can be one compaction kept for its revision ID ([`Verify::history`]).
     claim: bool,
 }
 
@@ -420,8 +461,22 @@ pub async fn verify<S: LogStore, C: CheckpointStore>(
         let Slot::Record(record) = slot else {
             if matches!(listed, Some(None)) {
                 report.withheld += 1;
-            } else {
-                report.compacted += 1;
+                continue;
+            }
+            report.compacted += 1;
+            match what.history {
+                Some(History::Latest) => {}
+                None => report.unjudged += 1,
+                Some(History::Full) => {
+                    report.lost += 1;
+                    match report.problems.last_mut() {
+                        Some(Problem::Lost { last, .. }) if *last + 1 == offset => *last = offset,
+                        _ => report.problems.push(Problem::Lost {
+                            first: offset,
+                            last: offset,
+                        }),
+                    }
+                }
             }
             continue;
         };
@@ -460,7 +515,7 @@ pub async fn verify<S: LogStore, C: CheckpointStore>(
                 payload_type: h.payload_type.clone(),
                 key: h.key.clone(),
                 page_id: h.page_id,
-                claim: what.compacts
+                claim: what.history == Some(History::Latest)
                     && h.key.is_some()
                     && h.revid.is_some()
                     && erased.len() == record.body().parts().len(),
@@ -1045,7 +1100,7 @@ mod tests {
             part_names: None,
             is_config: false,
             withheld: None,
-            compacts: false,
+            history: Some(History::Full),
         }
     }
 
@@ -1689,17 +1744,57 @@ mod tests {
                     .collect()
             };
             let mut w = what(&f.chain, Level::Bodies);
-            w.compacts = true;
+            w.history = Some(History::Latest);
             let report = verify(&f.store, &f.cps, &w).await;
             assert_eq!(
                 report.problems,
                 [problems(head - 2, &[COMMENT]), problems(head - 1, &all)].concat()
             );
             assert_eq!((report.claims, report.erased), (1, 2));
-            w.compacts = false;
-            let report = verify(&f.store, &f.cps, &w).await;
-            assert_eq!(report.problems.len(), 7);
-            assert_eq!((report.claims, report.erased), (0, 3));
+            for other in [Some(History::Full), None] {
+                w.history = other;
+                let report = verify(&f.store, &f.cps, &w).await;
+                assert_eq!(report.problems.len(), 7);
+                assert_eq!((report.claims, report.erased), (0, 3));
+            }
+        });
+    }
+
+    /// 01 §8.3 (0006 A82): an offset that holds a leaf alone is a lost record in a
+    /// partition whose history is `full`, at either level, a run of them one problem; one
+    /// the bundle lists as withheld is not; in a `latest` partition it is a compacted one,
+    /// and where the policy is not known it is counted.
+    #[test]
+    fn a_leaf_alone_is_a_lost_record_where_nothing_is_compacted() {
+        pollster::block_on(async {
+            let mut f = fixture().await;
+            f.store.compact(7, &[0, 1, 2, 5, 8]).await.unwrap();
+            let withheld = BTreeMap::from([(1, None)]);
+            for level in [Level::Structure, Level::Bodies] {
+                let mut w = what(&f.chain, level);
+                let report = verify(&f.store, &f.cps, &w).await;
+                let lost = |first, last| Problem::Lost { first, last };
+                assert_eq!(report.problems, [lost(0, 2), lost(5, 5), lost(8, 8)]);
+                assert_eq!((report.compacted, report.lost), (5, 5));
+                assert_eq!((report.records, report.unjudged), (4, 0));
+
+                w.withheld = Some(&withheld);
+                let report = verify(&f.store, &f.cps, &w).await;
+                let apart = [lost(0, 0), lost(2, 2), lost(5, 5), lost(8, 8)];
+                assert_eq!(report.problems, apart);
+                assert_eq!((report.withheld, report.lost), (1, 4));
+
+                w.history = Some(History::Latest);
+                let report = verify(&f.store, &f.cps, &w).await;
+                assert!(report.is_clean(), "{:?}", report.problems);
+                assert_eq!((report.compacted, report.lost), (4, 0));
+                assert_eq!(report.unjudged, 0);
+
+                w.history = None;
+                let report = verify(&f.store, &f.cps, &w).await;
+                assert!(report.is_clean(), "{:?}", report.problems);
+                assert_eq!((report.compacted, report.unjudged), (4, 4));
+            }
         });
     }
 
