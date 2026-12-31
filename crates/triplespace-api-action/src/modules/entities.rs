@@ -250,7 +250,8 @@ struct Wanted {
     normalized: Option<(String, String)>,
 }
 
-fn too_many(name: &str) -> ApiError {
+/// `toomanyvalues`, for a parameter that takes 50.
+pub(super) fn too_many(name: &str) -> ApiError {
     ApiError::new(
         "toomanyvalues",
         format!("Too many values supplied for parameter \"{name}\". The limit is 50."),

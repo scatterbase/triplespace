@@ -5,7 +5,7 @@
 //! - `GET|POST {script path}/api.php` — [`api::handle`]: `action=query` with
 //!   `meta=siteinfo|tokens|userinfo`, `action=login` (bot passwords, 0024 §4),
 //!   `action=clientlogin` (primary accounts, 0007 §3), `action=logout`, `wbgetentities`,
-//!   `wbsearchentities`, and the write modules `wbeditentity`, `wbcreateclaim`,
+//!   `wbsearchentities`, `wbparsevalue`, `wbformatvalue`, and the write modules `wbeditentity`, `wbcreateclaim`,
 //!   `wbsetclaim`, `wbremoveclaims`, `wbsetlabel`, `wbsetdescription`, `wbsetaliases`,
 //!   `wbsetqualifier`, `wbremovequalifiers`, `wbsetreference`, `wbremovereferences`,
 //!   `wbsetsitelink`, `wblinktitles`;

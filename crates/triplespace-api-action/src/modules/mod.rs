@@ -37,5 +37,6 @@ pub mod sitelinks;
 pub mod tlog;
 pub mod upload;
 pub mod userrights;
+pub mod values;
 pub mod watch;
 pub mod write;

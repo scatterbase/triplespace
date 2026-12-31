@@ -143,6 +143,16 @@ def main():
         if mine != want:
             raise RuntimeError(f"wbgetclaims gives {mine}, item.get() {want}")
         return f"{len(want[prop])} statements of {prop}"
+    def parse_values():
+        good, bad = wbi_helpers.parse_value(["12±0.5", "twelve"], datatype="quantity", validate=True)
+        want = {"amount": "+12", "unit": "1", "upperBound": "+12.5", "lowerBound": "+11.5"}
+        if good.get("value") != want or "valid" not in good:
+            raise RuntimeError(f"parse_value gives {good}")
+        if "error" not in bad or bad["messages"][0]["name"] != "wikibase-parse-error-quantity":
+            raise RuntimeError(f"parse_value of a word gives {bad}")
+        return "12±0.5 is read and valid; 'twelve' is an error beside it"
+    step("read: wbi_helpers.parse_value, with validate", parse_values)
+
     step("read: wbgetclaims for one property, through WBI's item.get_claims", get_claims,
          skip="item" not in state)
 

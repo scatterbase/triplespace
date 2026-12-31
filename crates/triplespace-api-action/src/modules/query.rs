@@ -22,6 +22,7 @@ use crate::api::Ctx;
 use crate::app::Mode;
 use crate::auth::set_cookie;
 use crate::languages::TERM_LANGUAGES;
+use crate::modules::values;
 use crate::response::{ApiError, ApiResponse};
 
 /// Runs `action=query`.
@@ -2069,6 +2070,35 @@ fn module_parameters(name: &str) -> Vec<Value> {
             Value::Object(parameter(5, "normalize", json!("boolean"))),
             Value::Object(multi(parameter(6, "sitefilter", json!("string")), 50)),
         ],
+        "wbparsevalue" => {
+            let parsers: Vec<&str> = [values::DATA_TYPES, values::OLD_PARSERS].concat();
+            let mut parser = parameter(2, "parser", json!(parsers));
+            parser.insert("deprecated".into(), json!(true));
+            let mut texts = multi(parameter(3, "values", json!("string")), 50);
+            texts.insert("required".into(), json!(true));
+            vec![
+                Value::Object(parameter(0, "datatype", json!(values::DATA_TYPES))),
+                Value::Object(parameter(1, "property", json!("string"))),
+                Value::Object(parser),
+                Value::Object(texts),
+                Value::Object(parameter(4, "options", json!("text"))),
+                Value::Object(parameter(5, "validate", json!("boolean"))),
+            ]
+        }
+        "wbformatvalue" => {
+            let mut datavalue = parameter(1, "datavalue", json!("text"));
+            datavalue.insert("required".into(), json!(true));
+            vec![
+                Value::Object(with_default(
+                    parameter(0, "generate", json!(values::FORMATS)),
+                    json!("text/x-wiki"),
+                )),
+                Value::Object(datavalue),
+                Value::Object(parameter(2, "datatype", json!(values::DATA_TYPES))),
+                Value::Object(parameter(3, "property", json!("string"))),
+                Value::Object(parameter(4, "options", json!("text"))),
+            ]
+        }
         "wbsetsitelink" => [
             ("id", json!("string")),
             ("new", json!(["item"])),

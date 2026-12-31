@@ -4,7 +4,7 @@
  * not change gives back the snak it came from, untouched, so a save changes only what
  * was edited.
  *
- * The site builds data values itself, since the API has no `wbparsevalue`: texts and
+ * The site builds data values itself, without asking `wbparsevalue`: texts and
  * identifiers, entities, monolingual texts, quantities with a unit, times to the day,
  * month or year, coordinates on Earth, and the keys of keyed entity types (domains,
  * keywords, notations, remote pages). Other data types are shown but not edited.

@@ -108,18 +108,25 @@ impl Params {
     /// A multi-value parameter, split on `|` or U+001F; empty when absent.
     #[must_use]
     pub fn list(&self, name: &str) -> Vec<String> {
-        let Some(v) = self.get(name) else {
-            return Vec::new();
-        };
-        let sep = if v.starts_with('\u{1f}') {
-            '\u{1f}'
+        let mut parts = self.parts(name).unwrap_or_default();
+        parts.retain(|s| !s.is_empty());
+        parts
+    }
+
+    /// The values of a multi-value parameter with the empty ones among them, for a module that
+    /// refuses those; none for an empty parameter, `None` for an absent one.
+    #[must_use]
+    pub fn parts(&self, name: &str) -> Option<Vec<String>> {
+        let v = self.get(name)?;
+        // A list that begins with U+001F is separated by it, so that a value may hold a bar.
+        let (list, sep) = v
+            .strip_prefix('\u{1f}')
+            .map_or((v, '|'), |rest| (rest, '\u{1f}'));
+        Some(if v.is_empty() {
+            Vec::new()
         } else {
-            '|'
-        };
-        v.split(sep)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect()
+            list.split(sep).map(str::to_string).collect()
+        })
     }
 
     /// An integer within a range.

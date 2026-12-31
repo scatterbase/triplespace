@@ -505,7 +505,9 @@ pub(crate) fn keep_of(action: &str) -> Keep {
         // The modules this API serves.
         "paraminfo" | "help" => Keep::Tenant(TenantWide::Registry),
         // About the pages they read; private where they read none, as for given text.
-        "parse" | "compare" => Keep::About,
+        // The value modules are about the entities they name, there or not, and private too
+        // where they name none.
+        "parse" | "compare" | "wbformatvalue" | "wbparsevalue" => Keep::About,
         _ => Keep::Private,
     }
 }
@@ -548,6 +550,8 @@ action_modules! { ctx, action;
     "setnotificationtimestamp", true => modules::watch::setnotificationtimestamp(ctx).await;
     "wbgetclaims", false => modules::claims::wbgetclaims(ctx).await;
     "wbgetentities", false => modules::entities::wbgetentities(ctx).await;
+    "wbformatvalue", false => modules::values::wbformatvalue(ctx).await;
+    "wbparsevalue", false => modules::values::wbparsevalue(ctx).await;
     "wbsearchentities", false => modules::search::wbsearchentities(ctx).await;
     "wbeditentity" | "wbcreateclaim" | "wbsetclaim" | "wbremoveclaims" | "wbsetlabel"
         | "wbsetdescription" | "wbsetaliases" | "wbsetclaimvalue" | "wbsetqualifier" | "wbremovequalifiers"

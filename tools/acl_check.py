@@ -510,6 +510,8 @@ def leaks(x):
         ("wbgetentities by page", lambda c: c.api(action="wbgetentities", sites="enwiki", titles="Hidden Gem page"), [gem, "secretdesc"]),
         ("wbsetsitelink to its page", lambda c: c.post(action="wbsetsitelink", id=plain, linksite="enwiki", linktitle="Hidden Gem page", token=c.token()), [gem, "secretdesc"]),
         ("wbsetsitelink of the item its page is on", lambda c: c.post(action="wbsetsitelink", site="enwiki", title="Hidden Gem page", linksite="dewiki", linktitle="X", token=c.token()), [gem, "secretdesc"]),
+        ("wbformatvalue of it", lambda c: c.api(action="wbformatvalue", generate="text/html", datavalue=json.dumps({"type": "wikibase-entityid", "value": {"entity-type": "item", "id": gem}})), CONTENT + ["href"]),
+        ("wbformatvalue with it as a unit", lambda c: c.api(action="wbformatvalue", generate="text/plain", datavalue=json.dumps({"type": "quantity", "value": {"amount": "+1", "unit": gem}})), CONTENT),
         ("wbsearchentities label", lambda c: c.api(action="wbsearchentities", search="Hidden", language="en"), [gem, "Hidden Gem", "secretdesc"]),
         ("wbsearchentities description", lambda c: c.api(action="wbsearchentities", search="secretdesc", language="en"), [gem, "Hidden Gem"]),
         ("prop=info item title", lambda c: c.api(action="query", prop="info", titles=f"Item:{gem}"), CONTENT + ["lastrevid"]),
@@ -547,6 +549,10 @@ def leaks(x):
     must("board member reads the page",
          x.carol.api(action="query", prop="revisions", rvprop="content", titles="Project:Secret"), "swordfish")
     must("board member reads the entity", x.carol.api(action="wbgetentities", ids=x.gem), "Hidden Gem")
+    for kind, value in (("an entity", {"type": "wikibase-entityid", "value": {"entity-type": "item", "id": gem}}),
+                        ("a unit", {"type": "quantity", "value": {"amount": "+1", "unit": gem}})):
+        must(f"board member is given its label as {kind}",
+             x.carol.api(action="wbformatvalue", generate="text/plain", datavalue=json.dumps(value)), "Hidden Gem")
 
 
 def oracles(x):
@@ -559,6 +565,20 @@ def oracles(x):
         finding("entity write oracle", f"hidden: {r} vs missing: {r2}")
     else:
         ok("entity write: hidden == missing")
+    # A value that names it is checked, and written, as one that names nothing.
+    def valued(c, qid):
+        value = {"type": "wikibase-entityid", "value": {"entity-type": "item", "id": qid}}
+        answers = [c.api(action="wbparsevalue", datatype="wikibase-item", validate=1, values=qid),
+                   c.api(action="wbparsevalue", property=qid, values="x")]
+        answers += [c.api(action="wbformatvalue", generate=g, datavalue=json.dumps(value))
+                    for g in ("text/plain", "text/html", "text/x-wiki")]
+        return json.dumps(answers).replace(qid, "N").replace(qid[1:], "N")
+    for who in x.outsiders:
+        hidden, missing = valued(who, x.gem), valued(who, "Q999999")
+        if hidden != missing:
+            finding(f"value modules oracle as {who.name}", f"hidden: {hidden} vs missing: {missing}")
+        else:
+            ok(f"value modules as {who.name}: hidden == missing")
     # `protect` is left out: a reserved title answers differently from a free one by design
     # (09 §5.3), and a confidential page's title is reserved for its group.
     bt = b.token()

@@ -60,6 +60,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A104](0012-api-requirements.md#a104-wbgetclaims-is-served) | 2026-12-31 | `wbgetclaims` is served |
 | [0012 A105](0012-api-requirements.md#a105-the-languages-of-a-term-are-a-registry-file) | 2026-12-31 | The languages of a term are a registry file |
 | [0012 A106](0012-api-requirements.md#a106-wblinktitles-is-served) | 2026-12-31 | `wblinktitles` is served |
+| [0012 A107](0012-api-requirements.md#a107-wbparsevalue-and-wbformatvalue-are-served) | 2026-12-31 | `wbparsevalue` and `wbformatvalue` are served |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |

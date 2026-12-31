@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-31 (A106)
+- **Updated:** 2026-12-31 (A107)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -923,3 +923,12 @@ Replaced text: none.
 - **Summary:** `action=wblinktitles` puts two pages of two sites on one item, with Wikibase's parameters and its `common-item` and `no-common-item`; 18 §2.5 named the module and no row defined it. One case is refused where Wikibase, as Claude knows it, replaces the link: where the item already has another page of the site being added, which is `sitelink-conflict`, since the caller asked to link two pages and not to unlink a third. Chapter text: 18 §2.3 (`action-api.toml`).
 
 Replaced text: none.
+
+### A107. `wbparsevalue` and `wbformatvalue` are served
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the values of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §4
+- **Summary:** both modules read and write as Wikidata does, tested against 180 of its answers captured on 2026-12-31 (`docs/samples/wikidata/values.json`, by `tools/capture_values.py`). Where they differ, it is one of these choices. **Language:** English month names, eras and number separators only, whatever `lang` says, though labels follow it; in a language that writes `1.234,5` a number with a point or a comma is refused, since reading it as English gives another number. **Numbers:** a comma has to group thousands, so `12,5` is malformed where Wikidata reads 125. **Times:** `Sept 1994` is a month, where Wikidata reads the first of September; `1,994` and `00:00` are malformed, where it reads months of the years 994 and 0; `1994 (Gregorian)` and `19. century CE` are read. **`validate`:** a local entity has to exist, and one the caller may not read is answered as one that does not; an entity of another site not held here is valid; no length is checked, since no write checks one; Commons is not asked whether it has a file, which would send it what the caller types; an EDTF text is not checked. **HTML:** a monolingual text's language is its code, since the API has no table of languages' names, and the verbose forms are the plain ones. **External identifiers** are not linked, since no role names the property that holds a formatter URL; that needs a role (06 §1.4) and a decision. The site keeps its own forms for the values it edits. Chapter text: 18 §2.3 (`action-api.toml`); 19 §4.7.
+
+Replaced text: in 19 §4.7, "The site builds each value itself, as it does for a typed one, since the API has no `wbparsevalue`:".

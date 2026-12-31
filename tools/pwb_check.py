@@ -236,6 +236,18 @@ def main():
         return f"{text!r} ({lang}) -> {ids}"
     step("search: search_entities by the item's label", search, skip="item" not in state)
 
+    def parse_values():
+        got = repo.parsevalue("time", ["1994-02-08", "44 BC"], {"precision": 9})
+        years = [v["time"] for v in got]
+        if years != ["+1994-02-08T00:00:00Z", "-0044-00-00T00:00:00Z"] or {v["precision"] for v in got} != {9}:
+            raise RuntimeError(f"parsevalue gives {got}")
+        try:
+            repo.parsevalue("quantity", ["twelve"])
+        except ValueError:
+            return f"{years}; 'twelve' is no quantity"
+        raise RuntimeError("'twelve' was read as a quantity")
+    step("read: site.parsevalue", parse_values)
+
     # --- write ------------------------------------------------------------------------
     skip_w = a.no_write or not logged_in or "item" not in state
     item = state.get("item")

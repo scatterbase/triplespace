@@ -600,6 +600,18 @@ sources = "[0026](../decisions/0026-sitelinks.md) §7; [0029](../decisions/0029-
 
 [[module]]
 kind = "wikibase"
+modules = ["wbformatvalue"]
+changes = "As in Wikibase, held to a capture of Wikidata's answers (`docs/samples/wikidata/values.json`), in English forms: the language asked for (`options`' `lang`, else `uselang`, else `en`) chooses labels and not months or number separators. A monolingual text's language is given by its code. The verbose forms of `generate` are the plain HTML. An external identifier is not linked, since no role names a formatter URL. An entity the caller may not read is one that is not there"
+sources = "[0012](../decisions/0012-api-requirements.md) §4, A107"
+
+[[module]]
+kind = "wikibase"
+modules = ["wbparsevalue"]
+changes = "As in Wikibase, held to the same capture, for every data type of the instance. English month names only; a comma must group thousands, and in a language that swaps the point and the comma a number with either is refused, not guessed at. A keyed type's value may leave out its prefix (`example.org` for `domain:example.org`). `validate` checks the entity type and that a local entity exists, a URL's scheme and characters, a file name's characters and extension, a language code, a unit's IRI and a time's precision; it sets no length, asks no other site whether a file exists, and does not read EDTF"
+sources = "[0012](../decisions/0012-api-requirements.md) §4, A107"
+
+[[module]]
+kind = "wikibase"
 modules = ["wbsearchentities"]
 changes = "`type=entityschema`; `type=lexeme|form|sense`. `prefer`, a namespace order as `wbgetentities` takes it, names each hit by the exact match of its cluster the order selects ([04](04-entities-and-identifiers.md) §4.12). A search still running after 10 s is stopped with `ts-search-timeout`, as `list=prefixsearch` and `list=search` are ([03](03-storage-caches-and-search.md) §11.6)"
 sources = "[0064](../decisions/0064-entityschema-and-validation.md) §7; [0066](../decisions/0066-lexemes.md) §8; [0004](../decisions/0004-identity-clusters-and-equivalence.md) A29; [0014](../decisions/0014-caches-and-search.md) A33"

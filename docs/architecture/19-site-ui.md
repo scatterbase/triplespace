@@ -686,7 +686,7 @@ Editing happens inside the group, and the group keeps its shape. Every action ma
 
 - **A Table is edited as a grid.** There is a row to a value and a column to each of the Table's columns, which are the ones the page draws (the group's region names them in `data-columns`, so the rule of §4.3 is applied in one place). Each row ends with its rank and with **More**, which opens the rest of the value under the row: its other qualifiers, its sources and, when it is deprecated, its reason. Every other shape is edited as a list of values, each with its qualifiers and sources beneath it.
 - **Add value predicts the row** in every shape, as the table above says. The shared reference is the one that every value not deprecated cites, where there are two or more such values. A predicted row that nobody types in is not saved.
-- **Paste rows** takes lines of tab-separated cells, as a spreadsheet copies them: the value, then one cell per column. The site builds each value itself, as it does for a typed one, since the API has no `wbparsevalue`:
+- **Paste rows** takes lines of tab-separated cells, as a spreadsheet copies them: the value, then one cell per column. The site builds each value itself, as it does for a typed one, in the forms below and not all that `wbparsevalue` ([18](18-api.md) §2.3) reads:
 
   | Data type | A cell is |
   |---|---|
