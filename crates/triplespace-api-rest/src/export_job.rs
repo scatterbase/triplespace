@@ -525,7 +525,7 @@ fn expired_answer(job: u64) -> Response {
         StatusCode::GONE,
         "export-expired",
         format!(
-            "the file of export job {job} is no longer kept (`export.keep_days`, or an erasure since it was written); ask for the export again"
+            "the file of export job {job} is no longer kept (`export.keep_days`, or an erasure or a restore since it was written); ask for the export again"
         ),
     )
 }

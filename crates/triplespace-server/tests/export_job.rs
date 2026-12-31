@@ -751,6 +751,96 @@ async fn an_erasure_takes_the_kept_export_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 03 §9.9; 01 §8.2 (0006 A81): a restore serves no export file kept from before it. The
+/// restored instance has the job and is given the blob store, and refuses the file, whose
+/// bytes the blob worker then removes; one asked for afterwards is kept. No migration does
+/// this for a restore, since it runs before the log is loaded.
+#[tokio::test]
+async fn a_restore_serves_no_export_file_from_before_it() {
+    let Some((database, key_file, dir)) = setup("tsexport_backup").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let blobs = dir.join("blobs");
+    let (of_old, api) = app(&database, &key_file, Some(&blobs)).await;
+    let mut owner = Client::new(&api);
+    owner.login("Owner").await;
+    let imported = owner.import(&dump_xml()).await;
+    assert_eq!(imported["error"], Value::Null, "{imported}");
+    set_setting(&database, &key_file, "export.sync_revisions", "1").await;
+    let selection = json!({"pages": ["Project:Home", "Project:Scope"], "history": true});
+    let before = queue_export(&mut owner, &selection).await;
+    assert_eq!(run_pass(&of_old).await.error, None);
+    assert_eq!(owner.fetch(before).await.status, StatusCode::OK);
+
+    // The backup, with its private rows, sealed to a key; and the restore of it.
+    let holder = scatter_integrity::backup_key::SecretKey::generate();
+    let token = owner.token("csrf").await;
+    let keys = json!({"keys": [holder.public().to_text()], "token": token});
+    let r = owner
+        .send(
+            "PUT",
+            "/w/rest.php/triplespace/v0/backup-keys",
+            Some(("application/json".into(), keys.to_string().into_bytes())),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let bundle = dir.join("backup");
+    triplespace_cli::log_bundle::export(&triplespace_cli::log_bundle::Export {
+        database: database.clone(),
+        scope: triplespace_cli::log_bundle::Scope::Backup,
+        tenant: None,
+        out: bundle.clone(),
+        without_private: false,
+        blobs: None,
+        blob_dir: None,
+    })
+    .await
+    .expect("the backup");
+    let (holder_file, share) = (dir.join("holder.key"), dir.join("holder.share"));
+    std::fs::write(&holder_file, holder.to_text()).unwrap();
+    triplespace_cli::backup_key::run(triplespace_cli::backup_key::BackupKey::Unseal(
+        triplespace_cli::backup_key::Unseal {
+            sealed: triplespace_cli::restore::sealed_key_path(&bundle),
+            key: holder_file,
+            out: share.clone(),
+        },
+    ))
+    .await
+    .expect("the holder's share");
+    let restored = fresh_database("tsexport_restored").await;
+    triplespace_cli::restore::restore(&triplespace_cli::restore::Restore {
+        database: restored.clone(),
+        bundle,
+        shares: vec![share],
+        without_private: false,
+        blob_dir: Some(blobs.clone()),
+    })
+    .await
+    .expect("the restore");
+
+    let file = file_of(&blobs, before, "export.xml");
+    assert!(file.exists(), "the store is as the old instance left it");
+    let (app, api) = app(&restored, &key_file, Some(&blobs)).await;
+    let mut owner = Client::new(&api);
+    owner.login("Owner").await;
+    assert_eq!(job_row(&restored, before).await.0, "finished");
+    let client = app.pool().get().await.unwrap();
+    let removed =
+        triplespace_api_action::blob_worker::void_exports(app.blobs().unwrap(), &**client, TENANT)
+            .await
+            .unwrap();
+    assert_eq!(removed, 1);
+    assert!(!file.exists(), "the restore left the file to be removed");
+    let gone = owner.fetch(before).await;
+    assert_eq!(gone.status, StatusCode::GONE, "{}", gone.text());
+    assert_eq!(gone.json()["code"], "export-expired");
+    let after = queue_export(&mut owner, &selection).await;
+    assert_eq!(run_pass(&app).await.error, None);
+    assert_eq!(owner.fetch(after).await.status, StatusCode::OK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 0126 §1 (A30); 03 §9.9: an export an erasure overtook deletes its own file. The job
 /// has read the tenant's export epoch and is held at its first read of a page; the epoch
 /// moves, as an erasure's unit of work moves it; the job then writes its file from what

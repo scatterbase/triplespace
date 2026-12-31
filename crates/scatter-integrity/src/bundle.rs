@@ -27,6 +27,8 @@
 //! part is, its leaf kept so that every proof still verifies, and a whole record is
 //! written as its leaf alone, as a compacted one is. Each is listed in `withheld.cbor`, so
 //! that `verify` accounts for it, and what the list does not name still fails (0006 A30).
+//! Only an export withholds: in a bundle of any other scope, or one that states none and so
+//! is a backup, the list is itself a problem and accounts for nothing (0006 A81).
 //!
 //! **The extract** (01 §8.5; 0006 §9.5) is what the bundle's records rest on that its
 //! partitions do not hold: the instance records its instance attestations cite as their
@@ -53,7 +55,7 @@ use crate::attest::{Attestation, Authority, mentions};
 use crate::checkpoints::{CheckpointStore, CheckpointStoreError, FileCheckpoints};
 use crate::keys::{ChainError, KeyChain};
 use crate::records::{PartitionReport, RecordsPartition, Shown};
-use crate::verify::{Extract, KeyLookup, Level, PartNames, Report, Verify, verify};
+use crate::verify::{Extract, KeyLookup, Level, PartNames, Problem, Report, Verify, verify};
 
 /// The bundle format version that is written. Every version up to it is read.
 pub const BUNDLE_FORMAT: u64 = 2;
@@ -841,7 +843,7 @@ impl Bundle {
         &self.chain
     }
 
-    /// What the bundle withheld on purpose, by partition (0006 A30).
+    /// What the bundle says it withheld on purpose, by partition (0006 A30).
     #[must_use]
     pub fn withheld(&self) -> &BTreeMap<u64, WithheldList> {
         &self.withheld
@@ -989,7 +991,9 @@ impl Bundle {
     /// bundle holds both (01 §8.3; 0006 A73). One whose chain does not verify is checked
     /// under the instance's, and its `config` partition's report says so. The authorities
     /// that attestations cite are looked up in the bundle's partitions and then in its
-    /// extract, whose own checks are [`Bundle::verify_extract`]'s.
+    /// extract, whose own checks are [`Bundle::verify_extract`]'s. What the bundle lists as
+    /// withheld is accounted for where the manifest says it is an export, and is a problem
+    /// where it does not (0103 §1; 0006 A81).
     pub async fn verify(
         &self,
         level: Level,
@@ -1004,7 +1008,9 @@ impl Bundle {
             .partitions
             .iter()
             .any(|p| p.partition == CONFIG_PARTITION);
+        let withholds = self.manifest.scope == "export";
         for p in &self.manifest.partitions {
+            let listed = self.withheld.get(&p.partition);
             let tenant = p.registry.as_ref().and_then(|r| r.tenant.as_deref());
             let what = Verify {
                 partition: p.partition,
@@ -1016,10 +1022,16 @@ impl Bundle {
                 extract: Some(&extract),
                 part_names,
                 is_config: p.name == "config",
-                withheld: self.withheld.get(&p.partition),
+                withheld: listed.filter(|_| withholds),
                 compacts: p.registry.as_ref().is_some_and(|r| r.history == "latest"),
             };
-            reports.push(verify(&self.store, &self.checkpoints, &what).await);
+            let mut report = verify(&self.store, &self.checkpoints, &what).await;
+            if let Some(list) = listed.filter(|_| !withholds) {
+                report.problems.push(Problem::WithheldList {
+                    records: list.len(),
+                });
+            }
+            reports.push(report);
         }
         reports
     }
@@ -1037,7 +1049,6 @@ mod tests {
 
     use crate::checkpoint::{instance_origin, tenant_origin};
     use crate::checkpoints::{MemoryCheckpoints, checkpoint, segment_manifest};
-    use crate::verify::Problem;
 
     fn copy_dir(from: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
@@ -1344,6 +1355,131 @@ mod tests {
             fs::write(&seg, bytes).unwrap();
             assert!(Bundle::open(&dest).is_err());
             fs::remove_dir_all(&dest).unwrap();
+        });
+    }
+
+    /// An `erase` record of the comment at `offset`, with why it erased in a part of its
+    /// own, or in its content beside what it erased.
+    fn erase_record(offset: u64, apart: bool) -> scatter_log::store::Draft {
+        use scatter_log::body::{Body, Part};
+        let text = Value::text;
+        let why = vec![
+            (text("reason"), text("legal")),
+            (text("authority"), text("7")),
+        ];
+        let offsets = Value::Array(vec![Value::Int(i128::from(offset))]);
+        let mut content = vec![
+            (
+                text("targets"),
+                Value::map(vec![(text("offsets"), offsets)]),
+            ),
+            (text("parts"), Value::Array(vec![text("comment")])),
+        ];
+        let mut own = None;
+        if apart {
+            own = Some(Part::of(&Value::map(why)).unwrap());
+        } else {
+            content.extend(why);
+        }
+        let actor = Value::map(vec![(text("actor"), text("local:1"))]);
+        let mut body = Body::core(&Value::map(content), &Value::Null, &actor).unwrap();
+        if let Some(part) = own {
+            body.push(part).unwrap();
+        }
+        scatter_log::store::Draft {
+            payload_type: crate::verify::PAYLOAD_ERASE.into(),
+            key: None,
+            revid: None,
+            page_id: None,
+            body,
+            ..draft(20)
+        }
+    }
+
+    /// 0103 §1; 01 §8.3 (0006 A81): what an export withholds of an `erase` record is listed and
+    /// accounted for, its targets where it still names them and a count where it does not;
+    /// a backup withholds nothing, so the same list in one is a problem and accounts for
+    /// nothing. A bundle that states no scope is a backup.
+    #[test]
+    fn only_an_export_withholds() {
+        pollster::block_on(async {
+            let dest = std::env::temp_dir().join(format!("scatter-scope-{}", std::process::id()));
+            let mut store = MemoryStore::new();
+            store
+                .create_partition(7, Segments::new(2).unwrap())
+                .await
+                .unwrap();
+            for n in 0..4 {
+                store.append(7, draft(n)).await.unwrap();
+            }
+            store.erase_parts(7, 1, &[COMMENT]).await.unwrap();
+            store.erase_parts(7, 2, &[COMMENT]).await.unwrap();
+            // Offset 4 says why in its content, and offset 5 in a part of its own.
+            store.append(7, erase_record(1, false)).await.unwrap();
+            store.append(7, erase_record(2, true)).await.unwrap();
+            let partitions = [BundlePartition {
+                partition: 7,
+                name: "local".into(),
+                origin: tenant_origin("librarybase.org", "local"),
+                registry: None,
+                head: None,
+                signed: None,
+            }];
+            let withhold = BTreeMap::from([
+                ((7, 4), Withhold::Parts(vec![CONTENT])),
+                ((7, 5), Withhold::Parts(vec![3])),
+            ]);
+            let write = async |scope: &str| {
+                let _ = fs::remove_dir_all(&dest);
+                export_scoped(
+                    &store,
+                    &MemoryCheckpoints::new(),
+                    &partitions,
+                    &[],
+                    9,
+                    &dest,
+                    scope,
+                    &withhold,
+                )
+                .await
+                .unwrap();
+            };
+            let verified = async |level| {
+                let bundle = Bundle::open(&dest).unwrap();
+                bundle.verify(level, None, None).await.remove(0)
+            };
+            write("export").await;
+            let report = verified(Level::Bodies).await;
+            assert!(report.is_clean(), "{:?}", report.problems);
+            assert_eq!((report.erased, report.withheld), (2, 2));
+            assert_eq!((report.opaque, report.unaccounted), (1, 1));
+
+            let listed = Problem::WithheldList { records: 2 };
+            let missing = [
+                Problem::EraseRecord { offset: 4 },
+                Problem::Erasure { offset: 1, part: 1 },
+                Problem::Erasure { offset: 4, part: 0 },
+                Problem::Erasure { offset: 5, part: 3 },
+                listed.clone(),
+            ];
+            write("backup").await;
+            for stated in [true, false] {
+                if !stated {
+                    let path = dest.join(MANIFEST_FILE);
+                    let Value::Map(mut pairs) = cbor::decode(&fs::read(&path).unwrap()).unwrap()
+                    else {
+                        panic!("bundle.cbor is a map");
+                    };
+                    pairs.retain(|(k, _)| k.as_text() != Some("scope"));
+                    fs::write(&path, cbor::encode(&Value::Map(pairs)).unwrap()).unwrap();
+                }
+                let report = verified(Level::Bodies).await;
+                assert_eq!(report.problems, missing, "stated: {stated}");
+                assert_eq!((report.withheld, report.opaque), (0, 0));
+                let report = verified(Level::Structure).await;
+                assert_eq!(report.problems, std::slice::from_ref(&listed));
+            }
+            let _ = fs::remove_dir_all(&dest);
         });
     }
 

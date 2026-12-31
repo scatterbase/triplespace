@@ -445,6 +445,23 @@ pub fn mirror_facts(record: &Record) -> Result<Option<MirrorFacts>, String> {
     }))
 }
 
+/// The row of a page's or a thread's record whose content part is erased. The page ID is in
+/// the header, which outlives the content (01 §5.3), so the row keeps its target: the
+/// history keeps the gap (09 §6.6), and a restriction of the page or thread itself still
+/// withholds the record.
+fn erased_of_page(record: &Record) -> Columns {
+    let page = record.header().page_id;
+    Columns {
+        kind: "erased",
+        target: Target {
+            kind: page.map(|_| target_kind::PAGE),
+            id: page.map(|p| p.to_string()),
+            member: None,
+        },
+        ..Columns::default()
+    }
+}
+
 /// A page record as an activity row: an `edit` on the page, and for a `move` also the
 /// `move/move` log event, or `move/move_redir` where the move displaced a redirect, whose
 /// ID is then under `ts-displaced` (10 §2.5; 16 §2.3). Its params carry the new title as
@@ -456,17 +473,7 @@ pub fn mirror_facts(record: &Record) -> Result<Option<MirrorFacts>, String> {
 async fn page_columns(cx: &PgCx, record: &Record) -> Result<Columns, String> {
     let page = crate::pages::PageRecord::read(record)?;
     let Some(op) = page.op else {
-        // The page ID is in the header, which outlives the content (01 §5.3), so the
-        // page's history keeps the gap row (09 §6.6).
-        return Ok(Columns {
-            kind: "erased",
-            target: Target {
-                kind: record.header().page_id.map(|_| target_kind::PAGE),
-                id: record.header().page_id.map(|p| p.to_string()),
-                member: None,
-            },
-            ..Columns::default()
-        });
+        return Ok(erased_of_page(record));
     };
     let h = record.header();
     // A page's first record is its `create`, adopted or not.
@@ -582,10 +589,7 @@ async fn title_before(cx: &PgCx, record: &Record) -> Result<Option<(i32, String)
 fn thread_columns(record: &Record) -> Result<Columns, String> {
     use scatter_threads::{Target as ThreadTarget, ThreadOp};
     let Some(rec) = crate::threads::read_record(record)? else {
-        return Ok(Columns {
-            kind: "erased",
-            ..Columns::default()
-        });
+        return Ok(erased_of_page(record));
     };
     let h = record.header();
     let minted = crate::threads::minted(record);
@@ -1482,6 +1486,21 @@ pub(crate) fn has_row(header: &Header) -> bool {
             || header.payload_type == crate::actors::payload::ACTOR
             || header.payload_type == crate::actors::payload::KEY
             || header.payload_type == crate::erasure::PAYLOAD)
+}
+
+/// The payload types of the records under a page's or an entity's key that are revisions of
+/// it: a change set, a page's record and a thread's, whose row is an `edit`, or `erased`. An
+/// uploaded version of a file is under its page's key too, has no row here ([`has_row`])
+/// and is not one.
+pub(crate) const REVISIONS: [&str; 3] = [
+    PAYLOAD_CHANGESET,
+    scatter_pages::PAYLOAD_PAGE,
+    scatter_threads::PAYLOAD_THREAD,
+];
+
+/// Whether a record is a revision of what its key names ([`REVISIONS`]).
+pub(crate) fn is_revision(header: &Header) -> bool {
+    REVISIONS.contains(&header.payload_type.as_str())
 }
 
 /// Applies one record: its row in `view.activity`.

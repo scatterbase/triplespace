@@ -70,6 +70,10 @@ pub struct Counts {
     pub merged: u64,
     /// Operations that changed nothing and were skipped.
     pub unchanged: u64,
+    /// Those of them that an adoption passed over because the revision, or the page or the
+    /// entity it is of, was erased here (0035 A17).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub erased: u64,
     /// Operations rejected.
     pub rejected: u64,
     /// Revisions adopted (0035 A12): one per entity under `--current-only`.
@@ -93,6 +97,7 @@ impl Counts {
         self.created += other.created;
         self.merged += other.merged;
         self.unchanged += other.unchanged;
+        self.erased += other.erased;
         self.rejected += other.rejected;
         self.adopted += other.adopted;
         self.tombstoned += other.tombstoned;

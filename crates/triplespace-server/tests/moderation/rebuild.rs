@@ -53,13 +53,13 @@ fn every_get(ours: &[String]) -> Vec<String> {
 }
 
 /// What a path is answered with: a stream's body is what it sends within a moment.
-struct Answer {
-    status: StatusCode,
+pub(super) struct Answer {
+    pub(super) status: StatusCode,
     headers: header::HeaderMap,
-    body: String,
+    pub(super) body: String,
 }
 
-async fn ask(router: &Router, cookie: Option<&str>, method: &str, path: &str) -> Answer {
+pub(super) async fn ask(router: &Router, cookie: Option<&str>, method: &str, path: &str) -> Answer {
     let mut req = Request::builder()
         .method(method)
         .uri(path)
@@ -86,7 +86,7 @@ async fn ask(router: &Router, cookie: Option<&str>, method: &str, path: &str) ->
 }
 
 /// The API with the site as its fallback, as the server's `with_site` puts it.
-fn with_site(app: &App) -> Router {
+pub(super) fn with_site(app: &App) -> Router {
     let api = router_with(app.clone(), triplespace_api_rest::routes());
     let client =
         triplespace_client::Client::new(triplespace_client::ServiceTransport::new(api.clone()));

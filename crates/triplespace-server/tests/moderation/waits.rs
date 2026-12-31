@@ -97,7 +97,7 @@ fn goes(from: &str, to: &str, token: &str) -> String {
 }
 
 /// The page ID of `title`.
-async fn page_id(c: &mut Client, title: &str) -> u64 {
+pub(super) async fn page_id(c: &mut Client, title: &str) -> u64 {
     let r = c
         .api(&format!("action=query&prop=info&titles={}", enc(title)))
         .await;

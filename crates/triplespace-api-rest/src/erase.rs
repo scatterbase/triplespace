@@ -28,7 +28,10 @@
 //! `attestation`, all three where absent, and for a page revision any of `text`, `comment`
 //! and `attestation`, likewise; `comment`, the public reason, which the `erase` record's
 //! comment part holds; and with a session, `token`, its CSRF token. The answer names the
-//! `erase` record and the parts erased. A page record's `content`, which sets its title
+//! `erase` record and the parts erased. The reason class and the authority are that
+//! record's `basis`, which `GET /record` gives to a holder of `ts-viewerasures` alone (09
+//! §6.6); nothing erases it, and `parts` that name it are refused (`ts-erase-part`). A page
+//! record's `content`, which sets its title
 //! and model, is refused (`ts-erase-structural`), and so is the text of a page's latest
 //! revision (`ts-erase-current`): the page is drawn from it, and is edited first. A file
 //! version, an `upload` record, may lose its `content`, which names its bytes (12 §5.2):

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-30 (A57)
+- **Updated:** 2026-12-30 (A58)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -575,3 +575,12 @@ Replaced text: none.
 - **Summary:** The table of 09 §2.4 gave membership in the deletion group as what seeing a hidden username needs. A name is hidden by an `actor` ACL restricted to `suppress` (0023; 09 §6.3), 09 §2.2 has `viewsuppressed` cover it, and the code asks for the group the ACL names, so it is the suppression group that sees it. An administrator who is in the deletion group alone does not. Only the table said otherwise. Chapter text: 09 §2.4.
 
 Replaced text: 09 §2.4, "membership in the deletion group".
+
+### A58. A holder of `ts-viewerasures` reads why something was erased in the `erase` record itself
+
+- **Date:** 2026-12-30
+- **Source:** Direct: Claude, while building the hidden basis of an erasure, 2026-12-30; unconfirmed
+- **Change:** amends §6
+- **Summary:** `GET /record/{partition}/{offset}` gives the `basis` of an `erase` record (0006 A80), its reason class and authority, to a holder of `ts-viewerasures`, and nothing else gives it to anyone. Until now no read did what §6 says: the record gave the two to everyone and the log event gave them to nobody. The calls are Claude's. (1) The basis comes with the state `hidden`, as a part a hiding leaves to its group does (0012 A102), in the JSON form alone and in a private answer. The bytes cannot say that a part is hidden, so `application/cbor` holds it for no one. (2) It is given also where the page, thread or file erased from is gone, deleted or restricted for moderation, since that is what most erasures leave. (3) A confidential target is the exception: outside its group the record is its leaf alone, for a holder too, since its header would name what is answered as absent (0103 A1); an erasure by offset is not hidden so yet (0006 A81). (4) The group a hiding of the `erase` record names does not read the basis without the right, and a holder outside that group reads the basis and not what is hidden. Of a record written before the basis had a part, the basis is the content, so where that is hidden a reader needs the group and the right. (5) Every part in the JSON has its name, `basis` and a page's `text` included, so that a reader who is not given one is told which it is. The other views §6 and the site's design give a holder, the reason class in the `erase/erase` event, in a feed's row and in a page's history, are not built, and the chapters now say so. For James to decide: the `suppress` group holds `ts-erase` and not `ts-viewerasures`, so a member of that group alone cannot read back the reason they wrote. That is as it was, and it now shows. Registry: `log-events.toml`, `permissions.toml`, `routes.toml`. Chapter text: 01 §5.1; 09 §2.2, §6.3, §6.6; 16 §2.3, §3.1; 17 §1.1; 18 §3.2; 19 §3.4.
+
+Replaced text: 09 §6.6; 16 §2.3.

@@ -33,7 +33,7 @@ use triplespace_upstream::Wiki;
 
 use crate::follow::tenant_registry;
 
-use crate::common::{connect, farm_of, load_actor, now, store_sized};
+use crate::common::{caught_up, connect, farm_of, load_actor, now, store_sized};
 
 /// `sync`.
 #[derive(Debug, Clone, Args, serde::Serialize, serde::Deserialize)]
@@ -453,7 +453,11 @@ async fn run_sync(args: Sync) -> Result<()> {
     let mut watch = Watch::new(args.rejects.as_deref())?;
     let farm = farm_of(&client).await?;
     // A bootstrap load's writers each hold a connection, beside its coordinator's.
-    let (store, pipeline) = store_sized(&args.database, &farm, args.writers.max(1) + 4)?;
+    let (store, pipeline) = caught_up(
+        store_sized(&args.database, &farm, args.writers.max(1) + 4)?,
+        args.tenant.as_deref(),
+    )
+    .await?;
     let version = args.version.clone().unwrap_or_else(|| {
         args.dump()
             .ok()

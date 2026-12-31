@@ -25,6 +25,9 @@ use crate::store::{Cursor, IngestStore, Sequence};
 use crate::write::{PAYLOAD_CHANGESET, PAYLOAD_KEYED_SURROGATE};
 use scatter_wikibase_ids::TriplespaceId as _;
 
+/// The payload type of the record an erasure leaves (payloads.md §6).
+const PAYLOAD_ERASE: &str = "scatter:v0/erase";
+
 /// A partition.
 #[derive(Debug, Clone, Default)]
 pub struct Partition {
@@ -617,6 +620,47 @@ impl IngestStore for MemoryIngest {
             .map(|r| (r.header().offset, r.header().clone())))
     }
 
+    async fn erased_whole(
+        &self,
+        cx: &mut MemoryCx,
+        partition: u64,
+        key: &str,
+    ) -> Result<Option<u64>, IngestError> {
+        let p = cx
+            .state
+            .partitions
+            .get(&partition)
+            .ok_or_else(|| store(format!("no partition {partition:#x}")))?;
+        let mut latest = None;
+        for r in p.live().filter(|r| r.header().key.as_deref() == Some(key)) {
+            if !r.body().content().is_erased() {
+                return Ok(None);
+            }
+            latest = Some(r.header().offset);
+        }
+        // An erasure of an entity names it; one of a change set, the only one of an entity
+        // among them, names an offset (payloads.md §6).
+        if let Some(offset) = latest
+            && EntityId::parse(key).is_ok()
+        {
+            let mut named = false;
+            for r in p
+                .live()
+                .filter(|r| r.header().offset > offset && r.header().payload_type == PAYLOAD_ERASE)
+            {
+                let content = r.body().content().value().map_err(store)?;
+                named |= content
+                    .as_ref()
+                    .and_then(|c| c.get("targets")?.get("key"))
+                    .is_some_and(|k| k.text_eq(key));
+            }
+            if !named {
+                return Ok(None);
+            }
+        }
+        Ok(latest)
+    }
+
     async fn page_id_of(
         &self,
         cx: &mut MemoryCx,
@@ -814,8 +858,9 @@ impl IngestStore for MemoryIngest {
             .live()
             .filter(|r| r.header().payload_type == PAYLOAD_CHANGESET)
         {
+            // An erased record no longer says what it was, and is not held against it.
             let Some(v) = r.body().content().value().map_err(store)? else {
-                return Ok(false);
+                continue;
             };
             if !v.get("op").is_some_and(|o| o.text_eq("adopt")) {
                 return Ok(false);

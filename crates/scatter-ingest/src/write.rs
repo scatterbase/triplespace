@@ -1497,7 +1497,7 @@ pub async fn write_raw<S: IngestStore>(
         // An erasure moves no key's newest record (0006 A39), so the base check cannot see
         // that the page was erased while this waited for the lock: written, the record
         // would put back the text the erasure took, or move a page that is gone (0006 A71).
-        if let Some(latest) = store.erased_page(cx, partition, &key).await? {
+        if let Some(latest) = store.erased_whole(cx, partition, &key).await? {
             return Err(IngestError::Conflict {
                 key,
                 base: request.base_offset.unwrap_or(latest),

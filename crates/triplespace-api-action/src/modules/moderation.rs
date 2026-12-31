@@ -544,6 +544,7 @@ pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     // come back; every other revision of the page stays hidden under a `record` ACL to
     // the deletion group, written before the page ACL is retired so that the restore
     // event can list what stays. With neither, every revision comes back.
+    all_listed(ctx, "pages").await?;
     let revisions = queries::activity::page_revisions(ctx.db(), &tenant, page_id).await?;
     let kept = kept_back(ctx, &revisions)?;
     let restored = revisions.len() - kept.len();
@@ -677,6 +678,24 @@ async fn restore(
     store.commit(cx).await.map_err(ApiError::internal)
 }
 
+/// Composes what a graph holds uncomposed where the undeletion names revisions, before the
+/// target's are listed: one that is not composed yet is in no list, so it would come back
+/// though nobody named it.
+async fn all_listed(ctx: &Ctx, graph: &str) -> Result<(), ApiError> {
+    if ctx.params.get("revisions").is_none() && ctx.params.get("timestamps").is_none() {
+        return Ok(());
+    }
+    triplespace_api_ingest::composition::caught_up(
+        ctx.app.store(),
+        ctx.app.pipeline(),
+        ctx.db(),
+        &ctx.tenant.slug,
+        &[graph],
+    )
+    .await
+    .map_err(ApiError::internal)
+}
+
 /// The revisions an undeletion keeps back (09 §4.3): those that neither `timestamps` nor
 /// `revisions` names, and none where neither is given. An undeletion that names no revision
 /// of the target restores nothing and is refused.
@@ -795,6 +814,7 @@ async fn undelete_entity(ctx: &Ctx, id: &str, title: &str) -> Result<ApiResponse
         at,
     )
     .map_err(|e| denied(&e))?;
+    all_listed(ctx, "local").await?;
     let revisions = queries::activity::entity_revisions(ctx.db(), &ctx.tenant.slug, id).await?;
     let kept = kept_back(ctx, &revisions)?;
     if let (Some(latest), Some(last)) = (revisions.last(), kept.last())

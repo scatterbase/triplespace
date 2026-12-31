@@ -11,7 +11,7 @@ use scatter_log::store::Draft;
 use scatter_projection::Pipeline;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio_postgres::{Client, Config, NoTls};
-use triplespace_api_ingest::PgIngest;
+use triplespace_api_ingest::{PgIngest, composition};
 use triplespace_db::pool::{tls, wants_tls};
 use triplespace_projections::tenants::TenantEntry;
 use triplespace_projections::{Farm, PgBackend, milestone_pipeline};
@@ -438,6 +438,38 @@ async fn hear<S, T>(
 /// The store and its pipeline.
 pub fn store(database: &str, farm: &Farm) -> Result<(PgIngest, Pipeline<PgIngest>)> {
     store_sized(database, farm, 8)
+}
+
+/// [`store`] for a command that writes many records, once what is behind of `tenant` and of
+/// the instance is composed ([`composition::catch_up`]): the command's units of work then
+/// hold the partitions they write to for their own records, and not for a backlog. A
+/// command that writes one or two takes [`store`]: what it finds behind where it writes is
+/// seldom much, and what is behind elsewhere is not its to wait for.
+///
+/// # Errors
+///
+/// As [`store`]; or the database's, reading what is behind.
+pub async fn store_to_fill(
+    database: &str,
+    farm: &Farm,
+    tenant: Option<&str>,
+) -> Result<(PgIngest, Pipeline<PgIngest>)> {
+    caught_up(store(database, farm)?, tenant).await
+}
+
+/// A store and its pipeline, once what is behind is composed ([`store_to_fill`]).
+///
+/// # Errors
+///
+/// The database's, reading what is behind.
+pub async fn caught_up(
+    (store, pipeline): (PgIngest, Pipeline<PgIngest>),
+    tenant: Option<&str>,
+) -> Result<(PgIngest, Pipeline<PgIngest>)> {
+    composition::catch_up(&store, &pipeline, tenant)
+        .await
+        .context("compose what is behind")?;
+    Ok((store, pipeline))
 }
 
 /// [`store`] with a pool of `size` connections, for a command that holds several units of

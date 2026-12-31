@@ -20,12 +20,14 @@
 //! answers as one that does not exist. A record is shown as an export shows it to the
 //! caller (01 §8): parts the caller may not read are their commitments, listed in
 //! `withheld`, and a record of a target a confidential restriction hides is its leaf
-//! alone, as a compacted record is (0103 A1). One thing an export does not do: a part a
-//! `record` ACL hides is given to a reader the hiding leaves it to, its `state` `hidden`,
-//! in an answer that is private (09 §6.3; 0126 A63). The bytes alone cannot say that a
-//! part is hidden, so `application/cbor` withholds it from that reader too. Partition IDs
-//! are 64 random bits, so JSON carries them as decimal strings; hashes and bytes are
-//! base64.
+//! alone, as a compacted record is (0103 A1). Two things an export does not do: a part a
+//! `record` ACL hides is given to a reader the hiding leaves it to (09 §6.3; 0126 A63), and
+//! the reason class and authority of an `erase` record, its `basis`, to a holder of
+//! `ts-viewerasures` (09 §6.6; 0016 A58), though the page it is about is gone. Each such
+//! part has the `state` `hidden`, and the answer is private. The bytes alone cannot say
+//! that a part is hidden, so `application/cbor` withholds it from that reader too.
+//! Partition IDs are 64 random bits, so JSON carries them as decimal strings; hashes and
+//! bytes are base64.
 
 use std::collections::BTreeMap;
 
@@ -34,7 +36,7 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
-use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
+use scatter_log::body::{ATTESTATION, COMMENT, CONTENT, CORE_PARTS};
 use scatter_log::cbor::Value as Cbor;
 use scatter_log::record::Record;
 use scatter_log_postgres::{checkpoints, ids, log, merkle};
@@ -44,6 +46,7 @@ use triplespace_api_action::auth::bearer;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Keep, TenantWide};
 use triplespace_api_action::lease::Conn;
+use triplespace_projections::erasure::added_parts;
 use triplespace_projections::feed::iso8601;
 use triplespace_rdf::bundle::{
     Offsets, PartitionRef, PartitionRow, Reader, Shown, Withhold, published, redact,
@@ -169,17 +172,22 @@ fn respond(
     )
 }
 
-fn part_name(index: usize) -> Option<&'static str> {
+/// What part `index` of a record of this type is called: one of the three every record
+/// has, or one its type adds, a page's `text` or an erasure's `basis`. `None` for a part of
+/// a type this release does not know.
+fn part_name(payload_type: &str, index: usize) -> Option<String> {
     match index {
-        CONTENT => Some("content"),
-        COMMENT => Some("comment"),
-        ATTESTATION => Some("attestation"),
-        _ => None,
+        CONTENT => Some("content".to_owned()),
+        COMMENT => Some("comment".to_owned()),
+        ATTESTATION => Some("attestation".to_owned()),
+        _ => added_parts(payload_type)
+            .into_iter()
+            .nth(index - CORE_PARTS),
     }
 }
 
-/// The record as JSON, its withheld parts named, and those of `hidden` that it has given
-/// as hidden.
+/// The record as JSON, its parts named, those withheld listed, and those of `hidden` that
+/// it has given as hidden.
 fn record_json(partition: u64, record: &Record, withheld: &[usize], hidden: &[usize]) -> Value {
     let h = record.header();
     let parts: Vec<Value> = record
@@ -205,7 +213,7 @@ fn record_json(partition: u64, record: &Record, withheld: &[usize], hidden: &[us
                 .unwrap_or(Value::Null);
             json!({
                 "index": i,
-                "name": part_name(i),
+                "name": part_name(&h.payload_type, i),
                 "state": state,
                 "leaf": B64.encode(p.leaf(u8::try_from(i).unwrap_or(u8::MAX))),
                 "value": value,
@@ -286,16 +294,14 @@ pub async fn get(
         Ok(w) => w,
         Err(e) => return internal(&e),
     };
-    // What is hidden and left to the caller is given, and said to be hidden (0126 A63).
+    // What is kept from the rest and given to the caller, and said to be hidden: what a
+    // hiding leaves to its group (0126 A63), and the basis of an erasure (0016 A58).
     let mut hidden = Vec::new();
     if let Some(Withhold::Parts(parts)) = withhold.get_mut(&(partition, offset))
         && !wants_cbor(&headers)
+        && let Some(record) = slot.record()
     {
-        hidden = match o
-            .reader
-            .left_parts(&**o.client, &o.tenant, partition, offset)
-            .await
-        {
+        hidden = match o.reader.left_parts(&**o.client, &o.tenant, record).await {
             Ok(left) => left,
             Err(e) => return internal(&e),
         };

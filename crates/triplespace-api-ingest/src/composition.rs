@@ -10,8 +10,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use scatter_ingest::IngestError;
+use scatter_log::store::Slot;
 use scatter_log_postgres::ids::partition_to_db;
-use scatter_projection::ProjectionError;
+use scatter_log_postgres::registry::Registered;
+use scatter_projection::{Budget, Pipeline, ProjectionError};
+use triplespace_projections::common::Partitions;
+
+use crate::PgIngest;
+
+fn failed(e: impl std::fmt::Display) -> IngestError {
+    IngestError::Store(e.to_string())
+}
 
 /// The longest the sweep waits before trying a stopped partition again, in seconds.
 pub const MAX_BACKOFF_SECONDS: i32 = 300;
@@ -114,10 +124,37 @@ pub async fn note(
 /// failure is noted, not returned.
 pub async fn compose_behind<'a>(
     client: &tokio_postgres::Client,
-    store_for: impl Fn(&str) -> &'a crate::PgIngest,
+    store_for: impl Fn(&str) -> &'a PgIngest,
 ) -> Result<usize, tokio_postgres::Error> {
-    // How far the entity projection has read each partition, and the partitions whose
-    // composition waits to be tried again.
+    // Those whose composition stopped wait to be tried again.
+    let waiting: BTreeSet<i64> = client
+        .query(
+            "SELECT partition FROM ops.composition_failure WHERE next_attempt > now()",
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let mut composed = 0;
+    for (r, _) in behind(client).await? {
+        if waiting.contains(&partition_to_db(r.partition)) {
+            continue;
+        }
+        if let Ok(n) = store_for(&r.name).compose(r.partition).await {
+            composed += n;
+        }
+    }
+    clear_passed(client).await?;
+    Ok(composed)
+}
+
+/// The partitions with a record that is not composed, in order, each with the first such
+/// record's offset.
+async fn behind(
+    client: &tokio_postgres::Client,
+) -> Result<Vec<(Registered, u64)>, tokio_postgres::Error> {
+    // How far the entity projection has read each partition.
     let applied: BTreeMap<i64, i64> = client
         .query(
             "SELECT partition, applied_offset FROM ops.projection_state
@@ -128,33 +165,89 @@ pub async fn compose_behind<'a>(
         .iter()
         .map(|r| (r.get(0), r.get(1)))
         .collect();
-    let waiting: BTreeSet<i64> = client
-        .query(
-            "SELECT partition FROM ops.composition_failure WHERE next_attempt > now()",
-            &[],
-        )
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect();
-    let behind: Vec<(i64, String)> = scatter_log_postgres::registry::all(client)
+    Ok(scatter_log_postgres::registry::all(client)
         .await?
         .into_iter()
-        .map(|r| (partition_to_db(r.partition), r))
-        .filter(|(id, r)| {
-            i64::try_from(r.next_offset).unwrap_or(i64::MAX) > applied.get(id).copied().unwrap_or(0)
-                && !waiting.contains(id)
+        .map(|r| {
+            let at = applied.get(&partition_to_db(r.partition)).copied();
+            (r, u64::try_from(at.unwrap_or(0)).unwrap_or(0))
         })
-        .map(|(id, r)| (id, r.name))
-        .collect();
+        .filter(|(r, at)| r.next_offset > *at)
+        .collect())
+}
+
+/// Composes what these graphs of a tenant hold uncomposed, so that `view.activity` lists
+/// every act they held when this was called. What takes its list of records from there, and
+/// would leave one out without saying so, asks this first, outside any unit of work: a
+/// job's revert (0104 §3), and an undeletion that names revisions (09 §4.3).
+///
+/// # Errors
+///
+/// The database's; or a graph is stopped at a record (0083 A11), and the list would not be
+/// whole.
+pub async fn caught_up<C: Partitions>(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    client: &C,
+    tenant: &str,
+    graphs: &[&str],
+) -> Result<(), IngestError> {
+    for graph in graphs {
+        let partition = client
+            .partition_of(tenant, graph)
+            .await
+            .map_err(IngestError::Store)?;
+        if let Some(partition) = partition {
+            pipeline
+                .compose(store, partition, Budget::default())
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Composes what is behind of a tenant's partitions and of the instance's own, in batches
+/// that each commit, for a store that composes inline and is about to write much: a bulk
+/// command's, when it opens it, and a job runner's, before each job. A unit of work of such
+/// a store composes what it finds behind while it holds the partition it writes to, and
+/// every other write to that waits; after this it finds only what came in between. Returns
+/// the records composed.
+///
+/// A partition whose composition stopped is tried too, though it waits to be tried again
+/// ([`compose_behind`]): what stopped it may be gone, and the first write to it would then
+/// compose all that waited. One that this cannot compose is left as it is: a write to it
+/// meets the same record and fails by it, and what writes elsewhere has nothing to do with
+/// it. So is one whose first record behind cannot be read. It may be compacted; or it is
+/// not this role's to read, as the accounts' are not a public role's (0013 §4, A98), and a
+/// composition would take it for compacted and pass over it.
+///
+/// # Errors
+///
+/// The database's, reading what is behind.
+pub async fn catch_up(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    tenant: Option<&str>,
+) -> Result<usize, IngestError> {
+    let mut readable = Vec::new();
+    {
+        let client = store.backend().pool().get().await.map_err(failed)?;
+        for (r, first) in behind(&client).await.map_err(failed)? {
+            if r.tenant.is_some() && r.tenant.as_deref() != tenant {
+                continue;
+            }
+            let record = scatter_log_postgres::log::read(&**client, r.partition, first).await;
+            if matches!(record, Ok(Slot::Record(_))) {
+                readable.push(r.partition);
+            }
+        }
+    }
     let mut composed = 0;
-    for (partition, name) in behind {
-        let partition = scatter_log_postgres::ids::partition_from_db(partition);
-        if let Ok(n) = store_for(&name).compose(partition).await {
+    for partition in readable {
+        if let Ok(n) = pipeline.compose(store, partition, Budget::default()).await {
             composed += n;
         }
     }
-    clear_passed(client).await?;
     Ok(composed)
 }
 

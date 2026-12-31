@@ -8,7 +8,7 @@ use super::moves::{ask, exported, history, moderated, move_page, save, text_of_r
 use super::*;
 
 /// What the erased and hidden texts of these tests say, in a word no other text has.
-const LIBEL: &str = "zz9again";
+pub(super) const LIBEL: &str = "zz9again";
 
 /// A page of an export with several revisions, each its time, author and text.
 fn page_of(title: &str, ns: i32, revisions: &[(&str, &str, &str)]) -> String {
@@ -29,7 +29,7 @@ fn page_of(title: &str, ns: i32, revisions: &[(&str, &str, &str)]) -> String {
 }
 
 /// How many records of the tenant's log hold the libel.
-async fn told(database: &str) -> i64 {
+pub(super) async fn told(database: &str) -> i64 {
     direct(database)
         .await
         .query_one(
@@ -77,7 +77,7 @@ async fn page_id(database: &str, ns: i32, title: &str) -> i64 {
 }
 
 /// Erases the parts named of a page or a thread, by its ID.
-async fn erase_page(c: &mut Client, token: &str, id: i64, parts: Option<&[&str]>) {
+pub(super) async fn erase_page(c: &mut Client, token: &str, id: i64, parts: Option<&[&str]>) {
     let mut body = ask(token);
     if let Some(parts) = parts {
         body["parts"] = json!(parts);
@@ -273,7 +273,7 @@ async fn the_wikis_own_export_writes_nothing_again() {
 }
 
 /// How many surrogates the tenant has.
-async fn surrogates(database: &str) -> i64 {
+pub(super) async fn surrogates(database: &str) -> i64 {
     direct(database)
         .await
         .query_one(
@@ -286,7 +286,7 @@ async fn surrogates(database: &str) -> i64 {
 }
 
 /// Erases the raw value of the surrogate `key`.
-async fn erase_surrogate(c: &mut Client, database: &str, token: &str, key: &str) {
+pub(super) async fn erase_surrogate(c: &mut Client, database: &str, token: &str, key: &str) {
     let row = direct(database)
         .await
         .query_one(
@@ -305,7 +305,7 @@ async fn erase_surrogate(c: &mut Client, database: &str, token: &str, key: &str)
 }
 
 /// Every thread, by its page ID and home.
-async fn threads(database: &str) -> Vec<(i64, i16, String)> {
+pub(super) async fn threads(database: &str) -> Vec<(i64, i16, String)> {
     direct(database)
         .await
         .query(

@@ -308,7 +308,7 @@ All four are in the `identity` group of `Special:SpecialPages`.
 
 ### 4.1 Special:Nuke
 
-*Sources: [0047](../decisions/0047-special-pages.md) §7, A42, A44; [0104](../decisions/0104-batches-and-the-job-runner.md) A24; [0118](../decisions/0118-enforcement-below-the-handler.md) A36.*
+*Sources: [0047](../decisions/0047-special-pages.md) §7, A42, A44; [0104](../decisions/0104-batches-and-the-job-runner.md) A24; [0117](../decisions/0117-rollback.md) A8; [0118](../decisions/0118-enforcement-below-the-handler.md) A36.*
 
 **MediaWiki's Nuke** lists pages that one user created, taken from recent changes, and deletes the selected pages one deletion at a time. It takes `target`, `pattern`, `namespace` and `limit`, and needs the `nuke` right, held by `sysop` ([09](09-security-and-moderation.md) §8.6). Triplespace serves `Special:Nuke` at that address with that right and those parameters. It extends Nuke in three ways that the log makes cheap.
 
@@ -328,7 +328,7 @@ Foreign entities are never deleted (0023 §1). The target's local assertions abo
 
 **Who it targets.**
 
-- An account, by default together with its subsidiaries ([0024](../decisions/0024-subsidiary-accounts.md) §1), so that a spammer's bots go with it. Temporary accounts are accounts.
+- An account, by default together with its subsidiaries ([0024](../decisions/0024-subsidiary-accounts.md) §1), so that a spammer's bots go with it. Temporary accounts are accounts. A record whose author is hidden on it is not the account's here, as in a rollback ([09](09-security-and-moderation.md) §6.7; [0117](../decisions/0117-rollback.md) A8): it is neither listed nor undone, since the list would tell whose it is, and a page whose latest record is one is listed as edited since.
 - Alternatively a **change tag**. An `oauth:{slug}` tag ([0025](../decisions/0025-oauth-server.md) §4) cleans up after a tool that misbehaved.
 - IP addresses are private state ([0016](../decisions/0016-permissions-and-access-control.md) §3) and are not a target.
 
@@ -429,12 +429,12 @@ The `records` format of §4.4 is the second format the page offers.
 
 ### 4.4 The `records` export
 
-*Sources: [0047](../decisions/0047-special-pages.md) §8.2.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) A80; [0047](../decisions/0047-special-pages.md) §8.2.*
 
 **The `records` format is verifiable.**
 
 - It contains the selected pages' and local entities' records from `pages` and `local`, each with an inclusion proof against the latest checkpoint. It also carries that checkpoint and the key-chain records needed to check it ([0006](../decisions/0006-log-integrity-and-erasure.md) §9; [01](01-log-and-records.md)).
-- A part withheld from the viewer appears as its commitment only, as an erased part does, so every proof still verifies.
+- A part withheld from the viewer appears as its commitment only, as an erased part does, so every proof still verifies. The `basis` of an `erase` record is withheld from every viewer, since an export is made to be handed on ([09](09-security-and-moderation.md) §6.6; [0006](../decisions/0006-log-integrity-and-erasure.md) A80).
 - `log`-partition records are left out, because the `log` partition is internal (0023 §7).
 - A selected record newer than its partition's latest checkpoint is left out and listed as pending, since checkpoints are signed by the instance's signer and not on request; the reader then knows what the export lacks and why ([0047](../decisions/0047-special-pages.md) A30).
 - It is one canonical-CBOR document, selected as the XML export is: titles, with or without history ([0047](../decisions/0047-special-pages.md) A30).

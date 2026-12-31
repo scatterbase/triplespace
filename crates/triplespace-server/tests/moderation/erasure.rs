@@ -4,6 +4,9 @@
 //! told, and the erasure is a log event.
 
 use super::battery::conditional;
+use super::erasure_copies::{close, title_of};
+use super::moves::{moderated, save};
+use super::waits::page_id;
 use super::*;
 
 /// Runs the projection worker until no queued work is left: composition, resolution and
@@ -1385,6 +1388,112 @@ async fn a_thread_erased_whole_is_gone() {
     rebuilds_alike(&database).await;
 }
 
+/// 09 §6.6; 16 §6.1 (0006 A81): the records of a thread erased whole are told of as those of
+/// a page are. A feed says that each is erased and whose it was, the thread by its ID, and
+/// no more; a thread closed to outsiders by a restriction of its own is in no feed they
+/// read, and each of its records is its leaf alone. No answer has the thread's title, its
+/// text or its authors, and the lists of the Action API leave its records out.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_erased_threads_records_are_told_of_as_a_pages() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, _app, mut alice, token, mut anon) = moderated("erasethreadtold").await;
+    let parts = json!(["content", "text", "comment", "attestation"]);
+    let whole = json!({"reason": "privacy", "authority": "ticket:12", "token": token,
+        "parts": parts});
+    for text in ["One.", "Two.", "Three."] {
+        save(&mut alice, &token, "Project:Told", text).await;
+    }
+    let page = page_id(&mut alice, "Project:Told").await;
+    let (open, posts, _) = a_thread(&mut alice, &token).await;
+    let (closed, closed_posts, _) = a_thread(&mut alice, &token).await;
+    let title = title_of(&mut alice, closed).await;
+    close(&mut alice, &token, &title).await;
+    let mut closed_at = Vec::new();
+    for revid in closed_posts {
+        closed_at.push(record_of(&mut alice, revid).await);
+    }
+    for id in [page, open, closed] {
+        let r = erase_subject(&mut alice, &format!("/page/{id}"), whole.clone()).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+
+    let secret = |answer: &Value, what: &str| {
+        for word in ["A subject", "First post", "A libel", "A reply"] {
+            assert!(!answer.to_string().contains(word), "{what}: {answer}");
+        }
+    };
+    // Each erased row of a target, but for what is its own.
+    let told = async |c: &mut Client, id: u64| -> Vec<Value> {
+        let feed = c
+            .rest("GET", &format!("/activity?target=page:{id}"), None)
+            .await;
+        assert_eq!(feed.status, StatusCode::OK, "{}", feed.body);
+        secret(&feed.body, "its rows");
+        let rows = feed.body["rows"].as_array().expect("rows").iter();
+        let erased = rows.filter(|r| r["kind"] == "erased").map(|r| {
+            assert_eq!(r["target"], json!({"kind": "page", "id": id.to_string()}));
+            let mut r = r.clone();
+            for own in ["record", "revid", "target", "time"] {
+                r.as_object_mut().unwrap().remove(own);
+            }
+            r
+        });
+        erased.collect()
+    };
+    let of_page = told(&mut anon, page).await;
+    assert_eq!(of_page.len(), 3);
+    assert_eq!(told(&mut anon, open).await, of_page);
+    assert_eq!(told(&mut anon, closed).await, Vec::<Value>::new());
+    assert_eq!(told(&mut alice, closed).await, of_page);
+
+    let feed = anon.rest("GET", "/activity?limit=100", None).await.body;
+    secret(&feed, "the tenant's feed");
+    let listed: Vec<u64> = feed["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter_map(|r| r["revid"].as_u64())
+        .collect();
+    assert!(posts.iter().all(|p| listed.contains(p)), "{listed:?}");
+    assert!(
+        closed_posts.iter().all(|p| !listed.contains(p)),
+        "{listed:?}"
+    );
+    for (partition, offset) in closed_at {
+        let r = anon
+            .rest("GET", &format!("/record/{partition}/{offset}"), None)
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert!(r.body["leaf"].is_string(), "{}", r.body);
+        assert!(r.body["header"].is_null(), "{}", r.body);
+    }
+    for (list, ask) in [
+        ("recentchanges", "rclimit=max&rcprop=ids%7Ctitle%7Cuser"),
+        ("usercontribs", "uclimit=max&ucuser=Alice"),
+        ("logevents", "lelimit=max"),
+    ] {
+        let r = anon.api(&format!("action=query&list={list}&{ask}")).await;
+        secret(&r, list);
+        let entries = r["query"][list].as_array().expect("a list");
+        assert!(!entries.is_empty(), "{r}");
+        for entry in entries {
+            let of = entry["revid"].as_u64().unwrap_or_default();
+            assert!(!posts.contains(&of) && !closed_posts.contains(&of), "{r}");
+        }
+    }
+    for id in [open, closed] {
+        for path in ["/page/{id}", "/page/{id}/history", "/thread/{id}"] {
+            let r = anon
+                .rest("GET", &path.replace("{id}", &id.to_string()), None)
+                .await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}: {}", r.body);
+        }
+    }
+}
+
 /// 03 §4.8; 01 §5.3 (0019 A44; 0006 A64): a talk page stands while any thread's record
 /// names it, a thread that has since moved away included. With the only thread still on
 /// it erased whole, the talk page lists nothing and keeps its row, set back to the newest
@@ -1937,7 +2046,7 @@ async fn mirror_records(database: &str, key: &str) -> Vec<(i64, bool)> {
 }
 
 /// The tenant's partition of a name.
-async fn partition_named(db: &tokio_postgres::Client, name: &str) -> u64 {
+pub(super) async fn partition_named(db: &tokio_postgres::Client, name: &str) -> u64 {
     let p: i64 = db
         .query_one(
             "SELECT partition FROM log.partition WHERE tenant = $1 AND name = $2",

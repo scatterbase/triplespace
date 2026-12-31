@@ -842,6 +842,13 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
             &[&epoch],
         )
         .await?;
+    // No export file kept from before the restore is served after it (03 §9.9). A
+    // migration that takes such files back runs here before the log is loaded, and finds
+    // no record to take them back for.
+    triplespace_projections::export_epoch::void(&client, "")
+        .await
+        .map_err(anyhow::Error::msg)
+        .context("the export epoch")?;
     // The rebuild left no deltas and nothing shown (03 §4.11): every stream that was on
     // starts a new epoch and records its graphs again before it serves.
     client

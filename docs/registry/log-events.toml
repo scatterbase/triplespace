@@ -235,10 +235,10 @@ sources = "0011 §6.1, §7"
 
 [[event]]
 events = ["erase/erase"]
-from = "An `erase` record in any partition, the erasures of file deletion and takedown included"
-parameters = "The reason class and the authority reference ([01](01-log-and-records.md) §5.1)"
-visible_to = "Everyone; the reason class and authority reference are visible to holders of `ts-viewerasures` ([09](09-security-and-moderation.md) §6.6)"
-sources = "0011 §6.1, §7; 0039 §16; 0040 §7"
+from = "An `erase` record in any partition, the erasures of file deletion and takedown included; built for one in `local` or `pages`, and one in another partition has no event ([01](01-log-and-records.md) §5.3)"
+parameters = "What was erased: `offsets` or `key`, and `parts`. The reason class and the authority reference ([01](01-log-and-records.md) §5.1) for whoever may see them, which is not built: the event has neither, for anyone"
+visible_to = "Everyone; the reason class and authority reference are visible to holders of `ts-viewerasures`, who read them in the `erase` record itself ([09](09-security-and-moderation.md) §6.6)"
+sources = "0006 A80; 0011 §6.1, §7; 0016 A58; 0039 §16; 0040 §7"
 
 [[event]]
 events = ["job/start", "job/finish", "job/fail", "job/revert", "job/interrupt"]

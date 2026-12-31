@@ -13,7 +13,7 @@ use super::*;
 const LIBEL: &str = "zz9putback";
 
 /// The instance of [`moderated`], with Bob, an editor, and his token.
-async fn with_bob(name: &str) -> (String, App, Client, String, Client, String, Client) {
+pub(super) async fn with_bob(name: &str) -> (String, App, Client, String, Client, String, Client) {
     let (database, app, alice, token, anon) = moderated(name).await;
     let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
     let bobs = bob.csrf().await;
@@ -29,7 +29,7 @@ pub(super) fn again(c: &Client) -> Client {
 }
 
 /// `action=rollback` of Bob's edits to `title`.
-async fn roll_back(c: &mut Client, title: &str) -> Value {
+pub(super) async fn roll_back(c: &mut Client, title: &str) -> Value {
     let t = c.api("action=query&meta=tokens&type=rollback").await;
     let token = t["query"]["tokens"]["rollbacktoken"]
         .as_str()
@@ -44,7 +44,7 @@ async fn roll_back(c: &mut Client, title: &str) -> Value {
 }
 
 /// The latest text of a page as `c` is shown it.
-async fn latest(c: &mut Client, title: &str) -> Option<String> {
+pub(super) async fn latest(c: &mut Client, title: &str) -> Option<String> {
     let r = c
         .api(&format!(
             "action=query&prop=revisions&titles={}&rvprop=content&rvslots=main&rvlimit=1",

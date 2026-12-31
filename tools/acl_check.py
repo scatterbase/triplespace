@@ -2148,7 +2148,9 @@ def erasure(x):
     """`POST /record/{partition}/{offset}/erase` (01 §5; 0006 A38): refused without `ts-erase`,
     a sysop included; the owner in `suppress` erases an old revision's text, comment and
     attestation, which then reach no one, while the history keeps the revision; the latest
-    revision's text is refused; the `erase/erase` event is listed without its authority."""
+    revision's text is refused; the `erase/erase` event is listed without its authority, and
+    the `erase` record says why it was made to a holder of `ts-viewerasures` alone (09 §6.6;
+    0006 A80; 0016 A58)."""
     a, b, anon = x.alice, x.bob, x.anon
     first = a.post(action="edit", title="Project:Erasable", text="Erasable first text",
                    summary="erasable libel", token=a.token())
@@ -2165,6 +2167,7 @@ def erasure(x):
         return f"/record/{rec['partition']}/{rec['offset']}/erase"
 
     path, top = record(rev), record(latest)
+    made = {}
     must("before the erasure, anyone reads the old revision's text and summary",
          anon.api(action="query", prop="revisions", rvprop="ids|comment|content", rvlimit=10,
                   titles="Project:Erasable"), "erasable libel")
@@ -2172,8 +2175,9 @@ def erasure(x):
     deny("anonymous erases a revision", anon.rest("POST", path, body))
     deny("sysop outside suppress erases a revision", b.rest("POST", path, {**body, "token": b.token()}))
     with suppressor(a):
-        must("owner in suppress erases the old revision", a.rest("POST", path, {**body, "token": a.token()}),
-             "attestation")
+        r = a.rest("POST", path, {**body, "token": a.token()})
+        if must("owner in suppress erases the old revision", r, "attestation"):
+            made = r[1]["erase"]
         deny("owner in suppress erases the latest revision's text",
              a.rest("POST", top, {**body, "parts": ["text"], "token": a.token()}))
     for who in (anon, b, a):
@@ -2187,6 +2191,22 @@ def erasure(x):
     log = anon.api(action="query", list="logevents", letype="erase", lelimit=50)
     must("the erasure is a log event", log, "\"erase\"")
     absent("the erasure's authority is ts-viewerasures'", log, ["acl-ticket-77"])
+    # The erasure's own record: that it is there and what it erased are everyone's, and why
+    # is not. The bytes, which cannot say that a part is hidden, give it to nobody.
+    if made:
+        erasure_record = f"/record/{made['partition']}/{made['offset']}"
+        r = anon.rest("GET", erasure_record)
+        must("anyone reads what the erasure's record erased", r, "\"targets\"")
+        must("anyone is told that why is kept", r, "\"basis\"")
+        absent("the erasure's record does not say why (anon)", r, ["acl-ticket-77", "\"legal\""])
+        r = b.rest("GET", erasure_record)
+        must("a sysop, who holds ts-viewerasures, reads why", r, "acl-ticket-77")
+        must("the owner reads why", a.rest("GET", erasure_record), "acl-ticket-77")
+        for who in (anon, a):
+            r = who.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0{erasure_record}",
+                          headers={"Accept": "application/cbor"}).content.decode("latin-1")
+            must(f"the erasure's record is read as bytes ({who.name})", {"bytes": r}, "attestation")
+            absent(f"the record's bytes say why to no one ({who.name})", r, ["acl-ticket-77"])
     # By subject (0006 A39): a page and an entity, every revision, refused without
     # `ts-erase`; with it, the page is gone for everyone and its text with it.
     a.edit("Project:Erasable whole", "Erasable whole libel")

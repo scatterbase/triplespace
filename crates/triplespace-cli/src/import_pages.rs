@@ -19,7 +19,7 @@ use scatter_ingest::write::Attestation;
 use triplespace_api_ingest::import::{census, ensure_accounts, import_pages_then, issuer_for};
 use triplespace_api_ingest::talk_import::{self, Authors, TalkContext};
 
-use crate::common::{connect, farm_of, now, store};
+use crate::common::{connect, farm_of, now, store_to_fill};
 
 /// `import`.
 #[derive(Debug, Args)]
@@ -222,7 +222,7 @@ async fn run_boxed(args: Import) -> Result<()> {
         accounts: &accounts,
         prefix: &args.source,
     };
-    let (store, pipeline) = store(&args.database, &farm)?;
+    let (store, pipeline) = store_to_fill(&args.database, &farm, Some(&args.tenant)).await?;
     let t = now();
     if let Some(i) = &issuer {
         let n = ensure_accounts(
@@ -290,7 +290,7 @@ async fn run_boxed(args: Import) -> Result<()> {
                 options: &wiki.options,
             };
             let counts =
-                talk_import::convert_all(&store, &pipeline, &ctx, talk_pages.into_iter(), now())
+                talk_import::convert_all(&store, &pipeline, &ctx, talk_pages.into_iter(), t)
                     .await
                     .map_err(|e| {
                         scatter_ingest::IngestError::Store(format!(

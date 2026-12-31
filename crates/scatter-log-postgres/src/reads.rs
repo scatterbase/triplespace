@@ -1,6 +1,6 @@
 //! The narrow reads of `log.record` that other crates make: the highest revision ID of a
-//! key, the newest header of a key, the keys in a range, the page ID a key carries, a
-//! leaf, the records whose key has a prefix (22 §1.2 rule 13; 0006 A62).
+//! key, the newest header of a key, the keys in a range, the keys erased, the page ID a key
+//! carries, a leaf, the records whose key has a prefix (22 §1.2 rule 13; 0006 A62).
 //!
 //! Each checks the partition's hash function in the statement that reads, as the log
 //! store's own reads do (01 §1.2; 0006 A61): the registry's row is the statement's root
@@ -17,6 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use scatter_log::body::CONTENT;
 use scatter_log::hash::Hash;
 use scatter_log::header::Header;
 use scatter_log::record::Record;
@@ -144,31 +145,121 @@ pub async fn latest_header<C: PgClient>(
     }
 }
 
-/// The offset and payload type of the newest record under `key` in the partition, and the
-/// mask of its erased parts ([`crate::log::erased_mask`]).
+/// The offset of the newest record under `key` in the partition, where none of the records
+/// under it has its content part any more and one of them is of a type in `payloads`. A page
+/// or a thread was then erased whole; an entity may have lost its change sets one at a time,
+/// which this does not tell. A key that has records of other types alone, and one that has
+/// none, was not. The first record found that has its content answers for a key that
+/// stands, so a long history costs no more than a short one.
 ///
 /// # Errors
 ///
 /// The database's, or a hash function this release does not compute.
-pub async fn latest_erased<C: PgClient>(
+pub async fn erased_whole<C: PgClient>(
     client: &C,
     partition: u64,
     key: &str,
-) -> Result<Option<(u64, String, i16)>, StoreError> {
+    payloads: &[&str],
+) -> Result<Option<u64>, StoreError> {
+    let content = crate::log::erased_mask([CONTENT]);
     let rows = query(
         client,
-        "SELECT p.name, p.hash, r.\"offset\", r.payload_type, r.erased FROM log.partition p
-           LEFT JOIN LATERAL (SELECT \"offset\", payload_type, erased FROM log.record
+        "SELECT p.name, p.hash, r.\"offset\" FROM log.partition p
+           LEFT JOIN LATERAL (SELECT \"offset\" FROM log.record
                                WHERE partition = $1 AND key = $2
-                               ORDER BY \"offset\" DESC LIMIT 1) r ON true
+                               ORDER BY \"offset\" DESC LIMIT 1) r
+             ON NOT EXISTS (SELECT 1 FROM log.record
+                             WHERE partition = $1 AND key = $2 AND erased & $3 = 0)
+            AND EXISTS (SELECT 1 FROM log.record
+                         WHERE partition = $1 AND key = $2 AND payload_type = ANY($4))
           WHERE p.partition = $1",
-        &[&partition_to_db(partition), &key],
+        &[&partition_to_db(partition), &key, &content, &payloads],
     )
     .await?;
-    match checked(rows, int(2))?.first() {
-        Some(r) => Ok(Some((from_db(r.get(2))?, r.get(3), r.get(4)))),
-        None => Ok(None),
-    }
+    checked(rows, int(2))?
+        .first()
+        .map(|r| from_db(r.get(2)))
+        .transpose()
+}
+
+/// Whether a record of the payload type that was appended at one of `times` (µs since the
+/// epoch) has lost its content part. It reads the whole partition where none has, as no
+/// index tells the erased.
+///
+/// # Errors
+///
+/// The database's, or a hash function this release does not compute.
+pub async fn erased_at<C: PgClient>(
+    client: &C,
+    partition: u64,
+    payload: &str,
+    times: &[u64],
+) -> Result<bool, StoreError> {
+    let times = times
+        .iter()
+        .map(|t| to_db(*t))
+        .collect::<Result<Vec<i64>, _>>()?;
+    let content = crate::log::erased_mask([CONTENT]);
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, (SELECT \"offset\" FROM log.record
+                                  WHERE partition = $1 AND payload_type = $2 AND appended_at = ANY($3)
+                                    AND erased & $4 <> 0 LIMIT 1)
+           FROM log.partition p WHERE p.partition = $1",
+        &[&partition_to_db(partition), &payload, &times, &content],
+    )
+    .await?;
+    Ok(!checked(rows, int(2))?.is_empty())
+}
+
+/// Whether a record of the payload type is at offset `from` of the partition or after it.
+///
+/// # Errors
+///
+/// The database's, or a hash function this release does not compute.
+pub async fn appended_since<C: PgClient>(
+    client: &C,
+    partition: u64,
+    payload: &str,
+    from: u64,
+) -> Result<bool, StoreError> {
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, (SELECT \"offset\" FROM log.record
+                                  WHERE partition = $1 AND \"offset\" >= $3 AND payload_type = $2
+                                  ORDER BY \"offset\" LIMIT 1)
+           FROM log.partition p WHERE p.partition = $1",
+        &[&partition_to_db(partition), &payload, &to_db(from)?],
+    )
+    .await?;
+    Ok(!checked(rows, int(2))?.is_empty())
+}
+
+/// The records of the payload type at offset `from` of the partition or after it, in offset
+/// order: what a reader of a view that has read the partition up to `from` does not find
+/// there.
+///
+/// # Errors
+///
+/// The database's, or a hash function this release does not compute.
+pub async fn of_payload_from<C: PgClient>(
+    client: &C,
+    partition: u64,
+    payload: &str,
+    from: u64,
+) -> Result<Vec<Record>, StoreError> {
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, r.\"offset\", r.header, r.body FROM log.partition p
+           LEFT JOIN log.record r ON r.partition = $1 AND r.\"offset\" >= $3 AND r.payload_type = $2
+          WHERE p.partition = $1 ORDER BY r.\"offset\"",
+        &[&partition_to_db(partition), &payload, &to_db(from)?],
+    )
+    .await?;
+    checked(rows, int(2))?
+        .iter()
+        .map(|r| record_from(r.get(3), r.get(4)))
+        .collect()
 }
 
 /// The keys of the records at offsets `from` up to `to`, each once.
@@ -399,8 +490,8 @@ pub async fn highest_numbered<C: PgClient>(
 }
 
 /// The rows of some partitions' records, as a part of another crate's statement (22 §1.2
-/// rule 13; 0129 §1): each record's `partition`, `"offset"`, `payload_type`, `key` and
-/// `page_id`.
+/// rule 13; 0129 §1): each record's `partition`, `"offset"`, `payload_type`, `key`,
+/// `page_id` and `body`, its canonical bytes.
 ///
 /// It is not text. It has no `Display`, `Deref` or `AsRef<str>`, and nothing returns its
 /// SQL: a statement holds it only inside [`Slice::query`], which runs the statement and
@@ -457,7 +548,7 @@ impl Slice {
         Self {
             partitions,
             records: format!(
-                "(SELECT r.partition, r.\"offset\", r.payload_type, r.key, r.page_id FROM log.record r
+                "(SELECT r.partition, r.\"offset\", r.payload_type, r.key, r.page_id, r.body FROM log.record r
           WHERE r.partition = ANY(${partitions})
             AND (${from}::bigint IS NULL OR r.\"offset\" >= ${from})
             AND (${to}::bigint IS NULL OR r.\"offset\" < ${to})

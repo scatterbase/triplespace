@@ -46,6 +46,7 @@ const COUNTS: &[(&str, &str)] = &[
     ("created", "ts-job-count-created"),
     ("merged", "ts-job-count-merged"),
     ("unchanged", "ts-job-count-unchanged"),
+    ("erased", "ts-job-count-passed-over"),
     ("rejected", "ts-job-count-rejected"),
     ("adopted", "ts-job-count-adopted"),
     ("tombstoned", "ts-job-count-tombstoned"),

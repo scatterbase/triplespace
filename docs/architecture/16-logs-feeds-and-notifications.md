@@ -227,7 +227,7 @@ This is the one table of every log type and action the ADRs name, generated from
 | `retention/set` | A `retain` operation | The old and new policies | Everyone | 0011 §6.1, §7 |
 | `retention/apply` | The record the entity projection writes in a tenant's partition, under the instance attestation with an authority record, when it applies that tenant's retention policy to an entity an upstream tombstone removed ([05](05-providers-and-ingest.md) §2.1); a tier-3 job, one event per tenant and entity | The policy applied (`retain`, `cascade` or `orphan`) and the provider's tombstone | Everyone | 0002 §5 |
 | `convert/convert` | A `convert` operation | The local ID that was minted | Everyone | 0011 §6.1, §7 |
-| `erase/erase` | An `erase` record in any partition, the erasures of file deletion and takedown included | The reason class and the authority reference ([01](01-log-and-records.md) §5.1) | Everyone; the reason class and authority reference are visible to holders of `ts-viewerasures` ([09](09-security-and-moderation.md) §6.6) | 0011 §6.1, §7; 0039 §16; 0040 §7 |
+| `erase/erase` | An `erase` record in any partition, the erasures of file deletion and takedown included; built for one in `local` or `pages`, and one in another partition has no event ([01](01-log-and-records.md) §5.3) | What was erased: `offsets` or `key`, and `parts`. The reason class and the authority reference ([01](01-log-and-records.md) §5.1) for whoever may see them, which is not built: the event has neither, for anyone | Everyone; the reason class and authority reference are visible to holders of `ts-viewerasures`, who read them in the `erase` record itself ([09](09-security-and-moderation.md) §6.6) | 0006 A80; 0011 §6.1, §7; 0016 A58; 0039 §16; 0040 §7 |
 | `job/start`, `job/finish`, `job/fail`, `job/revert`, `job/interrupt` | Job records in the local log, or the instance `log` for an instance job (§2.2); `job/interrupt` is written by a later load about an earlier one whose process died | The job's source, version, mode and outcome counts; for a batch, `batch`, the hash of its value; for `job/interrupt`, `by`, the job that noticed; for a revert, `reverts`, the job reverted, and the records skipped. Why the job is run is the comment of its `job/start`, shown with the job and not in the feed ([09](09-security-and-moderation.md) §9.5) | Everyone | 0011 §6.1, §7, A36; 0035 §2; 0104 §1, §3, §7; 0126 A60 |
 | `job/rejected-lines` | A job that rejected lines of its input, before its finish record (§2.2) | `rejects`: the first hundred rejected lines, each with its line number, its match key and the reason | Everyone | 0126 A32 |
 | `job/reject`, `job/close` | A holder of `ts-revertjob` rejecting a batch or a running job, after which writes naming the batch are refused; a batch's submitter closing it, or a batch idle for `batches.idle_close` being closed (§2.2) | `reason`; for `job/reject`, whether a revert was started and its job; for `job/close`, `idle` where the batch closed itself | Everyone | 0104 §2, §7 |
@@ -254,7 +254,7 @@ A log type with no row in the type table of [02](02-graphs-rdf-and-query.md) §5
 
 ### 3.1 One row shape
 
-*Sources: [0012](../decisions/0012-api-requirements.md) §3; [0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) A9.*
+*Sources: [0012](../decisions/0012-api-requirements.md) §3; [0016](../decisions/0016-permissions-and-access-control.md) A58; [0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) A9.*
 
 History, recent changes, contributions and the log all use one row shape in the REST API. Its table is `view.activity` ([03](03-storage-caches-and-search.md) §4.6).
 
@@ -277,7 +277,7 @@ History, recent changes, contributions and the log all use one row shape in the 
 | `size`, `delta` | [0012](../decisions/0012-api-requirements.md) §2.4 |
 | `changes` | For syncs: the summary of [0012](../decisions/0012-api-requirements.md) §2.2 |
 | `correction` | For corrections: the state in [0003](../decisions/0003-statement-ui.md) §4 (active, redundant or dangling) |
-| `visibility` | Which fields are hidden. For `erased` rows, the reason class, if the viewer holds `ts-viewerasures` ([09](09-security-and-moderation.md) §6.6). |
+| `visibility` | Which fields are hidden. For `erased` rows, the reason class, if the viewer holds `ts-viewerasures` ([09](09-security-and-moderation.md) §6.6). The reason class is not built: no row gives it to anyone, and a holder reads it in the `erase` record, by `GET /record/{partition}/{offset}` ([0016](../decisions/0016-permissions-and-access-control.md) A58). |
 | `links` | Diff, history, job, and upstream URLs |
 
 An adopted revision is an `edit` row at its source time, with the `bot` flag, the `job:{id}` tag and an `adopt` tag, and `new` set on its page's first revision ([0035](../decisions/0035-adopting-a-wikibase.md) §6; §2.2); a fork's `create` is an `edit` with `new` set ([0054](../decisions/0054-forking-a-mirrored-page.md) §1). The routes that serve the row are in [18](18-api.md).

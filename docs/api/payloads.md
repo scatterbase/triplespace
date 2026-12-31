@@ -69,9 +69,13 @@ and a type may declare more after them:
 | 1 | `comment` | The edit summary or reason, one text string, or `null` |
 | 2 | `attestation` | Who is responsible and how (§2.3) |
 
+The parts a type adds follow from index 3, and are named with the type (§6, §7, §9).
+
 Each part is `[salt, bytes]`: a 16-byte random salt and the part's canonical CBOR as a
 byte string. An erased part is `[null, leaf]`, the leaf being the 32-byte hash the part
-had.
+had. A part a reader may not read is written the same way in what that reader is given
+(01 §8.2). The salt goes with the part in both cases, so the leaf confirms no guess at it,
+however short the part is.
 
 ```
 leaf_i     = SHA-256(0x04 ‖ i ‖ salt_i ‖ bytes_i)        i as one byte
@@ -385,7 +389,7 @@ actor key, a job ID) or `null`.
 | `target` | `{kind, …}`: `entity {id}`, `page {id}`, `actor {key}`, `job {id}`, `record {partition, offset, revid?}`, or `null` when hidden or unresolvable (0011 §3) |
 | `upstream_logid` | Provider logs only |
 | `params` of a `job/start` | `source`, `version` (or `snapshot`), `mode`, `graph`, `adapter` and `args`, the job line's fields (§3) plus the adapter version; `view.job` is projected from them. The submitter's `summary`, or a revert's or a Nuke's `reason`, is not among them: it is the record's comment part, which the job's page shows and the log does not (0126 A60; 0118 A35) |
-| `params` of a `job/finish` | `counts` by outcome (`created`, `merged`, `unchanged`, `rejected`, and where non-zero `adopted`, `tombstoned`, `cleared` — keyed entities and `deletion = clear` entities cleared with an empty `put` — and `other`), `hash_mismatches` by value type (0011 §6.3), `checkpoint` (the signed note, whose second line is the tree size), `sweep` (`count`, `threshold`) for a `snapshot` job, `rejects`: the first 100 rejected lines, each `{line, match?, reason}`, for the job page (0010 §9), the full rejects file being the job's own (`triplespace sync` prints every reject and writes them with `--rejects`) — a mirror sync has no batch lines, so its rejects are numbered in arrival order and `reason` opens with the upstream ID (`Q21: … is not a valid domain key`, 0009 §9); an adoption adds `floors` (0035 §4) and `accounts`, the actor records it wrote |
+| `params` of a `job/finish` | `counts` by outcome (`created`, `merged`, `unchanged`, `rejected`, and where non-zero `adopted`, `tombstoned`, `cleared` — keyed entities and `deletion = clear` entities cleared with an empty `put` —, `other`, and an adoption's `erased`: those of the `unchanged` it passed over because of an erasure here, 0035 A17), `hash_mismatches` by value type (0011 §6.3), `checkpoint` (the signed note, whose second line is the tree size), `sweep` (`count`, `threshold`) for a `snapshot` job, `rejects`: the first 100 rejected lines, each `{line, match?, reason}`, for the job page (0010 §9), the full rejects file being the job's own (`triplespace sync` prints every reject and writes them with `--rejects`) — a mirror sync has no batch lines, so its rejects are numbered in arrival order and `reason` opens with the upstream ID (`Q21: … is not a valid domain key`, 0009 §9); an adoption adds `floors` (0035 §4) and `accounts`, the actor records it wrote |
 | `params` of a `job/fail` | `error`: the refusal code or message |
 | `params` of a `job/interrupt` | `by`: the later load of the same source and graph that found this job still running, its process dead (0011 A36) |
 
@@ -407,21 +411,47 @@ In any partition, with no key, whatever it names: an edit's base offset is check
 the newest record under a key (0006 §7, §8, A39; 0015 §1). Erasing a page's revisions, it
 carries the page ID (header field 9).
 
+It has four parts, so that what was erased can be shown without why (0006 A80):
+
+| # | Part | Holds |
+|---|---|---|
+| 0 | `content` | What was erased: `targets` and `parts` |
+| 1 | `comment` | The public reason, one text string, or `null` |
+| 2 | `attestation` | Who erased |
+| 3 | `basis` | Why, for holders of `ts-viewerasures` alone: `reason` and `authority` |
+
+The content, and the basis beside it:
+
 ```json
-{"targets": {"offsets": [41, 42]}, "parts": ["attestation"], "reason": "privacy", "authority": "ticket:4411"}
-{"targets": {"key": "local:42"}, "reason": "privacy", "authority": "vanish"}
-{"targets": {"offsets": [9]}, "parts": ["content"], "reason": "upstream", "authority": "wikidatawiki:logid:123456"}
+{"targets": {"offsets": [41, 42]}, "parts": ["attestation"]}     {"reason": "privacy", "authority": "ticket:4411"}
+{"targets": {"key": "Q42"}}                                      {"reason": "legal", "authority": "ticket:4412"}
+{"targets": {"offsets": [9]}, "parts": ["content"]}              {"reason": "upstream", "authority": "wikidatawiki:logid:123456"}
 ```
 
-| Field | Meaning |
-|---|---|
-| `targets` | `{offsets: […]}` in this partition, or `{key}` for every record with that key before this one |
-| `parts` | The parts erased: `content`, `comment`, `attestation`, and any a type adds (`text`, `wikitext`, `html`); absent means all |
-| `reason` | `legal`, `privacy`, `upstream`, `operational`, or a class `site` configuration adds |
-| `authority` | A reference, as text: a ticket, a notice, an upstream log ID, or for an instance act the authority record `{partition}:{offset}` |
+| Field | In | Meaning |
+|---|---|---|
+| `targets` | `content` | `{offsets: […]}` in this partition, or `{key}` for every record with that key before this one |
+| `parts` | `content` | The parts erased: `content`, `comment`, `attestation`, and any a type adds that may be erased (`text`, `wikitext`, `html`); absent means all. It never names `basis`, which nothing erases |
+| `reason` | `basis` | `legal`, `privacy`, `upstream`, `operational`, or a class `site` configuration adds |
+| `authority` | `basis` | A reference, as text: a ticket, a notice, an upstream log ID, or for an instance act the authority record `{partition}:{offset}`. It should hold no personal data |
 
-The comment part holds the public reason; the attestation names who erased. The reason
-class and authority are shown to `ts-viewerasures` only (0016 §6).
+**The form before** (0006 A80). An `erase` record written before the basis had a part has
+the three standard ones, with `reason` and `authority` in the content beside `targets` and
+`parts`:
+
+```json
+{"targets": {"offsets": [41, 42]}, "parts": ["attestation"], "reason": "privacy", "authority": "ticket:4411"}
+```
+
+Both forms are read, and the first is written. The number of parts tells them apart: part 3
+holds the basis where there is one, and the content does where there is not.
+
+**What is shown of it** (09 §6.6; 0016 A58). The part that holds the basis is `[null, leaf]`
+in every export, dump bundle and `records` export and in the bytes of `GET /record`, whoever
+asks. So a record of the form before is read there with no content, and what it erased is
+known from the parts that are gone. `GET /record` as JSON gives that part to a holder of
+`ts-viewerasures`, with the state `hidden`. A reader that finds no basis reads the rest of
+the record as it stands.
 
 ## 7. `scatter:v0/upstream-revision`
 
@@ -469,9 +499,9 @@ can erase it (0088 §7).
 | `scatter:v0/task` | `pages` | `scatter-tasks` | 0061 §5 |
 | `scatter:v0/derivation` (four parts: + `evidence`) | `derived/{source}` | `triplespace-extraction` | 0071 §3 |
 
-Each follows §1–2 and adds its parts after the three standard ones. Only
-`scatter:v0/page` and `scatter:v0/thread` are written so far; none of the others is on the first
-milestone's path. `scatter:v0/upstream-revision` is §7.
+Each follows §1–2 and adds its parts after the three standard ones. Of these
+`scatter:v0/page`, `scatter:v0/thread` and `scatter:v0/upload` are written so far.
+`scatter:v0/upstream-revision` is §7, and the part `scatter:v0/erase` adds is in §6.
 
 ### 9.1 `scatter:v0/page`
 
@@ -573,12 +603,19 @@ An **export bundle** (0006 §9) is a directory that is itself a `segments` root:
                     "name": "local", "origin": "…", "size": …, "root": …, "checkpoints": …, "manifests": …}]}
   keys.seg         the `key:` records of the signing config partition, as a CBOR sequence of records
   extract.cbor     the records those of the bundle rest on that it does not hold, if any
+  withheld.cbor    what an export left out, if anything
   {partition}/     the partition's segments, checkpoints.seg and manifests.seg
 ```
 
 `size` and `root` are the partition's tree head as the bundle holds it, and `checkpoints` and
 `manifests` how many of each: a bundle whose files hold anything else is not opened (0103 A13,
 A22).
+
+`withheld.cbor` (01 §8.2; 0006 A30) is a map from each partition to what was left out of it,
+`{partition: [[offset, [part, …]], [offset, null], …]}`: the parts of a record, each kept as
+its leaf, or `null` for a record kept as its own leaf alone. An `erase` record is listed
+there with the part that holds its basis (§6). Only a bundle whose `scope` is `export`
+withholds: `verify` reports a list in any other, and it accounts for nothing (0006 A81).
 
 `extract.cbor` (01 §8.5; 0006 A76) is there where the bundle needs one, and `bundle.cbor`
 then states its SHA-256 as `extract`: a bundle whose file is lost or is not that one is not
@@ -606,8 +643,8 @@ stand after it (§4). `verify` (0006 §9) checks
 level 1 — gapless offsets, headers that name their partition and offset, the tree head
 over every leaf, every checkpoint's origin, signature, root and consistency with the one
 before it, every manifest against its segment, and the chain — and level 2 — every body
-against its commitment, every erased part against an `erase` record (§6) in the same
-partition, every client signature against the key its actor held when the record was
+against its commitment, every erased part against an `erase` record (§6) after it in the same
+partition, or one whose content the export withheld (01 §8.3), every client signature against the key its actor held when the record was
 appended, every instance attestation against a key that was the instance's then, by the key
 chain in the tenant's own `config` where the bundle holds it (01 §8.3), and every authority
 an attestation cites against the record itself, from the partitions or from `extract.cbor`.

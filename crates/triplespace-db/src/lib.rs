@@ -437,6 +437,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0099_hidden_posts",
         sql: include_str!("../migrations/0099_hidden_posts.sql"),
     },
+    Migration {
+        name: "0100_erasure_basis",
+        sql: include_str!("../migrations/0100_erasure_basis.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

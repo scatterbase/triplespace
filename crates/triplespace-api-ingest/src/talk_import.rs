@@ -9,7 +9,10 @@
 //! or request, because the thread writer lives above the ingester (22 §1.2). A talk page
 //! is converted once: a page whose threads already carry its `imported_from.page` is
 //! skipped, wherever they are homed now, so a re-run converts nothing twice and brings
-//! back nothing that was erased of the first (0126 A67).
+//! back nothing that was erased of the first (0126 A67). A thread erased whole no longer
+//! says which page it came from, so a page whose threads all were is one the tenant does
+//! not know. An import converts it as one not seen before (0126 A67); an adoption leaves
+//! it where the thread was an earlier adoption's, and says so (0035 A17).
 //!
 //! The home of a converted page is its subject's talk page: an actor target for `User
 //! talk:Name` ([`Target::Actor`], 0019 §1), and the subject page's ID for every other talk
@@ -29,17 +32,19 @@ use scatter_ingest::IngestStore;
 use scatter_ingest::adopt::Author;
 use scatter_ingest::import::surrogate;
 use scatter_ingest::write::{Attestation, Request};
+use scatter_log_postgres::{log, reads};
 use scatter_projection::{Backend, Pipeline};
 use scatter_talk::{
     Blame, Conversion, Markup, Options, Revision, Site, Stamp, Zone, attribute, convert,
 };
 use scatter_talk_import::{PlannedThread, Source, plan};
-use scatter_threads::{Limits, Target, Writer};
+use scatter_threads::{Limits, PAYLOAD_THREAD, Target, Writer};
 use scatter_titles::Namespaces;
 use triplespace_projections::threads::{read_record, target_columns, text};
 use triplespace_projections::{PgCx, queries};
 
 use crate::PgIngest;
+use crate::accounts::PAYLOAD_ERASE;
 use crate::threads::{ThreadError, ThreadWrite, write};
 
 /// Why a talk page could not be converted.
@@ -505,18 +510,70 @@ async fn actor_key(
     })
 }
 
+/// Whether a thread that an earlier run converted was erased whole here, as an adoption asks
+/// for each talk page it does not know. An erased thread names neither its page nor its
+/// job, but its header keeps when it was appended, and an adoption, and an import, appends
+/// every record of a talk page at the time the job started. Where no such job came before,
+/// there is none to look for. Otherwise the tenant's `pages` partition is read once, and again only where an erasure
+/// followed.
+#[derive(Debug, Default)]
+struct ErasedThreads {
+    any: bool,
+    /// When the tenant's earlier jobs of the kind started, once they were asked for.
+    starts: Option<Vec<u64>>,
+    /// The records before this offset were looked at.
+    through: Option<u64>,
+}
+
+impl ErasedThreads {
+    /// Whether there is one, `ctx.job` being the run that asks. The caller holds the
+    /// partition, so that no erasure lands between the answer and the write it is for.
+    async fn any(
+        &mut self,
+        store: &PgIngest,
+        cx: &mut PgCx,
+        ctx: &TalkContext<'_>,
+    ) -> Result<bool, TalkError> {
+        if self.any {
+            return Ok(true);
+        }
+        let starts = match self.starts.take() {
+            Some(starts) => starts,
+            None => queries::jobs::conversion_starts(cx, ctx.tenant, ctx.job).await?,
+        };
+        let starts = self.starts.insert(starts);
+        if starts.is_empty() {
+            return Ok(false);
+        }
+        let Some(partition) = store.partition(cx, ctx.tenant, "pages").await? else {
+            return Ok(false);
+        };
+        let erased_since = match self.through {
+            Some(from) => reads::appended_since(cx, partition, PAYLOAD_ERASE, from).await?,
+            None => true,
+        };
+        if erased_since {
+            self.any = reads::erased_at(cx, partition, PAYLOAD_THREAD, starts).await?;
+        }
+        self.through = Some(log::size(cx, partition).await?);
+        Ok(self.any)
+    }
+}
+
 /// Converts one talk page and writes its threads. The caller commits.
 ///
 /// # Errors
 ///
 /// When the store refuses a write; the caller rolls back.
-pub async fn convert_page(
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+async fn convert_page(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     cx: &mut PgCx,
     ctx: &TalkContext<'_>,
     page: &Page,
     surrogates: &mut BTreeMap<(String, String), String>,
+    erased: &mut ErasedThreads,
     now: u64,
 ) -> Result<TalkOutcome, TalkError> {
     let markup = Markup::embedded();
@@ -579,6 +636,19 @@ pub async fn convert_page(
         revision_time: stamp_of(&current.timestamp),
     };
     let planned = plan(&conv, &page.header.title, &source);
+    // From here on nothing else writes a thread or an author of the tenant's: `actors`
+    // first, as every unit of work that takes both (03 §9.10), though the first post may be
+    // by an author who is here and a later one by one who is not. What another run
+    // converted while this one read the page is seen now.
+    for graph in ["actors", "pages"] {
+        if let Some(partition) = store.partition(cx, ctx.tenant, graph).await? {
+            store.lock_partition(cx, partition).await?;
+        }
+    }
+    let homed = queries::threads::on_target(cx, ctx.tenant, kind, &id).await?;
+    if already_converted(store, cx, ctx.tenant, homed, title, None).await? {
+        return Ok(TalkOutcome::Present);
+    }
     // Threads leave their home: one is moved, and a user whose name was erased has none
     // that the title leads to. The page was converted all the same, and is not written a
     // second time beside what was erased or hidden of the first (0126 A67). A comment's name
@@ -614,6 +684,16 @@ pub async fn convert_page(
         if already_converted(store, cx, ctx.tenant, nameless, title, Some(ctx.source)).await? {
             return Ok(TalkOutcome::Present);
         }
+    }
+    // An adoption is run again to complete one, and what was erased here is not among what
+    // it lacks (0035 A17). Which page an erased thread was made of is erased with it.
+    if matches!(ctx.authors, Authors::Adopted { .. })
+        && !planned.is_empty()
+        && erased.any(store, cx, ctx).await?
+    {
+        return Ok(TalkOutcome::Deferred(
+            "not seen before, or its threads were erased here: a thread that an earlier job made was erased whole, which no longer says its page".into(),
+        ));
     }
     let (mut threads, mut posts) = (0u64, 0u64);
     for t in &planned {
@@ -695,26 +775,37 @@ pub async fn convert_all(
 ) -> Result<TalkCounts, TalkError> {
     let mut counts = TalkCounts::default();
     let mut surrogates = BTreeMap::new();
+    let mut erased = ErasedThreads::default();
     for page in pages {
         let mut cx = Backend::begin(store).await?;
         // A surrogate minted for a page whose unit of work is rolled back was never
         // written: the map goes back to what it was, or a later page would attribute its
         // posts to an actor with no record.
         let before = surrogates.clone();
-        let outcome =
-            match convert_page(store, pipeline, &mut cx, ctx, &page, &mut surrogates, now).await {
-                Ok(o) => o,
-                Err(e) => {
-                    let _ = Backend::rollback(store, cx).await;
-                    surrogates = before;
-                    eprintln!(
-                        "deferring talk page {} (`{}`): {e}",
-                        page.header.id, page.header.title
-                    );
-                    counts.add(&TalkOutcome::Deferred(format!("the write failed: {e}")));
-                    continue;
-                }
-            };
+        let outcome = match convert_page(
+            store,
+            pipeline,
+            &mut cx,
+            ctx,
+            &page,
+            &mut surrogates,
+            &mut erased,
+            now,
+        )
+        .await
+        {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = Backend::rollback(store, cx).await;
+                surrogates = before;
+                eprintln!(
+                    "deferring talk page {} (`{}`): {e}",
+                    page.header.id, page.header.title
+                );
+                counts.add(&TalkOutcome::Deferred(format!("the write failed: {e}")));
+                continue;
+            }
+        };
         if matches!(outcome, TalkOutcome::Deferred(_) | TalkOutcome::Present) {
             // Nothing is to be written, a surrogate minted to look for the page's home
             // among it.

@@ -1298,7 +1298,8 @@ pub async fn is_owner<C: PgClient>(client: &C, tenant: &str, key: &str) -> Resul
 }
 
 /// The tenant's own registered accounts and bots that have a name, as `(key, name)`. An
-/// adoption's read of the accounts the tenant already holds.
+/// adoption's read of the accounts the tenant already holds. One that vanished (07 §3.2)
+/// shows a placeholder, which is no name of its own, and is not among them.
 ///
 /// # Errors
 ///
@@ -1310,7 +1311,8 @@ pub async fn named_accounts<C: PgClient>(
     Ok(client
         .query(
             "SELECT actor_key, name FROM view.actor
-             WHERE tenant = $1 AND local AND kind IN ('registered', 'bot') AND name IS NOT NULL",
+             WHERE tenant = $1 AND local AND kind IN ('registered', 'bot') AND name IS NOT NULL
+               AND status <> 'vanished'",
             &[&tenant],
         )
         .await?

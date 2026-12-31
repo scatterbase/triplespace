@@ -355,6 +355,34 @@ pub async fn hash_mismatches<C: PgClient>(
         .collect())
 }
 
+/// When each job of a tenant started that may have converted a talk page, an adoption or an
+/// import, in µs since the epoch: the time its start record was appended, which every
+/// thread record it writes has too (0035 A17). An import may name the wiki an adoption
+/// names by its address in another way, so its source is not asked. `except` is left out.
+/// An ingest's read; it answers no principal.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn conversion_starts<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    except: Option<u64>,
+) -> Result<Vec<u64>, Error> {
+    let except = except.and_then(|id| i64::try_from(id).ok());
+    Ok(client
+        .query(
+            "SELECT (extract(epoch FROM started) * 1000000)::bigint FROM view.job
+              WHERE tenant = $1 AND job_id IS DISTINCT FROM $2
+                AND mode IN ('adopt', 'import')",
+            &[&tenant, &except],
+        )
+        .await?
+        .iter()
+        .filter_map(|r| u64::try_from(r.get::<_, i64>(0)).ok())
+        .collect())
+}
+
 /// The sources a tenant's adoption jobs read. An ingest's read; it answers no principal.
 ///
 /// # Errors

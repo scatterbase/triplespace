@@ -7,11 +7,20 @@
 //! for a `config` partition, the key chain itself.
 //!
 //! **Level 2, bodies:** every present part against the commitment; every erased part
-//! against an `erase` record in the same partition (0015 §1); every client signature
-//! against the key its actor held when the record was appended, as the caller's reading of
-//! the key records gives it (01 §2.4); every instance attestation against the key current
-//! then, and the authority it cites against that record's leaf, where the store holds the
-//! record or an extract proves it (0040 §8; 01 §8.5).
+//! against an `erase` record after it in the same partition (0015 §1); every client
+//! signature against the key its actor held when the record was appended, as the caller's
+//! reading of the key records gives it (01 §2.4); every instance attestation against the
+//! key current then, and the authority it cites against that record's leaf, where the
+//! store holds the record or an extract proves it (0040 §8; 01 §8.5).
+//!
+//! **An `erase` record without its targets.** An export never holds why an `erase` record
+//! erased: where that is a part of its own, only that part is withheld, and the record
+//! still names what it erased; where it stands in the content, the content is withheld, the
+//! targets with it. Such a record is *opaque*. That it is an `erase` record, where it
+//! stands and the page it is about are in its header, which the tree covers, so it may
+//! account for an erased part before it, of that page where its header names one, and for
+//! nothing else. What only an opaque record can account for is counted
+//! ([`Report::unaccounted`]), not passed over (01 §8.3; 0006 A81).
 //!
 //! Level 3, projections, belongs to the crate that owns them.
 //!
@@ -20,6 +29,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use scatter_log::body::CONTENT;
 use scatter_log::cbor::Value;
 use scatter_log::hash::{Hash, hex};
 use scatter_log::record::Record;
@@ -107,7 +117,8 @@ pub struct Verify<'a> {
     /// What the bundle withheld from this partition on purpose (0006 A30): by offset, the
     /// parts left out, or `None` for a record written as its leaf alone. A listed part is
     /// accounted for, as an erased part is by an `erase` record; anything missing that is
-    /// not listed is still a problem.
+    /// not listed is still a problem. `None` where nothing may be withheld: a log itself,
+    /// and a bundle of any scope but an export.
     pub withheld: Option<&'a std::collections::BTreeMap<u64, Option<Vec<usize>>>>,
     /// Whether the partition's history policy is `latest`, so that it is compacted by key
     /// (01 §6): a record there that carries a key and a revision ID and has lost every part
@@ -178,17 +189,25 @@ pub enum Problem {
         /// The offset.
         offset: u64,
     },
-    /// An erased part has no `erase` record accounting for it.
+    /// An erased part has no `erase` record accounting for it, nor an opaque one after it
+    /// that may ([`Report::opaque`]).
     Erasure {
         /// The offset.
         offset: u64,
         /// The part index.
         part: usize,
     },
-    /// An `erase` record's content is not readable.
+    /// An `erase` record's content is not readable, and the bundle does not list it as
+    /// withheld.
     EraseRecord {
         /// Its offset.
         offset: u64,
+    },
+    /// The bundle lists records of this partition as withheld, and its scope withholds
+    /// nothing: only an export does (0103 §1; 0006 A81). The list accounts for nothing.
+    WithheldList {
+        /// How many records it lists.
+        records: usize,
     },
     /// A signature is wrong, or by an unknown key.
     Signature {
@@ -257,6 +276,13 @@ pub struct Report {
     pub claims: u64,
     /// Records the bundle withheld in whole or in part, as its withheld list says.
     pub withheld: u64,
+    /// `erase` records whose content the bundle withheld, so that what they erased cannot
+    /// be read (01 §8.3). Not a problem; counted among `withheld` too.
+    pub opaque: u64,
+    /// Erased parts that no `erase` record accounts for but one of those counted in
+    /// `opaque`, which may have erased them. Not a problem, but not matched either; zero
+    /// where `opaque` is.
+    pub unaccounted: u64,
     /// Checkpoints checked.
     pub checkpoints: usize,
     /// Manifests checked.
@@ -289,6 +315,7 @@ struct ErasedRecord {
     offset: u64,
     payload_type: String,
     key: Option<String>,
+    page_id: Option<u64>,
     /// The parts that are erased and not withheld.
     parts: Vec<usize>,
     /// Whether it can be one compaction kept for its revision ID ([`Verify::compacts`]).
@@ -301,6 +328,15 @@ struct Erasure {
     offsets: Vec<u64>,
     key: Option<String>,
     parts: Option<Vec<String>>,
+}
+
+/// An `erase` record whose content the bundle withheld: what its header still says of what
+/// it erased.
+struct Opaque {
+    at: u64,
+    /// The page all its targets are of, where it was one of a page or a thread by subject
+    /// (0006 A39); `None` for one that names records by offset or an entity by its key.
+    page_id: Option<u64>,
 }
 
 fn erasure_of(record: &Record) -> Option<Erasure> {
@@ -363,6 +399,7 @@ pub async fn verify<S: LogStore, C: CheckpointStore>(
     let mut frontier = Frontier::new();
     let mut key_records: Vec<Record> = Vec::new();
     let mut erasures: Vec<Erasure> = Vec::new();
+    let mut opaque: Vec<Opaque> = Vec::new();
     let mut erased_parts: Vec<ErasedRecord> = Vec::new();
     let mut authorities = Authorities::default();
     for offset in 0..head.size {
@@ -422,6 +459,7 @@ pub async fn verify<S: LogStore, C: CheckpointStore>(
                 offset,
                 payload_type: h.payload_type.clone(),
                 key: h.key.clone(),
+                page_id: h.page_id,
                 claim: what.compacts
                     && h.key.is_some()
                     && h.revid.is_some()
@@ -432,6 +470,15 @@ pub async fn verify<S: LogStore, C: CheckpointStore>(
         if h.payload_type == PAYLOAD_ERASE {
             match erasure_of(&record) {
                 Some(e) => erasures.push(e),
+                None if withheld_parts.contains(&CONTENT)
+                    && record.body().content().is_erased() =>
+                {
+                    report.opaque += 1;
+                    opaque.push(Opaque {
+                        at: offset,
+                        page_id: h.page_id,
+                    });
+                }
                 None => report.problems.push(Problem::EraseRecord { offset }),
             }
         }
@@ -481,7 +528,7 @@ pub async fn verify<S: LogStore, C: CheckpointStore>(
     }
 
     if what.level >= Level::Bodies {
-        check_erasures(what, &erased_parts, &erasures, &mut report);
+        check_erasures(what, &erased_parts, &erasures, &opaque, &mut report);
     }
     report
 }
@@ -791,12 +838,14 @@ fn check_erasures(
     what: &Verify<'_>,
     erased_parts: &[ErasedRecord],
     erasures: &[Erasure],
+    opaque: &[Opaque],
     report: &mut Report,
 ) {
     for ErasedRecord {
         offset,
         payload_type,
         key,
+        page_id,
         parts,
         claim,
     } in erased_parts
@@ -804,11 +853,11 @@ fn check_erasures(
         // What the erase records covering this record account for; `None` is all parts.
         let mut covered: Option<BTreeSet<usize>> = Some(BTreeSet::new());
         for e in erasures {
+            // Whatever it names was there to erase before it was written.
+            let before = e.at > *offset;
             let by_offset = e.offsets.contains(offset);
-            let by_key = key
-                .as_deref()
-                .is_some_and(|k| e.key.as_deref() == Some(k) && e.at > *offset);
-            if !(by_offset || by_key) {
+            let by_key = key.as_deref().is_some_and(|k| e.key.as_deref() == Some(k));
+            if !(before && (by_offset || by_key)) {
                 continue;
             }
             match (&e.parts, &mut covered) {
@@ -832,6 +881,13 @@ fn check_erasures(
             continue;
         }
         report.erased += 1;
+        let excused = opaque
+            .iter()
+            .any(|e| e.at > *offset && e.page_id.is_none_or(|page| *page_id == Some(page)));
+        if excused {
+            report.unaccounted += missing.len() as u64;
+            continue;
+        }
         for part in missing {
             report.problems.push(Problem::Erasure {
                 offset: *offset,
@@ -851,7 +907,7 @@ impl From<CheckpointStoreError> for Problem {
 mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
-    use scatter_log::body::{ATTESTATION, Body, COMMENT, CONTENT};
+    use scatter_log::body::{ATTESTATION, Body, COMMENT, Part};
     use scatter_log::cbor;
     use scatter_log::conformance::draft;
     use scatter_log::genesis::Genesis;
@@ -1327,6 +1383,284 @@ mod tests {
                     .await
                     .is_clean()
             );
+        });
+    }
+
+    /// The two forms of an `erase` record: with why it erased in a part of its own, index 3,
+    /// or in its content, beside what it erased.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Form {
+        Apart,
+        Together,
+    }
+
+    /// The part of an `erase` record that says why it erased, when it is a part of its own.
+    const BASIS: usize = 3;
+
+    impl Form {
+        /// The part an export withholds of every such record.
+        fn basis(self) -> usize {
+            match self {
+                Self::Apart => BASIS,
+                Self::Together => CONTENT,
+            }
+        }
+
+        /// An `erase` record of `targets`, and of `parts` where they are named.
+        fn record(self, targets: Value, parts: Option<&[&str]>, page_id: Option<u64>) -> Draft {
+            let why = vec![
+                (Value::text("reason"), Value::text("privacy")),
+                (Value::text("authority"), Value::text("ticket 7")),
+            ];
+            let mut content = vec![(Value::text("targets"), targets)];
+            if let Some(names) = parts {
+                let names = names.iter().map(|n| Value::text(n)).collect();
+                content.push((Value::text("parts"), Value::Array(names)));
+            }
+            let part = (self == Self::Apart).then(|| Part::of(&Value::map(why.clone())).unwrap());
+            if part.is_none() {
+                content.extend(why);
+            }
+            let mut draft = erase_draft(20, &Value::map(content));
+            draft.page_id = page_id;
+            if let Some(part) = part {
+                draft.body.push(part).unwrap();
+            }
+            draft
+        }
+    }
+
+    fn offsets(o: &[u64]) -> Value {
+        let o = o.iter().map(|n| Value::Int(i128::from(*n))).collect();
+        Value::map(vec![(Value::text("offsets"), Value::Array(o))])
+    }
+
+    fn key(k: &str) -> Value {
+        Value::map(vec![(Value::text("key"), Value::text(k))])
+    }
+
+    fn unexplained(offset: u64, parts: &[usize]) -> Vec<Problem> {
+        parts
+            .iter()
+            .map(|&part| Problem::Erasure { offset, part })
+            .collect()
+    }
+
+    impl Fixture {
+        /// Appends `draft` to partition 7, as its offset.
+        async fn append(&mut self, draft: Draft) -> u64 {
+            self.store.append(7, draft).await.unwrap().offset
+        }
+
+        /// Takes `parts` out of the record at `offset`: erased, or withheld where the
+        /// report's list names them.
+        async fn take(&mut self, offset: u64, parts: &[usize]) {
+            self.store.erase_parts(7, offset, parts).await.unwrap();
+        }
+
+        /// The report of an export that lists `withheld`.
+        async fn report(&self, withheld: &[(u64, Option<&[usize]>)]) -> Report {
+            let list = withheld
+                .iter()
+                .map(|(o, parts)| (*o, parts.map(<[usize]>::to_vec)))
+                .collect();
+            let what = Verify {
+                withheld: Some(&list),
+                ..what(&self.chain, Level::Bodies)
+            };
+            verify(&self.store, &self.cps, &what).await
+        }
+    }
+
+    /// 01 §8.3: an `erase` record that keeps why it erased in a part of its own names what
+    /// it erased whether or not that part is withheld, so nothing is left to a guess: every
+    /// erased part it does not name is a problem, and so is the part itself where the
+    /// bundle does not list it.
+    #[test]
+    fn a_withheld_basis_leaves_every_erasure_accounted_for() {
+        pollster::block_on(async {
+            let mut f = fixture().await;
+            f.take(2, &[COMMENT]).await;
+            f.take(4, &[CONTENT, ATTESTATION]).await;
+            f.append(Form::Apart.record(offsets(&[2]), Some(&["comment"]), None))
+                .await;
+            let e = f.append(Form::Apart.record(key("Q4"), None, None)).await;
+            let report = f.report(&[]).await;
+            assert!(report.is_clean(), "{:?}", report.problems);
+            f.take(e, &[BASIS]).await;
+            assert_eq!(f.report(&[]).await.problems, unexplained(e, &[BASIS]));
+            let listed: &[(u64, Option<&[usize]>)] = &[(e, Some(&[BASIS]))];
+            let report = f.report(listed).await;
+            assert!(report.is_clean(), "{:?}", report.problems);
+            assert_eq!((report.erased, report.withheld), (2, 1));
+            assert_eq!((report.opaque, report.unaccounted), (0, 0));
+            f.take(3, &[COMMENT]).await;
+            let report = f.report(listed).await;
+            assert_eq!(report.problems, unexplained(3, &[COMMENT]));
+            assert_eq!((report.opaque, report.unaccounted), (0, 0));
+        });
+    }
+
+    /// 01 §8.3; 0006 A30: an `erase` record whose content is withheld is no problem, and
+    /// what it may have erased is counted, for a record that holds why it erased in its
+    /// content and for one whose content was hidden. Content missing with nothing to say
+    /// the bundle withheld it is a problem as it was, and accounts for nothing.
+    #[test]
+    fn an_opaque_erase_record_may_account_for_what_is_before_it() {
+        pollster::block_on(async {
+            for form in [Form::Together, Form::Apart] {
+                let mut f = fixture().await;
+                f.take(2, &[COMMENT, ATTESTATION]).await;
+                f.take(5, &[CONTENT]).await;
+                let e = f
+                    .append(form.record(offsets(&[2]), Some(&["comment", "attestation"]), None))
+                    .await;
+                let other = f
+                    .append(form.record(offsets(&[5]), Some(&["content"]), None))
+                    .await;
+                // A list that names the content of a record that has it takes nothing away.
+                let report = f.report(&[(e, Some(&[CONTENT]))]).await;
+                assert!(report.is_clean(), "{form:?}: {:?}", report.problems);
+                assert_eq!((report.opaque, report.unaccounted), (0, 0));
+
+                let mut parts = vec![CONTENT, form.basis()];
+                parts.dedup();
+                f.take(e, &parts).await;
+                let report = f.report(&[(e, Some(&parts))]).await;
+                assert!(report.is_clean(), "{form:?}: {:?}", report.problems);
+                assert_eq!((report.erased, report.withheld), (2, 1));
+                // Offset 5 is the other record's, which can be read.
+                assert_eq!((report.opaque, report.unaccounted), (1, 2), "{form:?}");
+
+                // Not listed, or listed for other parts, or under no list at all.
+                let gone = |rest: &[usize]| {
+                    [
+                        vec![Problem::EraseRecord { offset: e }],
+                        unexplained(2, &[COMMENT, ATTESTATION]),
+                        unexplained(e, rest),
+                    ]
+                    .concat()
+                };
+                assert_eq!(f.report(&[]).await.problems, gone(&parts), "{form:?}");
+                assert_eq!(
+                    f.report(&[(e, Some(&[COMMENT])), (other, None)])
+                        .await
+                        .problems,
+                    gone(&parts),
+                    "{form:?}"
+                );
+                let whole = verify(&f.store, &f.cps, &what(&f.chain, Level::Bodies)).await;
+                assert_eq!(whole.problems, gone(&parts), "{form:?}");
+                assert_eq!((whole.opaque, whole.unaccounted), (0, 0));
+
+                // Nor is one that is not listed excused by an opaque one after it.
+                f.take(other, &[CONTENT]).await;
+                let report = f.report(&[(other, Some(&[CONTENT]))]).await;
+                assert_eq!(report.problems, [Problem::EraseRecord { offset: e }]);
+                assert_eq!(report.opaque, 1);
+            }
+            // Nor is one opaque whose content is there and does not say what it erased.
+            let mut f = fixture().await;
+            f.take(2, &[COMMENT]).await;
+            let e = f.append(erase_draft(20, &Value::map(Vec::new()))).await;
+            let report = f.report(&[(e, Some(&[CONTENT]))]).await;
+            assert_eq!(
+                report.problems,
+                [
+                    vec![Problem::EraseRecord { offset: e }],
+                    unexplained(2, &[COMMENT])
+                ]
+                .concat()
+            );
+        });
+    }
+
+    /// 01 §8.3: what an opaque record may account for ends where its header says: at the
+    /// record itself, and at the page it names.
+    #[test]
+    fn an_opaque_erase_record_accounts_for_nothing_after_it_or_on_another_page() {
+        pollster::block_on(async {
+            for form in [Form::Together, Form::Apart] {
+                // Offsets 2 and 3 are of pages 102 and 103; the next one of no page.
+                let mut f = fixture().await;
+                let mut unpaged = draft(9);
+                unpaged.page_id = None;
+                let unpaged = f.append(unpaged).await;
+                for offset in [2, 3, unpaged] {
+                    f.take(offset, &[COMMENT]).await;
+                }
+                let paged = f
+                    .append(form.record(offsets(&[2]), Some(&["comment"]), Some(102)))
+                    .await;
+                f.take(paged, &[CONTENT]).await;
+                let one: &[(u64, Option<&[usize]>)] = &[(paged, Some(&[CONTENT]))];
+                let report = f.report(one).await;
+                assert_eq!(
+                    report.problems,
+                    [unexplained(3, &[COMMENT]), unexplained(unpaged, &[COMMENT])].concat(),
+                    "{form:?}"
+                );
+                assert_eq!((report.opaque, report.unaccounted), (1, 1));
+
+                // One that names no page may have been of any, by offset or by key; and a
+                // part erased after the last one is still a problem, on that page too.
+                let any = f.append(form.record(key("Q3"), None, None)).await;
+                f.take(any, &[CONTENT]).await;
+                let mut later = draft(2);
+                later.key = Some("Q200".into());
+                let later = f.append(later).await;
+                f.take(later, &[COMMENT]).await;
+                let report = f
+                    .report(&[(paged, Some(&[CONTENT])), (any, Some(&[CONTENT]))])
+                    .await;
+                assert_eq!(report.problems, unexplained(later, &[COMMENT]), "{form:?}");
+                assert_eq!((report.opaque, report.unaccounted), (2, 3));
+            }
+        });
+    }
+
+    /// 01 §8.3: a record written as its leaf alone cannot be shown to be an `erase` record,
+    /// and one of another type that withholds its content is not: neither accounts for an
+    /// erased part.
+    #[test]
+    fn only_an_erase_record_may_account_for_an_erased_part() {
+        pollster::block_on(async {
+            for form in [Form::Together, Form::Apart] {
+                let mut f = fixture().await;
+                f.take(2, &[COMMENT]).await;
+                f.take(6, &[CONTENT]).await;
+                let e = f
+                    .append(form.record(offsets(&[2]), Some(&["comment"]), None))
+                    .await;
+                f.store.compact(7, &[e]).await.unwrap();
+                let report = f.report(&[(6, Some(&[CONTENT])), (e, None)]).await;
+                assert_eq!(report.problems, unexplained(2, &[COMMENT]), "{form:?}");
+                assert_eq!((report.opaque, report.unaccounted), (0, 0));
+                assert_eq!((report.withheld, report.compacted), (2, 0));
+            }
+        });
+    }
+
+    /// 01 §5.1, §8.3: an `erase` record erases what is there when it is written, so it
+    /// accounts for no record after it, whether it names it by offset or by key.
+    #[test]
+    fn an_erase_record_accounts_for_nothing_after_it() {
+        pollster::block_on(async {
+            for form in [Form::Together, Form::Apart] {
+                for targets in [offsets(&[8, 10]), key("Q8")] {
+                    let mut f = fixture().await;
+                    f.append(form.record(targets, None, None)).await;
+                    let after = f.append(draft(8)).await;
+                    assert_eq!(after, 10);
+                    f.take(8, &[COMMENT]).await;
+                    f.take(after, &[COMMENT]).await;
+                    assert_eq!(
+                        f.report(&[]).await.problems,
+                        unexplained(after, &[COMMENT]),
+                        "{form:?}"
+                    );
+                }
+            }
         });
     }
 

@@ -10,10 +10,12 @@ use std::collections::HashSet;
 
 use scatter_log_postgres::PgClient;
 use scatter_log_postgres::ids::{partition_from_db, partition_to_db};
+use scatter_log_postgres::reads::Slice;
 use serde_json::Value;
 use tokio_postgres::Error;
 
-use crate::common::{PartitionInfo, target_kind};
+use crate::common::{PartitionInfo, Partitions, attested, describe, partition_info, target_kind};
+use crate::erasure;
 
 fn db(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
@@ -388,32 +390,6 @@ pub async fn page_offset_at<C: PgClient>(
     Ok(row.map(|r| un(r.get(0))))
 }
 
-/// The author of the latest edit to a target in a graph that is not by `but`: whom a
-/// rollback of `but` restores. `kind` is a [`target_kind`].
-///
-/// # Errors
-///
-/// The database's.
-pub async fn last_other_author<C: PgClient>(
-    client: &C,
-    tenant: &str,
-    kind: i16,
-    target: &str,
-    graph: &str,
-    but: &str,
-) -> Result<Option<String>, Error> {
-    let row = client
-        .query_opt(
-            "SELECT a.actor_key FROM view.activity a
-             WHERE a.tenant = $1 AND a.target_kind = $2 AND a.target_id = $3 AND a.source = $4
-               AND a.kind IN ('edit', 'erased') AND a.actor_key IS DISTINCT FROM $5
-             ORDER BY a.\"offset\" DESC LIMIT 1",
-            &[&tenant, &kind, &target, &graph, &but],
-        )
-        .await?;
-    Ok(row.and_then(|r| r.get(0)))
-}
-
 /// Those of some records, given as parallel partition and offset columns, that are
 /// withheld: a part hidden (0023 §5) or erased.
 ///
@@ -492,6 +468,10 @@ pub async fn acts<C: PgClient>(
 /// its history shows the source's summary and names no operation (0035 A12). The write
 /// path projects inline, so the activity rows are current for what this instance wrote.
 ///
+/// A change set whose attestation was erased names no job any more, and is not held
+/// against the partition: an erasure of an adopted entity takes all its parts, and the
+/// adoption is run again after one (0035 A17).
+///
 /// # Errors
 ///
 /// The database's.
@@ -499,6 +479,7 @@ pub async fn only_adoptions<C: PgClient>(client: &C, partition: u64) -> Result<b
     Ok(client
         .query_one(
             "SELECT NOT EXISTS (SELECT 1 FROM view.activity a WHERE a.partition = $1 AND a.kind IN ('edit', 'erased')
+                                AND a.visibility & 64 = 0
                                 AND a.summary_op IS DISTINCT FROM 'adopt'
                                 AND NOT EXISTS (SELECT 1 FROM view.job j
                                                 WHERE j.tenant = a.tenant AND j.job_id = a.job_id AND j.mode = 'adopt'))",
@@ -509,10 +490,11 @@ pub async fn only_adoptions<C: PgClient>(client: &C, partition: u64) -> Result<b
 }
 
 /// The condition that makes an activity row `a` a Nuke target's (0047 §7), over `$2` (the
-/// actor keys), `$3` (the tag), `$4` and `$5` (the window, µs).
+/// actor keys), `$3` (the tag), `$4` and `$5` (the window, µs). A record whose author is
+/// hidden is no account's ([`AUTHOR`]).
 const THEIRS: &str = "a.time >= to_timestamp($4::bigint / 1000000.0)
        AND a.time < to_timestamp($5::bigint / 1000000.0)
-       AND (($3::text IS NULL AND a.actor_key = ANY($2))
+       AND (($3::text IS NULL AND a.actor_key = ANY($2) AND a.visibility & 4 = 0)
             OR ($3::text IS NOT NULL AND a.tags @> ARRAY[$3::text]))";
 
 /// What a Nuke's target is: the actor keys it stands for, or a change tag, within a
@@ -530,7 +512,7 @@ pub struct Theirs<'a> {
 }
 
 /// The first (`newest` false) or the last record under each of the keys, by
-/// `(partition, key)`: its offset and its actor.
+/// `(partition, key)`: its offset and its author, `None` where that is hidden or erased.
 ///
 /// # Errors
 ///
@@ -547,7 +529,7 @@ pub async fn ends<C: tokio_postgres::GenericClient>(
         .query(
             &format!(
                 "SELECT DISTINCT ON (a.partition, a.target_id)
-                        a.partition, a.target_id, a.\"offset\", a.actor_key
+                        a.partition, a.target_id, a.\"offset\", {AUTHOR}
                  FROM view.activity a
                  WHERE a.tenant = $1 AND a.kind IN ('edit', 'erased')
                    AND a.partition = ANY($2) AND a.target_id = ANY($3)
@@ -731,12 +713,21 @@ pub async fn job_records<C: tokio_postgres::GenericClient>(
         .collect())
 }
 
-/// A subject's revisions under its key: the conditions every read of them shares.
-const REVISIONS: &str = "SELECT \"offset\", revid, actor_key FROM view.activity
-     WHERE tenant = $1 AND target_kind = $2 AND target_id = $3 AND partition = $4
-       AND kind IN ('edit', 'erased')";
+/// Who wrote the record of an activity row `a`, as an act on an author's records takes it
+/// (09 §6.7): nobody where the author is hidden on that record, by the user bit of
+/// `visibility`, which a suppression of the author sets too, or is erased, which leaves no
+/// key. To name the author of such a record, or to act on it as theirs, would tell whose
+/// it is.
+const AUTHOR: &str = "CASE WHEN a.visibility & 4 = 0 THEN a.actor_key END";
 
-/// A subject under its key in a partition: what a rollback's reads of its history share.
+/// The rows of a subject's revisions before an offset (`$5`): what every read of them
+/// shares.
+const REVISIONS: &str = "FROM view.activity a
+     WHERE a.tenant = $1 AND a.target_kind = $2 AND a.target_id = $3 AND a.partition = $4
+       AND a.kind IN ('edit', 'erased') AND a.\"offset\" < $5";
+
+/// A page or an entity under its key in a partition: what a rollback's reads of its
+/// history share.
 #[derive(Debug, Clone, Copy)]
 pub struct Subject<'a> {
     /// The tenant.
@@ -745,80 +736,299 @@ pub struct Subject<'a> {
     pub kind: i16,
     /// The key.
     pub key: &'a str,
-    /// The partition, in the database's form.
-    pub partition: i64,
+    /// The partition.
+    pub partition: u64,
 }
 
-/// One revision of a subject: its offset, its revision ID and its actor.
-pub type SubjectRevision = (i64, Option<i64>, Option<String>);
+/// One revision of a subject.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubjectRevision {
+    /// Its record's offset.
+    pub offset: u64,
+    /// Its revision ID.
+    pub revid: Option<u64>,
+    /// Who wrote it; `None` where that is hidden or erased.
+    pub actor: Option<String>,
+}
 
 fn subject_revision(r: &tokio_postgres::Row) -> SubjectRevision {
-    (r.get(0), r.get(1), r.get(2))
+    SubjectRevision {
+        offset: un(r.get(0)),
+        revid: r.get::<_, Option<i64>>(1).map(un),
+        actor: r.get(2),
+    }
 }
 
-/// A subject's newest revision; with `not_by`, its newest by none of those actors, where
-/// a revision whose actor is hidden or erased is nobody's.
+/// A subject's revisions as the log has them, and not only as this view does.
+///
+/// A record's row is written after its transaction has committed (0083 A9), a moment later,
+/// or as much later as the partition's composition stays stopped at a record that cannot be
+/// applied (0083 A11). An act that asks who wrote a subject last, and writes over what it
+/// finds, may not miss a revision that is in the log and not yet here. So the rows answer
+/// for the records before the offset this view has read up to, and the log for those from
+/// it on. Read under the partition's lock, in the unit of work that writes, nothing can be
+/// added to either while the act goes on (0117 §1, A8).
+#[derive(Debug)]
+pub struct History<'a> {
+    subject: Subject<'a>,
+    /// This view has the rows of the records before this offset.
+    composed: i64,
+    /// The revisions from that offset on, oldest first.
+    beyond: Vec<SubjectRevision>,
+}
+
+impl<'a> History<'a> {
+    /// Reads how far this view has read the subject's partition, and from the log the
+    /// subject's revisions beyond.
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn read<C: PgClient>(client: &C, subject: Subject<'a>) -> Result<Self, String> {
+        // In this order: what is composed in between is then read from the log, and is not
+        // asked of the rows. A record beyond is not hidden: what hides one finds it by its
+        // row, and an adopted one, whose source may have withheld its author, has its row
+        // from the transaction that wrote it.
+        let composed =
+            triplespace_db::projection_state::applied(client, "activity", subject.partition)
+                .await
+                .map_err(|e| describe(&e))?;
+        let beyond = scatter_log_postgres::log::read_by_key_from(
+            client,
+            subject.partition,
+            subject.key,
+            composed,
+        )
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|(_, record)| crate::activity::is_revision(record.header()))
+        .map(|(offset, record)| SubjectRevision {
+            offset,
+            revid: record.header().revid,
+            actor: attested(&record).actor,
+        })
+        .collect();
+        Ok(Self {
+            subject,
+            composed: db(composed),
+            beyond,
+        })
+    }
+
+    /// The newest revision by none of those actors. One whose author is hidden or erased
+    /// is nobody's, and so by none of them.
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn newest<C: PgClient>(
+        &self,
+        client: &C,
+        not_by: &[String],
+    ) -> Result<Option<SubjectRevision>, String> {
+        let theirs = |r: &SubjectRevision| r.actor.as_ref().is_some_and(|a| not_by.contains(a));
+        if let Some(found) = self.beyond.iter().rev().find(|r| !theirs(r)) {
+            return Ok(Some(found.clone()));
+        }
+        let Subject {
+            tenant,
+            kind,
+            key,
+            partition,
+        } = self.subject;
+        Ok(client
+            .query_opt(
+                &format!(
+                    "SELECT a.\"offset\", a.revid, {AUTHOR} {REVISIONS}
+                       AND ({AUTHOR} <> ALL($6)) IS NOT FALSE
+                     ORDER BY a.\"offset\" DESC LIMIT 1"
+                ),
+                &[
+                    &tenant,
+                    &kind,
+                    &key,
+                    &partition_to_db(partition),
+                    &self.composed,
+                    &not_by,
+                ],
+            )
+            .await
+            .map_err(|e| describe(&e))?
+            .as_ref()
+            .map(subject_revision))
+    }
+
+    /// Holds the rows from an offset on, or all of them, as they are until the unit of work
+    /// ends: what hides an author writes the author's row, and is then either seen by what
+    /// is read next or waits.
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn hold<C: PgClient>(&self, client: &C, offset: Option<u64>) -> Result<(), String> {
+        let Subject {
+            tenant,
+            kind,
+            key,
+            partition,
+        } = self.subject;
+        client
+            .query(
+                &format!(
+                    "SELECT 1 {REVISIONS} AND ($6::bigint IS NULL OR a.\"offset\" >= $6)
+                     ORDER BY a.\"offset\" FOR SHARE OF a"
+                ),
+                &[
+                    &tenant,
+                    &kind,
+                    &key,
+                    &partition_to_db(partition),
+                    &self.composed,
+                    &offset.map(db),
+                ],
+            )
+            .await
+            .map_err(|e| describe(&e))?;
+        Ok(())
+    }
+
+    /// The revisions above an offset, or all of them, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn after<C: PgClient>(
+        &self,
+        client: &C,
+        offset: Option<u64>,
+    ) -> Result<Vec<SubjectRevision>, String> {
+        let Subject {
+            tenant,
+            kind,
+            key,
+            partition,
+        } = self.subject;
+        let mut out: Vec<SubjectRevision> = client
+            .query(
+                &format!(
+                    "SELECT a.\"offset\", a.revid, {AUTHOR} {REVISIONS}
+                       AND ($6::bigint IS NULL OR a.\"offset\" > $6)
+                     ORDER BY a.\"offset\""
+                ),
+                &[
+                    &tenant,
+                    &kind,
+                    &key,
+                    &partition_to_db(partition),
+                    &self.composed,
+                    &offset.map(db),
+                ],
+            )
+            .await
+            .map_err(|e| describe(&e))?
+            .iter()
+            .map(subject_revision)
+            .collect();
+        let above = |r: &&SubjectRevision| offset.is_none_or(|o| r.offset > o);
+        out.extend(self.beyond.iter().filter(above).cloned());
+        Ok(out)
+    }
+
+    /// The first revision above an offset, or of all, that the log holds and that has no
+    /// row here though this view has read past it: with one, this view is short of the
+    /// log, and does not say who wrote the subject since that offset. A record's offset can
+    /// have a row and no record any more (a compaction's); that is not missed.
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn missed<C: PgClient>(
+        &self,
+        client: &C,
+        offset: Option<u64>,
+    ) -> Result<Option<u64>, String> {
+        let partitions = [partition_to_db(self.subject.partition)];
+        let from = offset.map(|o| db(o + 1));
+        Ok(Slice::new(1, 2, 3, 4)
+            .query(
+                client,
+                |records| {
+                    format!(
+                        "SELECT r.partition, min(r.\"offset\") FROM {records} r
+                         WHERE r.key = $5 AND r.payload_type = ANY($6)
+                           AND NOT EXISTS (SELECT 1 FROM view.activity a
+                                           WHERE a.tenant = $7 AND a.partition = r.partition
+                                             AND a.\"offset\" = r.\"offset\")
+                         GROUP BY r.partition"
+                    )
+                },
+                &[
+                    &&partitions[..],
+                    &from,
+                    &Some(self.composed),
+                    &None::<Vec<i64>>,
+                    &self.subject.key,
+                    &&crate::activity::REVISIONS[..],
+                    &self.subject.tenant,
+                ],
+            )
+            .await
+            .map_err(|e| e.to_string())?
+            .first()
+            .map(|r| un(r.get(Slice::FIRST + 1))))
+    }
+}
+
+/// Whether an erasure took the content of the entity `key` by naming it (0006 A39), after
+/// the record at `offset` of the tenant's partition the entity is in: the entity is gone
+/// then, and not one of its change sets alone. As in [`History`], the rows answer for the
+/// `erase` records before the offset this view has read up to, and the log for those from
+/// it on, so an erasure is found as soon as it is committed.
 ///
 /// # Errors
 ///
-/// The database's.
-pub async fn newest_revision<C: tokio_postgres::GenericClient>(
+/// The database's, or an `erase` record that cannot be read.
+pub async fn entity_erased_after<C: Partitions>(
     client: &C,
-    subject: Subject<'_>,
-    not_by: Option<&[String]>,
-) -> Result<Option<SubjectRevision>, Error> {
-    let Subject {
-        tenant,
-        kind,
-        key,
+    partition: u64,
+    key: &str,
+    offset: u64,
+) -> Result<bool, String> {
+    let composed = triplespace_db::projection_state::applied(client, "activity", partition)
+        .await
+        .map_err(|e| describe(&e))?;
+    let beyond = scatter_log_postgres::reads::of_payload_from(
+        client,
         partition,
-    } = subject;
-    let row = match not_by {
-        None => {
-            client
-                .query_opt(
-                    &format!("{REVISIONS} ORDER BY \"offset\" DESC LIMIT 1"),
-                    &[&tenant, &kind, &key, &partition],
-                )
-                .await?
+        erasure::PAYLOAD,
+        composed.max(offset),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    for record in &beyond {
+        if erasure::Erase::read(record)?.is_some_and(|erase| erase.took_entity(key)) {
+            return Ok(true);
         }
-        Some(actors) => {
-            client
-                .query_opt(
-                    &format!("{REVISIONS} AND (actor_key IS NULL OR actor_key <> ALL($5)) ORDER BY \"offset\" DESC LIMIT 1"),
-                    &[&tenant, &kind, &key, &partition, &actors],
-                )
-                .await?
-        }
-    };
-    Ok(row.map(|r| subject_revision(&r)))
-}
-
-/// A subject's revisions above an offset, oldest first.
-///
-/// # Errors
-///
-/// The database's.
-pub async fn revisions_after<C: tokio_postgres::GenericClient>(
-    client: &C,
-    subject: Subject<'_>,
-    offset: i64,
-) -> Result<Vec<SubjectRevision>, Error> {
-    Ok(client
-        .query(
-            &format!("{REVISIONS} AND \"offset\" > $5 ORDER BY \"offset\""),
+    }
+    let tenant = partition_info(client, partition).await?.tenant;
+    client
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM view.activity
+                             WHERE tenant = $1 AND target_kind = $2 AND target_id = $3
+                               AND partition = $4 AND \"offset\" > $5
+                               AND log_type = 'erase' AND params -> 'parts' ? 'content')",
             &[
-                &subject.tenant,
-                &subject.kind,
-                &subject.key,
-                &subject.partition,
-                &offset,
+                &tenant,
+                &target_kind::ENTITY,
+                &key,
+                &partition_to_db(partition),
+                &db(offset),
             ],
         )
-        .await?
-        .iter()
-        .map(subject_revision)
-        .collect())
+        .await
+        .map(|r| r.get(0))
+        .map_err(|e| describe(&e))
 }
 
 /// Whether the activity row of a record is hidden in any part, or erased. The

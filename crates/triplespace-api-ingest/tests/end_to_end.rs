@@ -3107,6 +3107,61 @@ async fn a_composition_that_fails_stops_its_partition_and_is_noted() {
     assert!(composition::stalled(&client).await.unwrap().is_empty());
 }
 
+// 03 §6.2 (0083 A9): a write that composes everything inline composes all that is behind
+// before its own record, more than one batch of it included. Its own record moves the
+// positions to the head, so what it left out would never be composed.
+#[tokio::test]
+async fn a_write_that_composes_inline_leaves_nothing_behind() {
+    const BEHIND: i64 = 205;
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let client = seed(client).await;
+    let inline = PgIngest::new(backend.clone());
+    // A server whose records wait to be composed, as while a partition is stopped.
+    let deferred = PgIngest::new(backend);
+    deferred.compose_after_commit(Pipeline::new());
+    let p = pipeline();
+    let registry = Registry::default_registry();
+    let log_store = PgLog::new(client);
+    p.catch_up(&inline, &log_store, CONFIG_PARTITION, 10)
+        .await
+        .unwrap();
+    let client = log_store.into_inner();
+    let request = Request::new(TENANT, Attestation::by("librarybase:1"), NOW);
+    let write = async |store: &PgIngest, v: serde_json::Value| {
+        let operation: Operation = serde_json::from_value(v).unwrap();
+        let mut cx = store.begin().await.unwrap();
+        write_operation(store, &p, &mut cx, &request, &operation, registry)
+            .await
+            .unwrap();
+        store.commit(cx).await.unwrap();
+    };
+    let rows = "SELECT count(*) FROM view.activity WHERE tenant = 'librarybase' AND kind = 'edit'";
+    write(
+        &deferred,
+        json!({"op": "create", "id": "Q1", "entity": item("Q1", "One", &json!({}))}),
+    )
+    .await;
+    for n in 1..BEHIND {
+        let label = format!("One, {n}");
+        write(
+            &deferred,
+            json!({"op": "add", "id": "Q1", "labels": {"en": label}}),
+        )
+        .await;
+    }
+    assert_eq!(count(&client, rows).await, 0, "none is composed");
+    write(
+        &inline,
+        json!({"op": "add", "id": "Q1", "labels": {"en": "One"}}),
+    )
+    .await;
+    assert_eq!(count(&client, rows).await, BEHIND + 1);
+    assert_eq!(applied(&client, "activity").await, BEHIND + 1);
+}
+
 // 03 §6.2 (0083 A11): the server's sweep goes on past a partition that fails again. Two
 // tenants' `local` partitions are behind: librarybase's stopped at a record its entity
 // projection refuses, whose backoff has passed, and another tenant's with a record a

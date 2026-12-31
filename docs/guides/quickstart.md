@@ -200,7 +200,9 @@ Node 22 or later, and PostgreSQL (CI uses 18). A small instance needs Postgres a
    ```
 
    Add `--entity-source wikidata=WD` if the source used federated properties from Wikidata.
-   Re-running over the same dump is a no-op.
+   Re-running over the same dump is a no-op, and completes a run that stopped. What was erased
+   on Triplespace in between stays erased: its revisions are passed over, and the report says
+   how many.
 
    A dump does not say what timezone the wiki signed its talk pages in. If it was not UTC, add
    `--timezone Europe/Berlin` (a tz database name), so that the times of converted comments are

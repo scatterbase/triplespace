@@ -715,8 +715,16 @@ impl IngestStore for PgIngest {
         Ok(reads::highest_revid(cx, partition, key).await?)
     }
 
+    /// The partition; and in a store that composes inline, the right to compose it, which
+    /// its write takes anyway: a composition holds that right while it writes the rows of
+    /// earlier records, so a unit of work that locked one of them first, by a read, and
+    /// asked for the right afterwards would be waited for by what it waits for.
     async fn lock_partition(&self, cx: &mut PgCx, partition: u64) -> Result<(), IngestError> {
-        Ok(log::lock_partition(cx, partition).await?)
+        log::lock_partition(&*cx, partition).await?;
+        if !self.defers(cx) {
+            self.lock_composition(cx, partition).await?;
+        }
+        Ok(())
     }
 
     async fn offset_of_revid(
@@ -769,18 +777,29 @@ impl IngestStore for PgIngest {
         Ok(reads::latest_header(cx, partition, key).await?)
     }
 
-    async fn erased_page(
+    async fn erased_whole(
         &self,
         cx: &mut PgCx,
         partition: u64,
         key: &str,
     ) -> Result<Option<u64>, IngestError> {
-        Ok(reads::latest_erased(cx, partition, key)
-            .await?
-            .filter(|(_, payload, erased)| {
-                payload == scatter_pages::PAYLOAD_PAGE && erased & log::erased_mask([CONTENT]) != 0
-            })
-            .map(|(offset, ..)| offset))
+        // What a page, a thread or an entity is made of. An upload is not among them: a
+        // file whose versions were erased is a page still.
+        const MADE_OF: [&str; 3] = [
+            scatter_pages::PAYLOAD_PAGE,
+            scatter_threads::PAYLOAD_THREAD,
+            scatter_ingest::write::PAYLOAD_CHANGESET,
+        ];
+        let newest = reads::erased_whole(cx, partition, key, &MADE_OF).await?;
+        // A change set can be erased on its own, the only one of an entity among them, and
+        // the entity stands: its erasure names it (0006 A39).
+        if let Some(offset) = newest
+            && EntityId::parse(key).is_ok()
+            && !queries::activity::entity_erased_after(cx, partition, key, offset).await?
+        {
+            return Ok(None);
+        }
+        Ok(newest)
     }
 
     async fn page_id_of(
