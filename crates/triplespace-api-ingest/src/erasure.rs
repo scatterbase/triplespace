@@ -34,7 +34,7 @@ use scatter_log::body::{ATTESTATION, Body, COMMENT, CONTENT};
 use scatter_log::cbor::Value;
 use scatter_log::record::Record;
 use scatter_log::store::{Draft, StoreError};
-use scatter_projection::{Budget, Pipeline};
+use scatter_projection::{Backend as _, Budget, Pipeline};
 use scatter_threads::{PAYLOAD_THREAD, ThreadOp};
 use scatter_wikibase_model::id::EntityId;
 use triplespace_accounts::logins::PAYLOAD_LOGIN;
@@ -537,6 +537,26 @@ async fn append_erase(
     Ok(at)
 }
 
+/// Takes `partition` for an erasure of its records, until the unit of work ends: its lock,
+/// as an append takes it, and then the right to compose it (03 §6.2, §9.10; 0126 A82).
+///
+/// An erasure writes the rows of the views itself, those that are composed among them, and
+/// not after its commit as the edits beside it do. The edit before it may still be composed
+/// when it gets the partition: that composition writes an entity's rows and then its
+/// record's in the change lists, the erasure the other way round, and each would wait for
+/// the other. So every entry point calls this before it writes a row, and one that comes to
+/// two partitions, for both. A composition holds this right and no partition, and asks for
+/// none, so what waits here is let through.
+async fn hold(store: &PgIngest, cx: &mut PgCx, partition: u64) -> Result<(), EraseError> {
+    scatter_log_postgres::log::lock_partition(&*cx, partition)
+        .await
+        .map_err(store_error)?;
+    store
+        .lock_composition(cx, partition)
+        .await
+        .map_err(store_error)
+}
+
 /// What an erasure took, which decides what its views are brought to ([`apply`]).
 #[derive(Debug, Clone, Copy)]
 enum Took<'a> {
@@ -658,6 +678,7 @@ pub async fn erase_own_record(
     now: u64,
 ) -> Result<Erased, EraseError> {
     let (partition, target) = record;
+    hold(store, cx, partition).await?;
     let erase = Erase {
         targets: Targets::Offsets(vec![target]),
         parts: None,
@@ -724,22 +745,20 @@ pub async fn erase(
         .map_err(|_| EraseError::Partition)?;
     let log = if info.tenant == tenant && info.name == "config" {
         crate::settings::lock(cx).await.map_err(store_error)?;
-        scatter_log_postgres::log::lock_partition(&*cx, partition)
-            .await
-            .map_err(store_error)?;
+        hold(store, cx, partition).await?;
         let log = partition_of(&*cx, tenant, "log")
             .await
             .map_err(EraseError::Store)?;
         if let Some(log) = log {
-            scatter_log_postgres::log::lock_partition(&*cx, log)
-                .await
-                .map_err(store_error)?;
+            hold(store, cx, log).await?;
         }
         log
     } else {
         None
     };
     let erase = check(cx, tenant, partition, erase).await?;
+    // Once it is known to be a partition of the tenant's: held already where it is `config`.
+    hold(store, cx, partition).await?;
     let parts = indices(&erase)?;
     // Read before the parts are gone: what quotes them is found by what they say.
     let mut also = match log {
@@ -1170,9 +1189,7 @@ pub async fn erase_subject(
     };
     // Every other append waits: an edit in progress either committed before this, and its
     // record is read and erased here, or is written after the `erase` record.
-    scatter_log_postgres::log::lock_partition(cx, partition)
-        .await
-        .map_err(store_error)?;
+    hold(store, cx, partition).await?;
     if let Subject::Page(page) = subject {
         let records = thread_records(cx, partition, *page).await?;
         if !records.is_empty() {
@@ -1369,9 +1386,7 @@ pub async fn erase_mirror(
     } = mirror_of(cx, registry, tenant, id).await?;
     // Every other append waits: a sync either wrote the key before this, and its records
     // are read and erased here, or checks the hold after it.
-    scatter_log_postgres::log::lock_partition(cx, partition)
-        .await
-        .map_err(store_error)?;
+    hold(store, cx, partition).await?;
     let records = scatter_log_postgres::log::read_by_key(cx, partition, &key)
         .await
         .map_err(store_error)?;

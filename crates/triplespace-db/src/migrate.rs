@@ -442,8 +442,14 @@ mod tests {
         assert_eq!(names[3], "scatter-log-postgres/0004_manifest_key");
         assert_eq!(names[4], "scatter-log-postgres/0005_append_only");
         assert_eq!(names[5], "scatter-log-postgres/0006_newest_at");
-        assert_eq!(names[6], "triplespace-db/0001_ops");
-        assert!(names.last().unwrap().ends_with("0101_newest_at_grant"));
+        assert_eq!(names[6], "scatter-log-postgres/0007_partition_attached");
+        assert_eq!(names[7], "triplespace-db/0001_ops");
+        assert!(
+            names
+                .last()
+                .unwrap()
+                .ends_with("0102_record_table_attached")
+        );
         assert_eq!(checksum("").len(), 64);
         assert_ne!(checksum("a"), checksum("b"));
     }

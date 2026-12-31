@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-30 (A81)
+- **Updated:** 2026-12-31 (A82)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -755,3 +755,12 @@ Replaced text: 03 §9.9, that a worker that holds one of the queue's rows is wai
 - **Summary:** A77 has a thread erased with its content come back from its file, since nothing here says which page it was of. That holds for an import, whose file somebody chose. An adoption that is run again leaves a talk page it does not know once a thread that an earlier adoption or an import made has been erased whole, and gives that as its reason. An adoption also keeps the order of the partitions, which A80 had it leave because nobody writes to a wiki that is being adopted: one is run again on a wiki in use, and each run would have crossed the edits that open a batch and the moves over a redirect. It takes `actors`, `local` and `pages` as each of its units of work begins, and writes its start and finish records in units of their own. The conversion of a talk page takes `actors` before `pages` too, which an import's did not, and the two locked each other out. Chapter text: 03 §9.10; 10 §6.6.
 
 Replaced text: 10 §6.6, that a page whose only thread was erased with its content is converted as one not seen before, whichever job reads it; 03 §9.10, that an adoption writes its actors and its finish record after the entities and the pages.
+
+### A82. An erasure takes the right to compose its partition
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the fix of the erasure that failed beside an edit, which the 2026-12-31 review of chapter 01 found, 2026-12-31; unconfirmed
+- **Change:** extends §2 (A74, A80)
+- **Summary:** Every entry point of an erasure takes the right to compose the partition with the partition itself, before it writes a row. On a server an edit is composed after its commit, when another may already have the partition. An erasure of that edit then wrote the edit's row in the change lists and came to the entity's, which the composition had written on its way to the first: Postgres ended one of the two, and in the test it was the erasure, answered 500, with nothing erased. The writes that compose inline had the rule already (03 §6.2); an erasure writes composed rows wherever it runs, and did not follow it on a server. Two ways were considered beside it. To have the erasure write its rows in the order a composition does would hold for the rows known today and fail with the next handler. To leave the rows to the composition after the erasure's commit would show erased content in between, which A4 rules out. The price is that an erasure waits for the composition under way and, where that is behind, for its batch, and the partition's other writers wait with it. An erasure of a setting holds two partitions with their rights, and the deletion of a login the partitions of its accounts in turn; what composes holds one right and asks for no partition, so no ring can form. Chapter text: 03 §6.2, §9.10.
+
+Replaced text: none.

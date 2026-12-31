@@ -20,7 +20,7 @@
 //!
 //! Each act's outcome is a record in the instance `config` naming the request's offset in
 //! `request`: the tenant's next `tenant:` record, with its new `status`, or the `primary`
-//! record; a request is done once one names it. This implements 0111 §10 (A4).
+//! record; a request is done once one names it. This implements 0111 §10 (A5).
 
 use anyhow::{Context, Result};
 use scatter_actors::key::ActorKey;
@@ -80,6 +80,38 @@ async fn owner_of_tenant(client: &Client, slug: &str, actor: &str) -> Result<boo
     Ok(triplespace_projections::queries::actors::is_owner(client, slug, actor).await?)
 }
 
+/// How long a change to the record tables waits for those that have them open. Whoever asks
+/// for the log meanwhile waits behind it.
+const AT_MOST: &str = "2s";
+
+/// Has the rest of the transaction wait for a lock no longer than [`AT_MOST`]. Dropping a
+/// tenant's record tables waits until no transaction has the log open, a backup's included,
+/// and every reader and writer of the log queues behind it; taking the refusing trigger off
+/// waits for those that have the tenant's own tables open (08 §6.6; 0111 A5). What gives
+/// up has done nothing, and is asked for again ([`in_use`]).
+async fn at_most(client: &Client) -> Result<()> {
+    client
+        .batch_execute(&format!("SET LOCAL lock_timeout = '{AT_MOST}'"))
+        .await?;
+    Ok(())
+}
+
+/// Whether `e` is that of a unit of work that gave up waiting ([`at_most`]), nothing of
+/// which was done.
+pub(crate) fn in_use(e: &anyhow::Error) -> bool {
+    e.chain()
+        .filter_map(|e| e.downcast_ref::<tokio_postgres::Error>())
+        .any(|e| e.code() == Some(&tokio_postgres::error::SqlState::LOCK_NOT_AVAILABLE))
+}
+
+/// Says that what was to be done to `slug` waits for the next look.
+pub(crate) fn say_in_use(what: &str, slug: &str) {
+    eprintln!(
+        "provisioner: {what} of `{slug}` waits: a transaction has the log open, as a backup \
+         does. It is tried again."
+    );
+}
+
 /// Attaches or drops the refusing trigger on every record table of the tenant.
 async fn set_frozen(client: &Client, slug: &str, frozen: bool) -> Result<()> {
     for p in partitions_of(client, slug).await? {
@@ -132,11 +164,18 @@ impl Provisioner {
                         .await
                 }
                 act::UNFREEZE | act::UNDELETE => {
+                    at_most(client).await?;
                     set_frozen(client, &ask.slug, false).await?;
                     self.set_status(client, farm, request, "active", None, t)
                         .await
                 }
                 act::DELETE => {
+                    // Freezing waits for the tenant's own writers and shuts nobody else out,
+                    // for as long as it takes. Freezing again shuts readers out.
+                    let frozen = tenants::tenant(client, &ask.slug).await?;
+                    if frozen.is_some_and(|t| t.status != "active") {
+                        at_most(client).await?;
+                    }
                     set_frozen(client, &ask.slug, true).await?;
                     let erase_after = t + grace_days(client).await? * MICROS_PER_DAY;
                     self.set_status(client, farm, request, "deleted", Some(erase_after), t)
@@ -307,7 +346,7 @@ impl Provisioner {
     }
 
     /// Erases every deleted tenant whose grace period is over (08 §6.6), returning their
-    /// slugs.
+    /// slugs. One whose tables a transaction has open is left for the next look.
     pub(crate) async fn erase_due(&self, client: &Client, farm: &Farm) -> Result<Vec<String>> {
         let due: Vec<(String, u64)> =
             triplespace_projections::queries::registry::tenants_due_for_erasure(
@@ -320,8 +359,13 @@ impl Provisioner {
             .collect();
         let mut erased = Vec::new();
         for (slug, request) in due {
-            self.erase(client, farm, &slug, request).await?;
-            erased.push(slug);
+            match self.erase(client, farm, &slug, request).await {
+                Err(e) if in_use(&e) => say_in_use("the erasure", &slug),
+                done => {
+                    done?;
+                    erased.push(slug);
+                }
+            }
         }
         Ok(erased)
     }
@@ -340,6 +384,13 @@ impl Provisioner {
         };
         let partitions = partitions_of(client, slug).await?;
         let t = now();
+        // Its tables are frozen already. Freezing them again takes each alone for a moment,
+        // which a backup that has them open stops, before their rows' deletion is for nothing.
+        transaction(client, async {
+            at_most(client).await?;
+            set_frozen(client, slug, true).await
+        })
+        .await?;
         // The tenant's private rows, on the accounts service's connection.
         let accounts = connect(&self.accounts_database).await?;
         delete_rows(&accounts, &["private"], slug, &partitions).await?;
@@ -368,6 +419,7 @@ impl Provisioner {
             triplespace_projections::files::forget_scope(client, slug)
                 .await
                 .map_err(anyhow::Error::msg)?;
+            at_most(client).await?;
             client
                 .execute(
                     &format!("SELECT {}($1)", triplespace_db::grants::DROP_TENANT_STORAGE),

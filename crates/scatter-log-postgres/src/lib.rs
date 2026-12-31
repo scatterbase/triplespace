@@ -80,6 +80,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0006_newest_at",
         sql: include_str!("../migrations/0006_newest_at.sql"),
     },
+    Migration {
+        name: "0007_partition_attached",
+        sql: include_str!("../migrations/0007_partition_attached.sql"),
+    },
 ];
 
 /// Applies every migration, in order. Each is idempotent, so this can run at every start.

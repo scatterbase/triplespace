@@ -392,8 +392,10 @@ impl App {
         // Addressing writes inboxes in `private`: the notifier's pool (0013 §4, A99).
         // One catch-up at a time: each replays everything behind, so a second at once
         // would only repeat the first. It also bounds the connections they take: this
-        // one reads the log in a transaction of its own while the catch-up's units of
-        // work take theirs, from the same pool.
+        // one reads the log while the catch-up's units of work take theirs, from the same
+        // pool. It is in no transaction: a unit of work waits for whoever composes the
+        // partition, and what this one held meanwhile that writer might wait for, a ring
+        // the database cannot see (03 §6.2; 0013 A138).
         let _one = self.inner.catch_up.lock().await;
         let mut client = self.notify_pool().get().await.map_err(|e| e.to_string())?;
         let behind = triplespace_projections::queries::addressing::behind(&**client)
@@ -413,8 +415,7 @@ impl App {
                 .await
                 .map_err(|e| e.to_string())?;
         }
-        let tx = client.transaction().await.map_err(|e| e.to_string())?;
-        let log = scatter_log_postgres::PgLog::new(&*tx);
+        let log = scatter_log_postgres::PgLog::new(&mut **client);
         let mut read = 0;
         for (p, name) in &behind {
             if addressed(name) {
@@ -431,7 +432,6 @@ impl App {
                     .records;
             }
         }
-        tx.rollback().await.map_err(|e| e.to_string())?;
         Ok(read)
     }
 

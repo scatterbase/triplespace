@@ -181,8 +181,13 @@ impl Provisioner {
             // checks again under the lock.
             check_key(&client, &self.key).await?;
             for request in pending(&client).await? {
-                let outcome = self.carry_out(&client, &request).await?;
-                out.push((request.ask.slug.clone(), outcome));
+                match self.carry_out(&client, &request).await {
+                    // Nothing was done: the request is pending still.
+                    Err(e) if crate::lifecycle::in_use(&e) => {
+                        crate::lifecycle::say_in_use(request.ask.act(), &request.ask.slug);
+                    }
+                    outcome => out.push((request.ask.slug.clone(), outcome?)),
+                }
             }
             let farm = farm_of(&client).await?;
             for slug in self.erase_due(&client, &farm).await? {

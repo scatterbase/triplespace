@@ -57,6 +57,8 @@ mod marker;
 mod moves;
 #[path = "moderation/names.rs"]
 mod names;
+#[path = "moderation/new_partitions.rs"]
+mod new_partitions;
 #[path = "moderation/not_composed.rs"]
 mod not_composed;
 #[path = "moderation/put_back.rs"]

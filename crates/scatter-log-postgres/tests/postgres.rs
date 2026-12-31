@@ -918,6 +918,86 @@ async fn autovacuum_options(client: &Client) -> Vec<Option<Vec<String>>> {
         .collect()
 }
 
+/// 03 §2.1; 0013 A138: a partition is made beside transactions that read the log and append
+/// to it, and they and others go on while it is made: none waits for another. It is a table
+/// of `log.record` like any: it has the parent's key and triggers, takes its partition's
+/// records and no others', and its registry row stays while it is there.
+#[tokio::test]
+async fn a_partition_is_made_beside_readers_and_writers() {
+    if skipped() {
+        return;
+    }
+    let mut store = PgLog::new(fresh().await);
+    let k = Segments::new(4).unwrap();
+    store.create_partition(1, k).await.unwrap();
+    store.append(1, draft(0)).await.unwrap();
+    store.create_partition(2, k).await.unwrap();
+    let client = store.into_inner();
+    // Nobody waits: a wait of a second is an error.
+    let impatient = || async {
+        let c = reconnect_same(&client).await;
+        c.batch_execute("SET lock_timeout = '1s'").await.unwrap();
+        c
+    };
+    let (mut reader, mut writer, mut maker, mut late) = (
+        impatient().await,
+        impatient().await,
+        impatient().await,
+        impatient().await,
+    );
+    let count = "SELECT count(*) FROM log.record";
+    let read = reader.transaction().await.unwrap();
+    let n: i64 = read.query_one(count, &[]).await.unwrap().get(0);
+    assert_eq!(n, 1);
+    let write = writer.transaction().await.unwrap();
+    append_in(&write, 1, draft(1)).await;
+
+    let make = maker.transaction().await.unwrap();
+    let info = scatter_log_postgres::PartitionInfo::compactable(3);
+    log::create_partition(&make, 3, k, &info).await.unwrap();
+    append_in(&make, 3, draft(9)).await;
+
+    // While it is not committed, others read and append, in partitions they hold and in more.
+    append_in(&write, 1, draft(2)).await;
+    append_alone(&mut late, 2, draft(3)).await;
+    let n: i64 = late.query_one(count, &[]).await.unwrap().get(0);
+    assert_eq!(n, 2);
+    make.commit().await.unwrap();
+    write.commit().await.unwrap();
+    read.query_one(count, &[]).await.unwrap();
+    read.commit().await.unwrap();
+
+    append_alone(&mut writer, 3, draft(10)).await;
+    let r = client
+        .query_one(
+            "SELECT (SELECT array_agg(pg_get_indexdef(indexrelid)) FROM pg_index
+                     WHERE indrelid = t.oid)::text,
+                    (SELECT array_agg(tgname ORDER BY 1) FROM pg_trigger
+                     WHERE tgrelid = t.oid)::text
+               FROM pg_class t WHERE oid = 'log.record_0000000000000003'::regclass",
+            &[],
+        )
+        .await
+        .unwrap();
+    let (indexes, triggers): (&str, &str) = (r.get(0), r.get(1));
+    assert!(indexes.contains("(partition, \\\"offset\\\")"), "{indexes}");
+    assert!(indexes.contains("(key, \\\"offset\\\" DESC)"), "{indexes}");
+    assert_eq!(triggers, "{append_only_delete,append_only_update}");
+    // No record without a registered partition: there is no table for it, and the row of one
+    // that has a table stays.
+    for sql in [
+        "INSERT INTO log.record SELECT 4, \"offset\", appended_at, payload_type, key, commitment, revid,
+                logid, page_id, header, leaf, body, erased, erased_by FROM log.record WHERE partition = 3",
+        "INSERT INTO log.record_0000000000000003 SELECT 4, \"offset\", appended_at, payload_type, key,
+                commitment, revid, logid, page_id, header, leaf, body, erased, erased_by
+           FROM log.record WHERE partition = 1",
+        "DELETE FROM log.partition WHERE partition = 3",
+    ] {
+        let e = client.batch_execute(sql).await.expect_err(sql);
+        assert!(e.as_db_error().is_some(), "{sql}: {e}");
+    }
+}
+
 #[tokio::test]
 async fn record_partitions_vacuum_after_a_hundredth() {
     if skipped() {
