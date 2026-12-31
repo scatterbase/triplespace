@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-30 (A32)
+- **Updated:** 2026-12-31 (A33)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -396,5 +396,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the fixes of the second 2026-12-30 review of 0126's branch, 2026-12-30; unconfirmed
 - **Change:** extends §3
 - **Summary:** `action=undelete` on an entity takes `revisions` and `timestamps` as on a page: what they do not name stays hidden for the deletion group, or for the suppression group where it was suppressed (A31), and the answer counts what came back and lists the rest in `ts-kept`. It ignored both, retired the deletion and made every revision public, though the chapter and the module's own description promise the partial form of every target; the second review of 2026-12-30 found it. (1) One function writes the undeletion of every kind of target now, and the revisions are those the wiki itself wrote of the entity; a mirror's are its provider's. (2) The latest revision is not kept back. Hiding a revision of an entity hides its change set and not the state it left (09 §6.3), and the entity is served as its latest revision left it, so an undeletion that kept the latest would put in every read of the entity what it was asked to withhold. It is refused with `cantundelete`, naming the revision. A page takes the same request, since what a page shows goes while its text is hidden (0126 A69). To restore an entity without its last edit it is undeleted, the edit taken back and its revision hidden. The other choice, to undelete it with a state that leaves the last edit out, would write a new state in the course of an undeletion. (3) What an undeletion names that is no revision of the target is not reported, as before, and one that names none is `cantundelete` and restores nothing. An entity's undeletion answered `revisions: 0`; it answers with the number restored. (4) An undeletion joins the batch its request names, as every write does (18 §2.3), with the records that keep a revision back, and is refused under a rejected one. A page's ignored `batch`. A revert of the batch leaves an undeletion as it is, since it has no inverse, and so shows nobody what was kept back. REST has no undeletion. Changed: 09 §4.3; `action=undelete` in `action-api.toml`.
+
+Replaced text: none.
+
+### A33. A reservation holds its title, or is not written
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the fix of a rebuild that a reserved title stopped, 2026-12-31; unconfirmed
+- **Change:** extends §2
+- **Summary:** `action=protect` on a title with no page is refused with `editconflict`, and writes nothing, where a page or another reservation has taken the title since the protection read that it was free. It was answered as done: the ACL was in the log, the page kept the title, and no row held the reservation. The two records carry the times at which their requests began to write, and where the protection's was the earlier a rebuild made the reservation first and stopped at the page, since the title index takes one of them; it stopped there each time it was run. A repeated request is told what holds the title. A log that already holds such a pair is not repaired by this. Found with a commoner fault that needed no decision: a rebuild emptied every row of `view.page` but the reservations, against 03 §6.1, so on an instance where a page was deleted or moved away and its title then reserved, the page's own record met the reservation and every rebuild failed. They are emptied now, and `triplespace rebuild` on an instance that such a rebuild had stopped finishes it. Chapter text: 09 §4.8.
 
 Replaced text: none.

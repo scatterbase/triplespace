@@ -70,6 +70,10 @@ pub enum AclWriteError {
     /// The target's ACL is no longer the one the new one was made from ([`Over::Read`]).
     #[error("the restrictions of {0} were changed meanwhile")]
     Changed(String),
+    /// A page or another reservation has taken the title to be reserved since the writer
+    /// read that it was free ([`AclWrite::reserve`]; 09 §4.8; 0023 A33).
+    #[error("the title was taken meanwhile")]
+    TitleTaken,
     /// The store refused.
     #[error("store: {0}")]
     Store(String),
@@ -218,6 +222,7 @@ pub async fn write(
     mut w: AclWrite,
     now: u64,
 ) -> Result<Record, AclWriteError> {
+    let mut reserved = None;
     if let Some(r) = w.reserve.take() {
         let Some(acl) = w.acl.as_mut() else {
             return Err(AclWriteError::Invalid(
@@ -230,6 +235,8 @@ pub async fn write(
             .map_err(store_err)?;
         w.target = Target::Page(id);
         acl.target = w.target.clone();
+        let ns = i32::try_from(r.namespace).map_err(store_err)?;
+        reserved = Some((ns, r.title.clone(), id));
         acl.reserved = Some(r);
     }
     // A new set takes its ID from the page-ID sequence, as a reservation does (09 §4.7).
@@ -321,6 +328,17 @@ pub async fn write(
     let (record, _) = append_projected(store, pipeline, cx, partition, draft, Budget::NONE)
         .await
         .map_err(store_err)?;
+    // The reservation holds its title from here, or is not written. The log would otherwise
+    // keep one that never held it, which a rebuild may meet before the page that did, by the
+    // times of the two records, and could then not make that page (03 §6.1).
+    if let Some((ns, title, id)) = &reserved
+        && acl_read::reservation(cx, tenant, *ns, title)
+            .await
+            .map_err(AclWriteError::Store)?
+            != Some(*id)
+    {
+        return Err(AclWriteError::TitleTaken);
+    }
     withdraw(cx).await.map_err(AclWriteError::Store)?;
     Ok(record)
 }

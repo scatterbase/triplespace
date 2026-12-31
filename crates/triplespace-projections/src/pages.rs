@@ -526,7 +526,10 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for PageProjection {
                 "DELETE FROM view.page_category WHERE tenant = $1 AND NOT from_render",
                 "DELETE FROM view.redirect WHERE tenant = $1",
                 "DELETE FROM view.page_text WHERE tenant = $1",
-                "DELETE FROM view.page WHERE tenant = $1 AND NOT reserved",
+                // Reservations with the rest: their ACLs make them again, each where it
+                // stands in the log. One left here would hold its title against the page
+                // that had it before (03 §6.1; 0013 A131).
+                "DELETE FROM view.page WHERE tenant = $1",
             ] {
                 cx.execute(q, &[&info.tenant]).await.map_err(|e| sql(&e))?;
             }
