@@ -1,5 +1,5 @@
-//! The resolution projection (step 4; 0013 §5.1–5.2, §7): `view.entity`, `view.term` and
-//! `view.identifier` for one subject, recomputed whenever a record about it lands in any
+//! The resolution projection (step 4; 0013 §5.1–5.2, §7): `view.entity`, `view.term`,
+//! `view.identifier` and `view.sitelink` for one subject, recomputed whenever a record about it lands in any
 //! source graph.
 //!
 //! For a subject the projection gathers its contributions from `view.entity_source`: the
@@ -13,7 +13,8 @@
 //! tenant's `(tenant, id)` row; a record in a shared mirror partition recomputes the shared
 //! `('', id)` row and the row of every tenant that holds one for the key.
 //!
-//! `term`, `identifier` and `entity_ref` ([`crate::refs`]) are tables of this projection
+//! `term`, `identifier`, `sitelink` ([`crate::sitelinks`]) and `entity_ref`
+//! ([`crate::refs`]) are tables of this projection
 //! rather than projections of their own: they are derived from the same resolution pass,
 //! and splitting them would resolve each subject once for each.
 //!
@@ -83,7 +84,7 @@ fn sql(e: &tokio_postgres::Error) -> String {
     crate::common::describe(e)
 }
 
-/// `view.entity`, `view.term`, `view.identifier`, `view.entity_ref`.
+/// `view.entity`, `view.term`, `view.identifier`, `view.sitelink`, `view.entity_ref`.
 #[derive(Debug, Clone)]
 pub struct EntityProjection {
     /// Provider slugs in the instance's order (0004 §4), for the order of mirror graphs.
@@ -570,6 +571,7 @@ impl EntityProjection {
                 .await
                 .map_err(|e| sql(&e))?;
         }
+        n += write_sitelinks(cx, tenant, &[id.as_str()], &[]).await?;
         n += crate::refs::write(cx, tenant, &[id.as_str()], &[]).await?;
         crate::rdf_work::queue(cx, tenant, &[id.as_str()]).await?;
         // An entity that is gone projects nothing (06 §7.3), and a property that is
@@ -758,24 +760,26 @@ impl EntityProjection {
             &resolved
         };
         let targets = crate::refs::rows(&indexed.entity);
-        let (n, terms, identifiers, refs) = match tokio::join!(
-            entity_row,
-            Self::write_terms(cx, tenant, id, indexed),
-            Self::write_identifiers(cx, tenant, id, indexed),
-            crate::refs::write_one(cx, tenant, id, &targets),
-        ) {
-            (Ok(n), Ok(t), Ok(i), Ok(r)) => (n, t, i, r),
-            (n, t, i, r) => {
-                return Err(crate::common::cause([n.err(), t.err(), i.err(), r.err()]));
-            }
-        };
+        let links = crate::sitelinks::rows(&indexed.entity, &own_contributions);
+        let links = sitelinks_under([(id_text, &links)]);
+        let subject = [id_text];
+        let written = total(
+            tokio::join!(
+                entity_row,
+                Self::write_terms(cx, tenant, id, indexed),
+                Self::write_identifiers(cx, tenant, id, indexed),
+                write_sitelinks(cx, tenant, &subject, &links),
+                crate::refs::write_one(cx, tenant, id, &targets),
+            )
+            .into(),
+        )?;
         crate::rdf_work::queue(cx, tenant, &[id.as_str()]).await?;
         // A property's statements declare what is projected (06 §7.1): a change to them
         // is reconciled once its own rows are written.
         if resolved.entity.entity_type.name() == "property" {
             crate::inverse::property_composed(self, cx, tenant).await?;
         }
-        Ok(n + terms + identifiers + refs)
+        Ok(written)
     }
 
     /// Replaces the subject's `view.term` rows: one delete, one multi-row insert.
@@ -1202,6 +1206,7 @@ impl EntityProjection {
                     .into_iter()
                     .map(|((p, key, g), sid)| (p.to_string(), key, g.to_string(), sid.to_string()))
                     .collect(),
+                sitelinks: crate::sitelinks::rows(&resolved.entity, &contributions),
                 refs: crate::refs::rows(&resolved.entity),
             }))
         };
@@ -1345,6 +1350,8 @@ struct LocalRows {
     /// `(property, value key, graph, statement ID)`; the key is text only in the
     /// insert's array (0129 §2).
     identifiers: Vec<(String, ValueKey, String, String)>,
+    /// Its `view.sitelink` rows.
+    sitelinks: Vec<crate::sitelinks::Row>,
     /// `(target, roles)`: its `view.entity_ref` rows ([`crate::refs::rows`]).
     refs: Vec<(String, i16)>,
 }
@@ -1465,14 +1472,74 @@ async fn write_local_rows(cx: &PgCx, tenant: &str, rows: &[LocalRows]) -> Result
         })
         .collect();
     let ref_rows = crate::refs::write(cx, tenant, &ids, &refs);
-    let (a, b, c, d) = match tokio::join!(entity_rows, term_rows, identifier_rows, ref_rows) {
-        (Ok(a), Ok(b), Ok(c), Ok(d)) => (a, b, c, d),
-        (a, b, c, d) => {
-            return Err(crate::common::cause([a.err(), b.err(), c.err(), d.err()]));
-        }
-    };
+    let links = sitelinks_under(rows.iter().map(|r| (r.id.as_str(), &r.sitelinks)));
+    let link_rows = write_sitelinks(cx, tenant, &ids, &links);
+    let written =
+        total(tokio::join!(entity_rows, term_rows, identifier_rows, link_rows, ref_rows).into())?;
     crate::rdf_work::queue(cx, tenant, &ids).await?;
-    Ok(a + b + c + d)
+    Ok(written)
+}
+
+/// Each entity's rows beside its ID, as [`write_sitelinks`] takes them.
+fn sitelinks_under<'a>(
+    of: impl IntoIterator<Item = (&'a str, &'a Vec<crate::sitelinks::Row>)>,
+) -> Vec<(&'a str, &'a crate::sitelinks::Row)> {
+    of.into_iter()
+        .flat_map(|(id, rows)| rows.iter().map(move |r| (id, r)))
+        .collect()
+}
+
+/// Replaces the `view.sitelink` rows of `entities` in `tenant` with `rows`, each under the entity it is of:
+/// one delete, one insert. An entity with no row in `rows` is left with none.
+async fn write_sitelinks(
+    cx: &PgCx,
+    tenant: &str,
+    entities: &[&str],
+    rows: &[(&str, &crate::sitelinks::Row)],
+) -> Result<u64, String> {
+    if entities.is_empty() {
+        return Ok(0);
+    }
+    let entities: Vec<&str> = entities.to_vec();
+    let mut n = cx
+        .execute(
+            "DELETE FROM view.sitelink WHERE tenant = $1 AND entity_id = ANY($2)",
+            &[&tenant, &entities],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    if rows.is_empty() {
+        return Ok(n);
+    }
+    let of: Vec<&str> = rows.iter().map(|(e, _)| *e).collect();
+    let keys: Vec<&str> = rows.iter().map(|(_, r)| r.key.as_str()).collect();
+    let hosts: Vec<&str> = rows.iter().map(|(_, r)| r.host.as_str()).collect();
+    let sites: Vec<Option<&str>> = rows.iter().map(|(_, r)| r.site_id.as_deref()).collect();
+    let titles: Vec<&str> = rows.iter().map(|(_, r)| r.title.as_str()).collect();
+    // An array of arrays is a matrix in Postgres; an item ID has no `|`.
+    let badges: Vec<String> = rows.iter().map(|(_, r)| r.badges.join("|")).collect();
+    let graphs: Vec<&str> = rows.iter().map(|(_, r)| r.graph.as_str()).collect();
+    n += cx
+        .execute(
+            "INSERT INTO view.sitelink (tenant, url_key, entity_id, host, site_id, title, badges, graph)
+             SELECT $1, t.url_key, t.entity_id, t.host, t.site_id, t.title,
+                    string_to_array(t.badges, '|'), t.graph
+             FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[])
+                  AS t(entity_id, url_key, host, site_id, title, badges, graph)",
+            &[&tenant, &of, &keys, &hosts, &sites, &titles, &badges, &graphs],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    Ok(n)
+}
+
+/// The rows that statements sent together changed, or what went wrong with them, from all
+/// of their errors ([`crate::common::cause`]).
+fn total(sent: [Result<u64, String>; 5]) -> Result<u64, String> {
+    if sent.iter().any(Result::is_err) {
+        return Err(crate::common::cause(sent.map(Result::err)));
+    }
+    Ok(sent.into_iter().flatten().sum())
 }
 
 /// One mirrored entity's shared rows, computed from its own state alone
@@ -1499,6 +1566,8 @@ pub(crate) struct RowCore {
     /// `(property, value key, graph, statement ID)`; the key is text only in the
     /// insert's array (0129 §2).
     identifiers: Vec<(String, ValueKey, String, String)>,
+    /// Its `view.sitelink` rows.
+    sitelinks: Vec<crate::sitelinks::Row>,
     /// `(target, roles)`: its `view.entity_ref` rows ([`crate::refs::rows`]).
     refs: Vec<(String, i16)>,
 }
@@ -1543,6 +1612,7 @@ impl RowCore {
                 .into_iter()
                 .map(|((p, key, g), sid)| (p.to_string(), key, g.to_string(), sid.to_string()))
                 .collect(),
+            sitelinks: crate::sitelinks::rows(&resolved.entity, &contributions),
             refs: crate::refs::rows(&resolved.entity),
         })
     }
@@ -1709,6 +1779,8 @@ async fn write_shared_rows(cx: &PgCx, rows: &[SharedRows]) -> Result<u64, String
         })
         .collect();
     n += crate::refs::write(cx, "", &ids, &refs).await?;
+    let links = sitelinks_under(rows.iter().map(|r| (r.id.as_str(), &r.core.sitelinks)));
+    n += write_sitelinks(cx, "", &ids, &links).await?;
     crate::rdf_work::queue(cx, "", &ids).await?;
     Ok(n)
 }
@@ -1873,6 +1945,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntityProjection {
             crate::inverse::reset(cx, &info.tenant).await?;
             for statement in [
                 "DELETE FROM view.term WHERE tenant = $1",
+                "DELETE FROM view.sitelink WHERE tenant = $1",
                 "DELETE FROM view.identifier WHERE tenant = $1",
                 "DELETE FROM view.entity WHERE tenant = $1",
             ] {

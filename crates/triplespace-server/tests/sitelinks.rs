@@ -1,0 +1,962 @@
+//! Sitelinks at the Action API (06 §4; 0026 §1, §2, §6, §7): `wbsetsitelink`,
+//! `wblinktitles` and `wbeditentity` write them, `wbgetentities` and every write find an
+//! item by `sites` and `titles`, and a page is on one item, a mirror's items included.
+//! Needs `TRIPLESPACE_TEST_DATABASE_URL`; vacuous without it.
+
+use std::path::PathBuf;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt as _;
+use serde_json::{Value, json};
+use tokio_postgres::{Config, NoTls};
+use tower::ServiceExt as _;
+use triplespace_accounts::Secret;
+use triplespace_api_action::{App, Config as ServerConfig, Mode as ServerMode, router_with};
+use triplespace_cli::{instance, sync};
+
+mod common;
+
+const DB: &str = "tssitelinks_test";
+const TENANT: &str = "wiki";
+const HOST: &str = "wiki.example";
+const AUTH: &str = "auth.example";
+
+fn admin_config() -> Option<Config> {
+    let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").ok()?;
+    Some(url.parse().expect("TRIPLESPACE_TEST_DATABASE_URL parses"))
+}
+
+async fn fresh_database(name: &str) -> String {
+    // This run's own database, so that two runs on one server do not drop each other's.
+    let name = &triplespace_db::scratch::name(name);
+    let admin = admin_config().expect("checked by the caller");
+    let (client, connection) = admin.connect(NoTls).await.expect("connect");
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let _ = client
+        .batch_execute(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+        .await;
+    client
+        .batch_execute(&format!("CREATE DATABASE {name}"))
+        .await
+        .expect("create database");
+    triplespace_db::scratch::drop_at_thread_end(name);
+    let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
+    url.rsplit_once('/')
+        .map(|(head, _)| format!("{head}/{name}"))
+        .unwrap()
+}
+
+fn enc(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+async fn setup(name: &str) -> Option<(String, PathBuf)> {
+    admin_config()?;
+    let database = fresh_database(name).await;
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let pw = dir.join("owner.pw");
+    std::fs::write(&pw, "owner-secret-1234\n").unwrap();
+    let key_file = dir.join("triplespace.key");
+    instance::run(instance::Create {
+        database: database.clone(),
+        key_file: key_file.clone(),
+        tenant: TENANT.into(),
+        base: format!("https://{HOST}"),
+        name: None,
+        farm_slug: "testfarm".into(),
+        tenancy: "isolated".into(),
+        farm_base: None,
+        providers: vec!["wikidata".into()],
+        adopt: None,
+        owner: None,
+        owner_name: "Owner".into(),
+        owner_password_file: Some(pw),
+    })
+    .await
+    .expect("instance create");
+    Some((database, key_file))
+}
+
+async fn site(database: &str, key_file: &std::path::Path) -> Router {
+    let farm = triplespace_cli::common::farm_at(database).await.unwrap();
+    let signing = triplespace_cli::common::signing_key(key_file).unwrap();
+    let app = App::new(
+        triplespace_db::scratch::pools(database, 4),
+        Secret::derive(&signing.to_bytes()),
+        ServerConfig {
+            mode: ServerMode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm,
+            auth_base: Some(format!("https://{AUTH}")),
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    let api = router_with(app, triplespace_api_rest::routes());
+    api.clone()
+        .fallback_service(triplespace_ui::router(triplespace_client::Client::new(
+            triplespace_client::ServiceTransport::new(api),
+        )))
+}
+
+struct Browser {
+    router: Router,
+    cookie: Option<String>,
+}
+
+struct Got {
+    status: StatusCode,
+    body: String,
+}
+
+impl Browser {
+    async fn send(&mut self, method: &str, path: &str, body: Option<(String, Vec<u8>)>) -> Got {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, HOST)
+            .header(header::ORIGIN, format!("https://{HOST}"));
+        if let Some(c) = &self.cookie {
+            req = req.header(header::COOKIE, format!("triplespace_session={c}"));
+        }
+        let req = match body {
+            Some((ct, b)) => req
+                .header(header::CONTENT_TYPE, ct)
+                .body(Body::from(b))
+                .unwrap(),
+            None => req.body(Body::empty()).unwrap(),
+        };
+        let r = self.router.clone().oneshot(req).await.unwrap();
+        let status = r.status();
+        for sc in r.headers().get_all(header::SET_COOKIE) {
+            if let Some(v) = sc
+                .to_str()
+                .unwrap()
+                .strip_prefix("triplespace_session=")
+                .and_then(|r| r.split(';').next())
+            {
+                self.cookie = (!v.is_empty()).then(|| v.to_string());
+            }
+        }
+        let bytes = r.into_body().collect().await.unwrap().to_bytes();
+        Got {
+            status,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+
+    async fn get(&mut self, path: &str) -> Got {
+        self.send("GET", path, None).await
+    }
+
+    async fn api(&mut self, query: &str) -> Value {
+        let g = self
+            .get(&format!("/w/api.php?{query}&format=json&formatversion=2"))
+            .await;
+        assert_eq!(g.status, StatusCode::OK, "{}", g.body);
+        serde_json::from_str(&g.body).unwrap_or(Value::Null)
+    }
+
+    async fn post_api(&mut self, query: &str, form: &str) -> Value {
+        let g = self
+            .send(
+                "POST",
+                &format!("/w/api.php?{query}&format=json&formatversion=2"),
+                Some((
+                    "application/x-www-form-urlencoded".into(),
+                    form.as_bytes().to_vec(),
+                )),
+            )
+            .await;
+        serde_json::from_str(&g.body).unwrap_or(Value::Null)
+    }
+
+    async fn login(&mut self, name: &str, password: &str) {
+        let token =
+            self.api("action=query&meta=tokens&type=login").await["query"]["tokens"]["logintoken"]
+                .as_str()
+                .unwrap()
+                .to_string();
+        let r = self
+            .post_api(
+                "action=clientlogin",
+                &format!(
+                    "username={}&password={}&logintoken={}&loginreturnurl=https://{HOST}/",
+                    enc(name),
+                    enc(password),
+                    enc(&token)
+                ),
+            )
+            .await;
+        assert_eq!(r["clientlogin"]["status"], "PASS", "{r}");
+    }
+}
+
+/// A mirrored item with its sitelinks.
+fn mirrored(id: &str, links: &Value) -> Value {
+    json!({"type": "item", "id": id, "lastrevid": 5, "modified": "2026-11-22T00:00:00Z",
+        "labels": {"en": {"language": "en", "value": id}}, "descriptions": {}, "aliases": {},
+        "claims": {}, "sitelinks": links})
+}
+
+async fn sync_dump(database: &str, entities: &[Value], version: &str) {
+    let dump =
+        std::env::temp_dir().join(format!("tssitelinks-{}-{version}.json", std::process::id()));
+    let lines: Vec<String> = entities.iter().map(Value::to_string).collect();
+    std::fs::write(&dump, format!("[\n{}\n]\n", lines.join(",\n"))).unwrap();
+    sync::run(sync::Sync {
+        job_id: None,
+        database: database.to_string(),
+        provider: Some("wikidata".into()),
+        tenant: None,
+        source: None,
+        dump: Some(dump),
+        version: Some(version.into()),
+        snapshot: false,
+        threshold: 10,
+        batch: 10,
+        rejects: None,
+        no_bootstrap: true,
+        writers: 1,
+        no_gap_check: true,
+        keep_stream: false,
+        subsidiary: None,
+    })
+    .await
+    .expect("sync");
+}
+
+impl Browser {
+    /// Registers an account, solving the challenge when one is offered, and logs it in.
+    async fn register(&mut self, name: &str, password: &str) {
+        let v = self
+            .api("action=query&meta=authmanagerinfo&amirequestsfor=create&amimergerequestfields=1")
+            .await;
+        let challenge = v["query"]["authmanagerinfo"]["fields"]["tschallengeid"]["value"]
+            .as_str()
+            .map(|id| {
+                let bits = scatter_challenge::Challenge::parse(id).unwrap().bits;
+                format!(
+                    "&tschallengeid={}&tschallengesolution={}",
+                    enc(id),
+                    scatter_challenge::solve(id, bits)
+                )
+            })
+            .unwrap_or_default();
+        let tokens = self
+            .api("action=query&meta=tokens&type=createaccount")
+            .await;
+        let token = tokens["query"]["tokens"]["createaccounttoken"]
+            .as_str()
+            .unwrap();
+        let r = self
+            .post_api(
+                "action=createaccount",
+                &format!(
+                    "username={}&password={}&retype={}&createtoken={}&createreturnurl=https://{HOST}/{challenge}",
+                    enc(name),
+                    enc(password),
+                    enc(password),
+                    enc(token)
+                ),
+            )
+            .await;
+        assert_eq!(r["createaccount"]["status"], "PASS", "{r}");
+        self.login(name, password).await;
+    }
+
+    /// A write with the caller's token.
+    async fn write(&mut self, action: &str, fields: &[(&str, &str)]) -> Value {
+        let csrf = self.api("action=query&meta=tokens").await["query"]["tokens"]["csrftoken"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut form = format!("token={}", enc(&csrf));
+        for (k, v) in fields {
+            form = format!("{form}&{k}={}", enc(v));
+        }
+        self.post_api(&format!("action={action}"), &form).await
+    }
+
+    async fn new_item(&mut self, data: &Value) -> String {
+        let r = self
+            .write(
+                "wbeditentity",
+                &[("new", "item"), ("data", &data.to_string())],
+            )
+            .await;
+        r["entity"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{r}"))
+            .to_string()
+    }
+
+    /// The item `wbgetentities` finds for a page.
+    async fn item_at(&mut self, site: &str, title: &str) -> Option<String> {
+        let r = self
+            .api(&format!(
+                "action=wbgetentities&props=info&sites={}&titles={}",
+                enc(site),
+                enc(title)
+            ))
+            .await;
+        let entities = r["entities"].as_object().unwrap_or_else(|| panic!("{r}"));
+        assert_eq!(entities.len(), 1, "{r}");
+        let (key, v) = entities.iter().next().unwrap();
+        if key == "-1" {
+            assert_eq!(v["site"], site, "{r}");
+            assert_eq!(v["title"], title, "{r}");
+            assert!(v.get("missing").is_some(), "{r}");
+            return None;
+        }
+        Some(v["id"].as_str().unwrap().to_string())
+    }
+}
+
+fn link(site: &str, title: &str) -> Value {
+    json!({"site": site, "title": title, "badges": []})
+}
+
+fn code(r: &Value) -> &str {
+    r["error"]["code"].as_str().unwrap_or("")
+}
+
+struct Wiki {
+    database: String,
+    db: tokio_postgres::Client,
+    owner: Browser,
+    anon: Browser,
+}
+
+async fn wiki(name: &str) -> Option<Wiki> {
+    let Some((database, key_file)) = setup(name).await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return None;
+    };
+    sync_dump(
+        &database,
+        &[
+            mirrored(
+                "Q42",
+                &json!({"enwiki": link("enwiki", "Douglas Adams"),
+                "dewiki": link("dewiki", "Douglas Adams")}),
+            ),
+            mirrored("Q64", &json!({"enwiki": link("enwiki", "Berlin")})),
+        ],
+        "one",
+    )
+    .await;
+    let router = site(&database, &key_file).await;
+    let (db, conn) = database
+        .parse::<Config>()
+        .unwrap()
+        .connect(NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let mut owner = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let anon = Browser {
+        router,
+        cookie: None,
+    };
+    Some(Wiki {
+        database,
+        db,
+        owner,
+        anon,
+    })
+}
+
+// 0026 §7; mediawiki-compat §4: an item is found by the pages it has, wherever its link is
+// from, and a page nothing has is answered under a negative key.
+#[tokio::test]
+async fn an_item_is_found_by_its_pages() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let a = &mut w.anon;
+    assert_eq!(
+        a.item_at("enwiki", "Douglas Adams").await.as_deref(),
+        Some("WDQ42")
+    );
+    assert_eq!(
+        a.item_at("enwiki", "Douglas_Adams").await.as_deref(),
+        Some("WDQ42")
+    );
+    assert_eq!(
+        a.item_at("en.wikipedia.org", "/wiki/Berlin")
+            .await
+            .as_deref(),
+        Some("WDQ64")
+    );
+    assert_eq!(a.item_at("enwiki", "Nowhere").await, None);
+
+    // One site for several titles, several sites for one title, and `ids` beside them.
+    let r = a
+        .api("action=wbgetentities&props=info&ids=WDQ64&sites=enwiki&titles=Nowhere|Douglas_Adams|Neither")
+        .await;
+    let keys: Vec<&String> = r["entities"].as_object().unwrap().keys().collect();
+    assert_eq!(keys.len(), 4, "{r}");
+    for k in ["WDQ64", "WDQ42", "-1", "-2"] {
+        assert!(r["entities"].get(k).is_some(), "{k}: {r}");
+    }
+    assert_eq!(r["entities"]["-2"]["title"], "Neither", "{r}");
+    let r = a
+        .api("action=wbgetentities&props=info&sites=enwiki|dewiki&titles=Douglas_Adams")
+        .await;
+    assert_eq!(r["entities"].as_object().unwrap().len(), 1, "{r}");
+    for (q, c) in [
+        ("sites=enwiki|dewiki&titles=A|B|C", "params-illegal"),
+        ("sites=enwiki&titles=A|B&normalize=1", "params-illegal"),
+        ("sites=nosuchwiki&titles=A", "badvalue"),
+        ("sites=enwiki", "param-missing"),
+        ("ids=WDQ42&sitefilter=nosuchwiki", "badvalue"),
+    ] {
+        let r = a.api(&format!("action=wbgetentities&{q}")).await;
+        assert_eq!(code(&r), c, "{q}: {r}");
+    }
+
+    // `normalize` asks for the title as the site writes it, and says so.
+    assert_eq!(a.item_at("enwiki", "berlin").await, None);
+    let r = a
+        .api("action=wbgetentities&props=info&sites=enwiki&titles=berlin&normalize=1")
+        .await;
+    assert!(r["entities"].get("WDQ64").is_some(), "{r}");
+    assert_eq!(
+        r["normalized"]["n"],
+        json!({"from": "berlin", "to": "Berlin"}),
+        "{r}"
+    );
+
+    // Every link is served with its URL, and `sitefilter` keeps the sites it names.
+    let r = a
+        .api("action=wbgetentities&ids=WDQ42&props=sitelinks/urls&sitefilter=de.wikipedia.org")
+        .await;
+    assert_eq!(
+        r["entities"]["WDQ42"]["sitelinks"],
+        json!({"dewiki": {"site": "dewiki", "title": "Douglas Adams", "badges": [],
+            "url": "https://de.wikipedia.org/wiki/Douglas_Adams"}}),
+        "{r}"
+    );
+}
+
+// 0026 §2, §7: `wbsetsitelink` sets, changes and removes one link, keyed by its host.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn one_link_is_set_changed_and_removed() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let o = &mut w.owner;
+    let item = o
+        .new_item(&json!({"labels": {"en": {"language": "en", "value": "Linked"}}}))
+        .await;
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[
+                ("id", &item),
+                ("linksite", "enwiki"),
+                ("linktitle", "earth_(planet)"),
+                ("badges", "WDQ17437796"),
+            ],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    assert_eq!(r["entity"]["id"], item, "{r}");
+    assert!(r["entity"]["lastrevid"].is_u64(), "{r}");
+    assert_eq!(
+        r["entity"]["sitelinks"],
+        json!({"enwiki": {"site": "enwiki", "title": "Earth (planet)", "badges": ["WDQ17437796"],
+            "url": "https://en.wikipedia.org/wiki/Earth_(planet)"}}),
+        "{r}"
+    );
+    assert_eq!(
+        o.item_at("enwiki", "Earth (planet)").await.as_deref(),
+        Some(item.as_str())
+    );
+
+    // Another page of the host takes the link's place, whatever it is named by, and keeps
+    // the badges; the item is named by the page it has.
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[
+                ("site", "enwiki"),
+                ("title", "Earth (planet)"),
+                ("linkurl", "https://en.wikipedia.org/wiki/Earth"),
+            ],
+        )
+        .await;
+    assert_eq!(r["entity"]["id"], item, "{r}");
+    assert_eq!(r["entity"]["sitelinks"]["enwiki"]["title"], "Earth", "{r}");
+    assert_eq!(
+        r["entity"]["sitelinks"]["enwiki"]["badges"],
+        json!(["WDQ17437796"]),
+        "{r}"
+    );
+    assert_eq!(o.item_at("enwiki", "Earth (planet)").await, None);
+    // Badges alone.
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[("id", &item), ("linksite", "enwiki"), ("badges", "")],
+        )
+        .await;
+    assert_eq!(
+        r["entity"]["sitelinks"]["enwiki"]["badges"],
+        json!([]),
+        "{r}"
+    );
+    assert_eq!(r["entity"]["sitelinks"]["enwiki"]["title"], "Earth", "{r}");
+
+    // A host without an alias, by path and by URL; another scheme keeps its URL.
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[
+                ("id", &item),
+                ("linksite", "museum.example"),
+                ("linktitle", "/object/7?v=2"),
+            ],
+        )
+        .await;
+    assert_eq!(
+        r["entity"]["sitelinks"]["museum.example"]["url"], "https://museum.example/object/7?v=2",
+        "{r}"
+    );
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[("id", &item), ("linkurl", "http://museum.example/object/8")],
+        )
+        .await;
+    assert_eq!(
+        r["entity"]["sitelinks"],
+        json!({"museum.example": {"site": "museum.example", "title": "/object/8", "badges": [],
+            "url": "http://museum.example/object/8"}}),
+        "{r}"
+    );
+    let got = o
+        .api(&format!("action=wbgetentities&ids={item}&props=sitelinks"))
+        .await;
+    assert_eq!(
+        got["entities"][&item]["sitelinks"]["museum.example"]["url"],
+        "http://museum.example/object/8",
+        "{got}"
+    );
+    assert_eq!(
+        o.item_at("museum.example", "/object/8").await.as_deref(),
+        Some(item.as_str())
+    );
+
+    // An echoed entity is no edit.
+    let echoed = json!({"sitelinks": got["entities"][&item]["sitelinks"]});
+    let before = o
+        .api(&format!("action=wbgetentities&ids={item}&props=info"))
+        .await;
+    let r = o
+        .write(
+            "wbeditentity",
+            &[("id", &item), ("data", &echoed.to_string())],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let after = o
+        .api(&format!("action=wbgetentities&ids={item}&props=info"))
+        .await;
+    assert_eq!(
+        before["entities"][&item]["lastrevid"], after["entities"][&item]["lastrevid"],
+        "{r}"
+    );
+
+    // What is refused.
+    for (fields, c) in [
+        (
+            vec![("linksite", "nosuchwiki"), ("linktitle", "X")],
+            "badvalue",
+        ),
+        (
+            vec![("linkurl", "ftp://museum.example/x")],
+            "ts-sitelink-scheme",
+        ),
+        (
+            vec![("linksite", "enwiki"), ("linktitle", "A|b")],
+            "no-external-page",
+        ),
+        (
+            vec![
+                ("linksite", "enwiki"),
+                ("linktitle", "X"),
+                ("badges", "WDQ64"),
+            ],
+            "not-badge",
+        ),
+        (
+            vec![("linksite", "dewiki"), ("badges", "WDQ17437796")],
+            "no-such-sitelink",
+        ),
+        (vec![("linktitle", "X")], "missingparam"),
+    ] {
+        let mut all = vec![("id", item.as_str())];
+        all.extend(fields.clone());
+        let r = o.write("wbsetsitelink", &all).await;
+        assert_eq!(code(&r), c, "{fields:?}: {r}");
+    }
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[
+                ("site", "enwiki"),
+                ("title", "Nowhere"),
+                ("linksite", "dewiki"),
+                ("linktitle", "X"),
+            ],
+        )
+        .await;
+    assert_eq!(code(&r), "no-such-entity-link", "{r}");
+    let p = o
+        .write(
+            "wbeditentity",
+            &[
+                ("new", "property"),
+                (
+                    "data",
+                    r#"{"datatype":"string","labels":{"en":{"language":"en","value":"p"}}}"#,
+                ),
+            ],
+        )
+        .await;
+    let p = p["entity"]["id"].as_str().unwrap().to_string();
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[("id", &p), ("linksite", "enwiki"), ("linktitle", "X")],
+        )
+        .await;
+    assert_eq!(code(&r), "not-item", "{r}");
+
+    // Removed, by its host's name as well; and removing what is not there is no edit.
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[("id", &item), ("linksite", "en.wikipedia.org")],
+        )
+        .await;
+    assert_eq!(
+        r["entity"]["sitelinks"],
+        json!({"enwiki": {"site": "enwiki", "title": "Earth", "removed": ""}}),
+        "{r}"
+    );
+    assert_eq!(o.item_at("enwiki", "Earth").await, None);
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[("id", &item), ("linksite", "enwiki"), ("linktitle", "")],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+
+    // The table is what a rebuild derives (01 §5.3).
+    common::rebuilds_alike(&w.database, TENANT).await;
+}
+
+// 0026 §1, §6 (A11); 06 §4.2, §4.5: a page is on one item, a mirror's items included, and
+// where a sync brings a second holder the local link has the page.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_page_is_on_one_item() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let o = &mut w.owner;
+    let item = o
+        .new_item(
+            &json!({"labels": {"en": {"language": "en", "value": "First"}},
+            "sitelinks": {"frwiki": link("frwiki", "Lune")}}),
+        )
+        .await;
+    let other = o
+        .new_item(&json!({"labels": {"en": {"language": "en", "value": "Second"}}}))
+        .await;
+    // By either module, against a local item and against a mirror's.
+    for (title_of, site, title, holder) in [
+        ("local", "frwiki", "Lune", item.as_str()),
+        ("mirror", "enwiki", "Berlin", "WDQ64"),
+    ] {
+        let r = o
+            .write(
+                "wbsetsitelink",
+                &[("id", &other), ("linksite", site), ("linktitle", title)],
+            )
+            .await;
+        assert_eq!(code(&r), "sitelink-conflict", "{title_of}: {r}");
+        assert_eq!(r["error"]["conflict"]["entity"], holder, "{title_of}: {r}");
+        let data = json!({"sitelinks": {site: link(site, title)}});
+        let r = o
+            .write(
+                "wbeditentity",
+                &[("id", &other), ("data", &data.to_string())],
+            )
+            .await;
+        assert_eq!(code(&r), "sitelink-conflict", "{title_of}: {r}");
+    }
+    // The item that stands for the mirror's may have its page: the same thing (0004).
+    let r = o
+        .write(
+            "wbeditentity",
+            &[
+                ("new", "item"),
+                ("ts-sameas", "WDQ64"),
+                (
+                    "data",
+                    &json!({"labels": {"en": {"language": "en", "value": "Berlin here"}},
+                "sitelinks": {"enwiki": link("enwiki", "Berlin")}})
+                    .to_string(),
+                ),
+            ],
+        )
+        .await;
+    let berlin = r["entity"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_string();
+    assert_eq!(
+        o.item_at("enwiki", "Berlin").await.as_deref(),
+        Some(berlin.as_str())
+    );
+
+    // A holder the caller may not read has the page all the same, and is not named.
+    let mut alice = Browser {
+        router: w.anon.router.clone(),
+        cookie: None,
+    };
+    alice.register("Alice", "alice-secret-1234").await;
+    common::write_acl(
+        &w.db,
+        TENANT,
+        &format!("acl:entity:{item}"),
+        "nobody-is-in-this",
+        "confidential",
+        None,
+    )
+    .await;
+    let r = alice
+        .write(
+            "wbsetsitelink",
+            &[
+                ("id", &other),
+                ("linksite", "frwiki"),
+                ("linktitle", "Lune"),
+            ],
+        )
+        .await;
+    assert_eq!(code(&r), "sitelink-conflict", "{r}");
+    assert!(
+        !r.to_string().contains(&format!("\"{item}\""))
+            && !r.to_string().contains(&format!("item {item}")),
+        "{r}"
+    );
+    // The owner, who reads everything, is told which it is; nobody else is told of it.
+    assert_eq!(
+        o.item_at("frwiki", "Lune").await.as_deref(),
+        Some(item.as_str())
+    );
+    assert_eq!(alice.item_at("frwiki", "Lune").await, None);
+    assert_eq!(w.anon.item_at("frwiki", "Lune").await, None);
+    common::remove_acl(&w.db, TENANT, &format!("acl:entity:{item}")).await;
+    assert_eq!(
+        w.anon.item_at("frwiki", "Lune").await.as_deref(),
+        Some(item.as_str())
+    );
+
+    // A mirror's link is replaced here, not removed.
+    let r = o
+        .write("wbsetsitelink", &[("id", "WDQ42"), ("linksite", "dewiki")])
+        .await;
+    assert_eq!(code(&r), "ts-foreign-sitelink", "{r}");
+    // `wbeditentity` leaves mirrored content as it stands, as it does a statement (18 §2.5).
+    let r = o
+        .write(
+            "wbeditentity",
+            &[
+                ("id", "WDQ42"),
+                ("data", r#"{"sitelinks":[{"site":"dewiki","remove":""}]}"#),
+            ],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    assert_eq!(
+        o.item_at("dewiki", "Douglas Adams").await.as_deref(),
+        Some("WDQ42")
+    );
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[
+                ("id", "WDQ42"),
+                ("linksite", "dewiki"),
+                ("linktitle", "DNA"),
+            ],
+        )
+        .await;
+    assert_eq!(r["entity"]["sitelinks"]["dewiki"]["title"], "DNA", "{r}");
+    assert_eq!(o.item_at("dewiki", "Douglas Adams").await, None);
+    assert_eq!(o.item_at("dewiki", "DNA").await.as_deref(), Some("WDQ42"));
+    // Taking the local link away shows the mirror's again.
+    let r = o
+        .write("wbsetsitelink", &[("id", "WDQ42"), ("linksite", "dewiki")])
+        .await;
+    assert_eq!(
+        r["entity"]["sitelinks"]["dewiki"]["title"], "Douglas Adams",
+        "{r}"
+    );
+
+    // A deleted item has no page.
+    let r = o
+        .write("delete", &[("title", &format!("Item:{item}"))])
+        .await;
+    assert!(r.get("delete").is_some(), "{r}");
+    assert_eq!(o.item_at("frwiki", "Lune").await, None);
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[
+                ("id", &other),
+                ("linksite", "frwiki"),
+                ("linktitle", "Lune"),
+            ],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+
+    // A sync brings an item with the page a local item has: both keep their links, the
+    // local one has the page, and what it already has is no conflict in a later edit.
+    sync_dump(
+        &w.database,
+        &[mirrored("Q405", &json!({"frwiki": link("frwiki", "Lune")}))],
+        "two",
+    )
+    .await;
+    assert_eq!(
+        o.item_at("frwiki", "Lune").await.as_deref(),
+        Some(other.as_str())
+    );
+    let got = o
+        .api("action=wbgetentities&ids=WDQ405&props=sitelinks")
+        .await;
+    assert_eq!(
+        got["entities"]["WDQ405"]["sitelinks"]["frwiki"]["title"], "Lune",
+        "{got}"
+    );
+    let r = o
+        .write(
+            "wbsetlabel",
+            &[("id", &other), ("language", "fr"), ("value", "Lune")],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    // The mirror's item has it when the local one lets go.
+    let r = o
+        .write("wbsetsitelink", &[("id", &other), ("linksite", "frwiki")])
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    assert_eq!(o.item_at("frwiki", "Lune").await.as_deref(), Some("WDQ405"));
+    common::rebuilds_alike(&w.database, TENANT).await;
+}
+
+// 0012 A106; mediawiki-compat §4: `wblinktitles` puts two pages on one item.
+#[tokio::test]
+async fn two_pages_are_put_on_one_item() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let o = &mut w.owner;
+    let pages = |a: (&'static str, &'static str), b: (&'static str, &'static str)| {
+        [
+            ("fromsite", a.0),
+            ("fromtitle", a.1),
+            ("tosite", b.0),
+            ("totitle", b.1),
+        ]
+    };
+    // Neither has an item: a new one has both.
+    let r = o
+        .write(
+            "wblinktitles",
+            &pages(("enwiki", "Moon"), ("frwiki", "Lune")),
+        )
+        .await;
+    let item = r["entity"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_string();
+    assert_eq!(r["entity"]["type"], "item", "{r}");
+    assert_eq!(
+        r["entity"]["sitelinks"].as_object().unwrap().len(),
+        2,
+        "{r}"
+    );
+    assert_eq!(
+        o.item_at("frwiki", "Lune").await.as_deref(),
+        Some(item.as_str())
+    );
+    // One has: the other joins it, a mirror's item too.
+    let r = o
+        .write(
+            "wblinktitles",
+            &pages(("dewiki", "Mond"), ("frwiki", "Lune")),
+        )
+        .await;
+    assert_eq!(r["entity"]["id"], item, "{r}");
+    assert_eq!(
+        r["entity"]["sitelinks"].as_object().unwrap().len(),
+        1,
+        "{r}"
+    );
+    let r = o
+        .write(
+            "wblinktitles",
+            &pages(("enwiki", "Berlin"), ("frwiki", "Berlin")),
+        )
+        .await;
+    assert_eq!(r["entity"]["id"], "WDQ64", "{r}");
+    for (p, c) in [
+        (pages(("enwiki", "Moon"), ("dewiki", "Mond")), "common-item"),
+        (
+            pages(("enwiki", "Moon"), ("frwiki", "Berlin")),
+            "no-common-item",
+        ),
+        (
+            pages(("enwiki", "Moon"), ("enwiki", "Berlin")),
+            "param-illegal",
+        ),
+        (
+            pages(("enwiki", "Moon"), ("frwiki", "Autre")),
+            "sitelink-conflict",
+        ),
+        (
+            pages(("nosuchwiki", "Moon"), ("frwiki", "Autre")),
+            "badvalue",
+        ),
+    ] {
+        let r = o.write("wblinktitles", &p).await;
+        assert_eq!(code(&r), c, "{p:?}: {r}");
+    }
+    let r = w
+        .anon
+        .api("action=paraminfo&modules=wblinktitles|wbsetsitelink")
+        .await;
+    let modules = r["paraminfo"]["modules"].as_array().unwrap();
+    assert!(
+        modules
+            .iter()
+            .all(|m| !m["parameters"].as_array().unwrap().is_empty()),
+        "{r}"
+    );
+}

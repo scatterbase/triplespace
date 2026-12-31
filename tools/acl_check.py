@@ -476,6 +476,14 @@ def leaks(x):
                                             titles="Project:Secret")["query"]["pages"][0]["revisions"]]
     must("a board member finds the confidential page in its category",
          x.carol.api(action="query", list="categorymembers", cmtitle="Category:Vault"), ":Secret")
+    # The confidential entity has a page of another site: who may not read the entity is
+    # told neither that the page leads to it nor, on a refused write, which entity has it.
+    must("the confidential entity is given a sitelink",
+         x.alice.post(action="wbsetsitelink", id=gem, linksite="enwiki", linktitle="Hidden Gem page", token=x.alice.token()),
+         "Hidden Gem page")
+    plain = x.alice.new_item("Openly linked item")
+    must("a board member finds the confidential entity by its page",
+         x.carol.api(action="wbgetentities", sites="enwiki", titles="Hidden Gem page"), gem)
     # (name, probe, needles): a listing route must not name the page either; a route whose
     # request names the page is judged on content, since the echo is not a leak.
     probes = [
@@ -499,6 +507,9 @@ def leaks(x):
         ("subpage", lambda c: c.api(action="query", prop="info", titles="Project:Secret/Sub"), CONTENT + ["lastrevid"]),
         ("wbgetentities", lambda c: c.api(action="wbgetentities", ids=gem), CONTENT),
         ("wbgetclaims", lambda c: c.api(action="wbgetclaims", entity=gem), CONTENT),
+        ("wbgetentities by page", lambda c: c.api(action="wbgetentities", sites="enwiki", titles="Hidden Gem page"), [gem, "secretdesc"]),
+        ("wbsetsitelink to its page", lambda c: c.post(action="wbsetsitelink", id=plain, linksite="enwiki", linktitle="Hidden Gem page", token=c.token()), [gem, "secretdesc"]),
+        ("wbsetsitelink of the item its page is on", lambda c: c.post(action="wbsetsitelink", site="enwiki", title="Hidden Gem page", linksite="dewiki", linktitle="X", token=c.token()), [gem, "secretdesc"]),
         ("wbsearchentities label", lambda c: c.api(action="wbsearchentities", search="Hidden", language="en"), [gem, "Hidden Gem", "secretdesc"]),
         ("wbsearchentities description", lambda c: c.api(action="wbsearchentities", search="secretdesc", language="en"), [gem, "Hidden Gem"]),
         ("prop=info item title", lambda c: c.api(action="query", prop="info", titles=f"Item:{gem}"), CONTENT + ["lastrevid"]),

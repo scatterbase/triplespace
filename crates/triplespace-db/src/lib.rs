@@ -449,6 +449,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0102_record_table_attached",
         sql: include_str!("../migrations/0102_record_table_attached.sql"),
     },
+    Migration {
+        name: "0103_sitelink",
+        sql: include_str!("../migrations/0103_sitelink.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

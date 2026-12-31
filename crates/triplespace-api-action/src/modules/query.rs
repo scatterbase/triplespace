@@ -2051,6 +2051,7 @@ fn module_parameters(name: &str) -> Vec<Value> {
                         json!([
                             "info",
                             "sitelinks",
+                            "sitelinks/urls",
                             "aliases",
                             "labels",
                             "descriptions",
@@ -2063,7 +2064,45 @@ fn module_parameters(name: &str) -> Vec<Value> {
                 json!("info|sitelinks|aliases|labels|descriptions|claims|datatype"),
             )),
             Value::Object(multi(parameter(2, "languages", json!(*TERM_LANGUAGES)), 50)),
+            Value::Object(multi(parameter(3, "sites", json!("string")), 50)),
+            Value::Object(multi(parameter(4, "titles", json!("string")), 50)),
+            Value::Object(parameter(5, "normalize", json!("boolean"))),
+            Value::Object(multi(parameter(6, "sitefilter", json!("string")), 50)),
         ],
+        "wbsetsitelink" => [
+            ("id", json!("string")),
+            ("new", json!(["item"])),
+            ("site", json!("string")),
+            ("title", json!("string")),
+            ("baserevid", json!("integer")),
+            ("summary", json!("string")),
+            ("tags", json!("tags")),
+            ("token", json!("string")),
+            ("bot", json!("boolean")),
+            ("linksite", json!("string")),
+            ("linktitle", json!("string")),
+            ("linkurl", json!("string")),
+            ("badges", json!("string")),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (n, t))| {
+            let p = parameter(i, n, t);
+            Value::Object(if n == "badges" { multi(p, 50) } else { p })
+        })
+        .collect(),
+        "wblinktitles" => [
+            ("tosite", json!("string")),
+            ("totitle", json!("string")),
+            ("fromsite", json!("string")),
+            ("fromtitle", json!("string")),
+            ("token", json!("string")),
+            ("bot", json!("boolean")),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (n, t))| Value::Object(parameter(i, n, t)))
+        .collect(),
         _ => Vec::new(),
     }
 }

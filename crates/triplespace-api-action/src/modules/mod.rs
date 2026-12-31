@@ -33,6 +33,7 @@ pub mod renameuser;
 pub mod revisions;
 pub mod rollback;
 pub mod search;
+pub mod sitelinks;
 pub mod tlog;
 pub mod upload;
 pub mod userrights;

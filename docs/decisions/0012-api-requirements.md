@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-31 (A105)
+- **Updated:** 2026-12-31 (A106)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -912,5 +912,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the first fixes of SCA-271, 2026-12-31; unconfirmed
 - **Change:** extends §4
 - **Summary:** `docs/registry/languages.toml` holds the language codes `action=paraminfo` enumerates for the Wikibase modules: the 605 that Wikibase REL1_43 enumerates, held to the capture of the reference install by a test, and the eight Triplespace had beside them (`mul`, `ae`, `ak`, `lu`, `nd`, `oj`, `fil`, `zxx`). The list was 237 codes in the source, so Pywikibot refused to search in a language that Wikibase offers and Triplespace stored. It stays a list for clients and checks no write. A setting per tenant was the other choice; nothing needs one yet, and a tenant that adds a language would still have its terms kept. Chapter text: 18 §2.3; 23 §4.1.
+
+Replaced text: none.
+
+### A106. `wblinktitles` is served
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §4
+- **Summary:** `action=wblinktitles` puts two pages of two sites on one item, with Wikibase's parameters and its `common-item` and `no-common-item`; 18 §2.5 named the module and no row defined it. One case is refused where Wikibase, as Claude knows it, replaces the link: where the item already has another page of the site being added, which is `sitelink-conflict`, since the caller asked to link two pages and not to unlink a third. Chapter text: 18 §2.3 (`action-api.toml`).
 
 Replaced text: none.

@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use percent_encoding_shim::{decode_title, encode_title};
+use scatter_normalize::url::host_and_path;
+use scatter_normalize::{UrlError, ValueKey, normalize_url};
 use serde::Deserialize;
 
 use crate::SITES_TOML;
@@ -253,6 +255,79 @@ impl SiteRegistry {
         }
         None
     }
+
+    /// The normalized URL that is a sitelink's identity (0026 §1, §2), as the key of the
+    /// `url` data type, whatever its scheme: which schemes a tenant allows is asked where
+    /// a link is written. `None` where the link names no URL ([`Self::sitelink_url`]), or
+    /// one that does not normalize.
+    #[must_use]
+    pub fn sitelink_key(&self, link: &Sitelink) -> Option<ValueKey> {
+        let url = self.sitelink_url(link)?;
+        let scheme = url.split(':').next()?.to_string();
+        ValueKey::url(&url, &[&scheme]).ok()
+    }
+
+    /// The host of a site as a link or a request names it: an alias's host, or the host
+    /// itself in A-label form. `None` for a site ID without an alias.
+    #[must_use]
+    pub fn site_host(&self, site: &str) -> Option<String> {
+        if let Some(s) = self.by_id(site) {
+            return Some(s.host.clone());
+        }
+        // A host here has a dot: `foowiki` is a site ID nobody registered, not a host.
+        scatter_normalize::domain::normalize(site)
+            .ok()
+            .filter(|h| h.contains('.'))
+    }
+
+    /// A URL as the sitelink that names it, in the form 0026 §2 writes one: under the
+    /// host's alias with the title in MediaWiki form where the host has one, else under
+    /// the host with the URL's path, query and fragment as the title. The `url` is given
+    /// only where the two do not give it back (another scheme than `https`, a port, a
+    /// page of an aliased site outside its article path). No badges.
+    ///
+    /// ```
+    /// use scatter_wikibase_model::SiteRegistry;
+    /// let r = SiteRegistry::default_registry();
+    /// let l = r.sitelink_at("https://en.wikipedia.org/wiki/Douglas_Adams", &["https"]).unwrap();
+    /// assert_eq!((l.site.as_str(), l.title.as_str(), l.url), ("enwiki", "Douglas Adams", None));
+    /// let l = r.sitelink_at("https://museum.example/object/7?v=2", &["https"]).unwrap();
+    /// assert_eq!((l.site.as_str(), l.title.as_str(), l.url), ("museum.example", "/object/7?v=2", None));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// What [`normalize_url`] refuses: a URL that does not parse, a scheme not among
+    /// `schemes`, a host that is no domain name.
+    pub fn sitelink_at(&self, url: &str, schemes: &[&str]) -> Result<Sitelink, UrlError> {
+        let url = normalize_url(url, schemes)?;
+        let (host, path) = host_and_path(&url);
+        let alias = self.by_host(host);
+        let link = |site: &str, title: String| Sitelink {
+            site: site.to_string(),
+            title,
+            badges: Vec::new(),
+            url: None,
+        };
+        let names = |l: &Sitelink| {
+            self.sitelink_url(l)
+                .and_then(|u| normalize_url(&u, schemes).ok())
+                .is_some_and(|u| u == url)
+        };
+        if let Some(site) = alias
+            && let Some(title) = site.title_for_url(&url)
+        {
+            let l = link(&site.id, title);
+            if names(&l) {
+                return Ok(l);
+            }
+        }
+        let mut l = link(alias.map_or(host, |s| s.id.as_str()), path.to_string());
+        if !names(&l) {
+            l.url = Some(url);
+        }
+        Ok(l)
+    }
 }
 
 /// MediaWiki's title ↔ URL encoding, kept local to this module.
@@ -321,6 +396,52 @@ mod tests {
         assert_eq!(en.host, "en.wikipedia.org");
         assert!(std::ptr::eq(r.by_host("en.wikipedia.org").unwrap(), en));
         assert!(r.by_id("nosuchwiki").is_none());
+    }
+
+    /// 0026 §1, §2: one link however it is written, and a `url` only where the site and
+    /// title do not give it back.
+    #[test]
+    fn a_url_is_the_link_that_names_it() {
+        let r = SiteRegistry::default_registry();
+        let at = |u: &str| r.sitelink_at(u, &["https", "http"]).unwrap();
+        let key = |l: &Sitelink| r.sitelink_key(l).unwrap();
+        let en = at("HTTPS://EN.Wikipedia.org:443/wiki/Caf%c3%a9");
+        assert_eq!((en.site.as_str(), en.title.as_str()), ("enwiki", "Café"));
+        assert_eq!(en.url, None);
+        // An aliased host's page outside its article path keeps its URL.
+        let old = at("https://en.wikipedia.org/w/index.php?oldid=3");
+        assert_eq!(old.site, "enwiki");
+        assert_eq!(
+            old.url.as_deref(),
+            Some("https://en.wikipedia.org/w/index.php?oldid=3")
+        );
+        assert_ne!(key(&old), key(&en));
+        // So does a URL whose query the title would lose, and another scheme or port.
+        for u in [
+            "https://en.wikipedia.org/wiki/Caf%C3%A9?action=raw",
+            "http://museum.example/7",
+            "https://museum.example:8443/7",
+        ] {
+            let l = at(u);
+            assert_eq!(l.url.as_deref(), Some(u));
+            assert_eq!(key(&l), ValueKey::url(u, &["https", "http"]).unwrap());
+        }
+        let m = at("http://museum.example/7");
+        assert_eq!(
+            (m.site.as_str(), m.title.as_str()),
+            ("museum.example", "/7")
+        );
+        assert!(matches!(
+            r.sitelink_at("ftp://museum.example/7", &["https"]),
+            Err(UrlError::Scheme(_))
+        ));
+        // A site is an alias or a host; an ID nobody registered is neither.
+        assert_eq!(r.site_host("enwiki").as_deref(), Some("en.wikipedia.org"));
+        assert_eq!(
+            r.site_host("Museum.Example").as_deref(),
+            Some("museum.example")
+        );
+        assert_eq!(r.site_host("nosuchwiki"), None);
     }
 
     #[test]

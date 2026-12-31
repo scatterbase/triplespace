@@ -95,7 +95,7 @@ fn generated(n: u32, repeat: Option<u32>) -> PathBuf {
         let q = if repeat == Some(i) { 1001 } else { 1000 + i };
         let comma = if i < n { "," } else { "" };
         lines.push(format!(
-            r#"{{"type":"item","id":"Q{q}","labels":{{"en":{{"language":"en","value":"site{q}.example"}}}},"descriptions":{{}},"aliases":{{}},"claims":{{"P1":[{{"mainsnak":{{"snaktype":"value","property":"P1","datatype":"string","datavalue":{{"value":"site{q}.example","type":"string"}}}},"type":"statement","rank":"normal","id":"Q{q}$00000000-0000-0000-0000-{q:012X}"}}]}},"sitelinks":{{}},"lastrevid":{q},"modified":"2026-10-01T00:00:00Z"}}{comma}"#
+            r#"{{"type":"item","id":"Q{q}","labels":{{"en":{{"language":"en","value":"site{q}.example"}}}},"descriptions":{{}},"aliases":{{}},"claims":{{"P1":[{{"mainsnak":{{"snaktype":"value","property":"P1","datatype":"string","datavalue":{{"value":"site{q}.example","type":"string"}}}},"type":"statement","rank":"normal","id":"Q{q}$00000000-0000-0000-0000-{q:012X}"}}]}},"sitelinks":{{"enwiki":{{"site":"enwiki","title":"Site {q}","badges":["Q17437796"]}}}},"lastrevid":{q},"modified":"2026-10-01T00:00:00Z"}}{comma}"#
         ));
     }
     lines.push("]".into());
@@ -178,6 +178,7 @@ fn compared() -> Vec<(&'static str, String)> {
         ("entity", "SELECT tenant, id, type, page_id, resolved_kind, resolved_size, deleted FROM view.entity ORDER BY tenant, id".into()),
         ("term", "SELECT tenant, entity_id, kind, lang, ordinal, text FROM view.term ORDER BY 1, 2, 3, 4, 5".into()),
         ("identifier", "SELECT tenant, property, value_key, entity_id, graph, statement_id FROM view.identifier ORDER BY 1, 2, 3, 4, 5".into()),
+        ("sitelink", "SELECT tenant, url_key, entity_id, host, site_id, title, badges, graph FROM view.sitelink ORDER BY 1, 2, 3".into()),
         ("entity_source", "SELECT tenant, entity_id, graph, \"offset\", upstream_version, prev_upstream, size FROM view.entity_source ORDER BY 1, 2, 3".into()),
         ("job counts", "SELECT counts::text FROM view.job ORDER BY job_id".into()),
     ]
@@ -203,8 +204,12 @@ async fn a_bootstrap_load_writes_what_a_sync_writes_over_postgres() {
     assert_eq!(rows(&ordinary, job).await, ["-"]);
     for (what, sql) in compared() {
         let a = rows(&ordinary, &sql).await;
-        // The fixture has no external identifiers; every other table has rows.
-        assert!(what == "identifier" || !a.is_empty(), "{what}: no rows");
+        // The fixture has no external identifiers and no sitelinks (the loads of
+        // `generated` compare those); every other table has rows.
+        assert!(
+            ["identifier", "sitelink"].contains(&what) || !a.is_empty(),
+            "{what}: no rows"
+        );
         assert_eq!(rows(&bootstrapped, &sql).await, a, "{what}");
     }
     // Every stored leaf is its record's, and the tree folds over them.
@@ -465,14 +470,13 @@ async fn a_failed_block_leaves_a_prefix_of_whole_blocks() {
         ("entity", "SELECT tenant, id, type, resolved_kind, resolved_size, deleted FROM view.entity ORDER BY tenant, id".into()),
         ("term", "SELECT tenant, entity_id, kind, lang, ordinal, text FROM view.term ORDER BY 1, 2, 3, 4, 5".into()),
         ("identifier", "SELECT tenant, property, value_key, entity_id, graph, statement_id FROM view.identifier ORDER BY 1, 2, 3, 4, 5".into()),
+        ("sitelink", "SELECT tenant, url_key, entity_id, host, site_id, title, badges, graph FROM view.sitelink ORDER BY 1, 2, 3".into()),
         ("entity_source", "SELECT tenant, entity_id, graph, \"offset\", upstream_version, prev_upstream, size FROM view.entity_source ORDER BY 1, 2, 3".into()),
     ];
     for (what, sql) in compared_without_page_ids {
-        assert_eq!(
-            rows(&failed, &sql).await,
-            rows(&whole, &sql).await,
-            "{what}"
-        );
+        let a = rows(&whole, &sql).await;
+        assert!(what == "identifier" || !a.is_empty(), "{what}: no rows");
+        assert_eq!(rows(&failed, &sql).await, a, "{what}");
     }
 }
 

@@ -451,6 +451,17 @@ def main():
         return f"{new.getID()}" + (f" (floor {a.item_floor})" if a.item_floor else "")
     step("write: new item above the counter floor", new_item, skip=skip_w)
 
+    def sitelinks():
+        item, title = pywikibot.ItemPage(repo), f"Pwb item {stamp}"
+        item.editLabels({"en": f"pwb linked item {stamp}"}, summary="pwb_check: new item to link")
+        repo.wbsetsitelink(item, {"linksite": "enwiki", "linktitle": title, "badges": ""})
+        links = pywikibot.ItemPage(repo, item.id).get(force=True) and repo.loadcontent(
+            {"sites": "enwiki", "titles": title}, "info", "sitelinks")
+        if list(links) != [item.id] or links[item.id]["sitelinks"]["enwiki"]["title"] != title:
+            raise RuntimeError(f"enwiki:{title} gives {links}, not {item.id}")
+        return f"{item.id} has enwiki:{title}, and is found by it"
+    step("write: wbsetsitelink, and the item found by site and title", sitelinks, skip=skip_w)
+
     # --- feeds (0020 section 5): the edits above are recent changes and contributions ----
     def recent_changes():
         # Pywikibot validates every parameter against paraminfo before sending it.

@@ -186,7 +186,7 @@ impl LocalState {
                     site: site.clone(),
                     title: patch.title.clone(),
                     badges: patch.badges.clone(),
-                    url: None,
+                    url: patch.url.clone(),
                 },
             );
         }

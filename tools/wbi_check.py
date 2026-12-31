@@ -343,6 +343,22 @@ def main():
         return f"{new.id}" + (f" (floor {a.item_floor})" if a.item_floor else "")
     step("write: new item above the counter floor", new_item, skip=skip_w)
 
+    def sitelink():
+        title = f"Wbi item {stamp}"
+        new = wbi.item.new()
+        new.labels.set(language="en", value=f"wbi linked item {stamp}")
+        new.sitelinks.set(site="enwiki", title=title)
+        new = new.write(summary="wbi_check: new item with a sitelink")
+        if wbi.item.get(entity_id=new.id).sitelinks.get("enwiki").title != title:
+            raise RuntimeError(f"{new.id}'s sitelink is not read back")
+        found = wbi_helpers.mediawiki_api_call_helper(
+            data={"action": "wbgetentities", "sites": "enwiki", "titles": title, "props": "info"},
+            allow_anonymous=True)["entities"]
+        if list(found) != [new.id]:
+            raise RuntimeError(f"enwiki:{title} is on {list(found)}, not {new.id}")
+        return f"{new.id} has enwiki:{title}, and is found by it"
+    step("write: new item with a sitelink, found by site and title", sitelink, skip=skip_w)
+
     step("write: new property above the counter floor",
          lambda: create_property("string", f"wbi property {stamp}")
          + (f" (floor {a.property_floor})" if a.property_floor else ""),

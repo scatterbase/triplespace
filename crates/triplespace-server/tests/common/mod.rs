@@ -62,7 +62,7 @@ pub async fn remove_acl(db: &Client, tenant: &str, target: &str) {
 /// string per row, by the query that reads them, so a rebuild can be compared with what
 /// the erasure wrote (01 §5.3).
 pub async fn views(database: &str, tenant: &str) -> Vec<(&'static str, Vec<String>)> {
-    const QUERIES: [&str; 22] = [
+    const QUERIES: [&str; 23] = [
         "SELECT p.name || (to_jsonb(a) - 'tenant' - 'partition')::text
          FROM view.activity a JOIN log.partition p USING (partition)
          WHERE a.tenant = $1 ORDER BY 1",
@@ -86,6 +86,8 @@ pub async fn views(database: &str, tenant: &str) -> Vec<(&'static str, Vec<Strin
         "SELECT concat_ws('|', page_id, category, from_render)
          FROM view.page_category WHERE tenant = $1 ORDER BY 1",
         "SELECT concat_ws('|', entity_id) FROM view.identifier WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', url_key, entity_id, host, site_id, title, badges::text, graph)
+         FROM view.sitelink WHERE tenant = $1 ORDER BY 1",
         "SELECT concat_ws('|', page_id, target_kind, target_id, talk_page_id, subject, status, post_count)
          FROM view.thread WHERE tenant = $1 ORDER BY 1",
         "SELECT concat_ws('|', revid, thread_id, coalesce(parent_revid::text, '-'),

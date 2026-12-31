@@ -1113,6 +1113,7 @@ async fn snapshot(client: &Client) -> Vec<String> {
         "view.entity_source",
         "view.term",
         "view.identifier",
+        "view.sitelink",
         "view.entity_ref",
         "view.keyed_map",
         "view.job",

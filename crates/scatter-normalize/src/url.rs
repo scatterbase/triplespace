@@ -99,6 +99,21 @@ pub fn normalize_url(input: &str, schemes: &[&str]) -> Result<String, UrlError> 
     Ok(out)
 }
 
+/// The host of a normalized URL, without its user or port, and its path, query and
+/// fragment.
+///
+/// ```
+/// use scatter_normalize::url::host_and_path;
+/// assert_eq!(host_and_path("https://example.org:8443/a?b#c"), ("example.org", "/a?b#c"));
+/// ```
+#[must_use]
+pub fn host_and_path(url: &str) -> (&str, &str) {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    (host.split(':').next().unwrap_or(host), path)
+}
+
 /// Whether `s` is already a normalized URL under the default schemes.
 #[must_use]
 pub fn is_normalized(s: &str) -> bool {

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-11-22 (A10)
+- **Updated:** 2026-12-31 (A13)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0022](0022-federation.md), [Wikibase contract](../api/wikibase-compat.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -165,3 +165,30 @@ Replaced text: §8 of this ADR.
 - **Summary:** The items a sitelink's `badges` may name are the `stored` badges of `badges.toml` and of the tenant's `badges.local`, not a `site` setting, which was never registered. A local write naming another item is refused; a mirrored sitelink keeps what upstream gave it. Chapter text: 06 §4.1.
 
 Replaced text: 06 §4.1.
+
+### A11. The sitelink table is keyed by URL and entity, and a lookup decides who has a page
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2026-12-31; unconfirmed
+- **Change:** amends §2, §4, §6
+- **Summary:** `view.sitelink` has a row per URL and entity, with the graph the link is from, in place of one row per URL and a unique host per entity. A sync brings the item a link moved to before or after the one it left, so with one row per URL composition would have to fail, or keep whichever came last, and a link that lost would not come back when the winner let go. The rule of A7 is applied by the lookup instead: local, then provider order, then the lowest ID. Four choices follow. The check on a write leaves out the subject's cluster and a `same-as` of the same edit, and does not name an item the caller may not read. Only links the edit changes are checked. Two edits at the same moment can both pass, as in Wikibase, since the check is not in the write's unit of work. A URL over 2,000 bytes has no row and is refused on a local write. Not built: dropping a losing mirrored link from the resolved JSON and listing it for maintenance, the union of badges (§4), the lists of §3, a tenant's own aliases and links by page ID (§1, §2), and the check on a bulk load or import. Chapter text: 03 §4.3; 06 §4.2, §4.5.
+
+Replaced text: 03 §4.3; 06 §4.5.
+
+### A12. A link in the log keeps a URL its site and title do not give
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §1, §2
+- **Summary:** A sitelink in a change set may carry `url`, written only where the site and title do not give the URL back: another scheme than `https`, a port, or a page of an aliased host outside its article path. Without it such a link would come back as a different page. Records without the member read as before. Titles of an aliased site are put in MediaWiki's form with no request to the site, where Wikibase asks the site and refuses a page that does not exist. Chapter text: 06 §4.3.
+
+Replaced text: none.
+
+### A13. A mirror's sitelink can be replaced, and removing it is refused
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2026-12-31; unconfirmed
+- **Change:** extends §7
+- **Summary:** `wbsetsitelink` refuses to remove a link that only a mirror gives, with `ts-foreign-sitelink`, since no operation suppresses one: `override` acts on statements, and an answer of success for a link that stays would be false. `wbeditentity` keeps its own rule for mirrored content, under which such a removal changes nothing. The other choice is a `sitelink` form of `override`, which §4 describes and 18 §2.5 names. Chapter text: 18 §2.3 (`action-api.toml`).
+
+Replaced text: none.

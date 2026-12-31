@@ -7,7 +7,8 @@
 //!   `action=clientlogin` (primary accounts, 0007 §3), `action=logout`, `wbgetentities`,
 //!   `wbsearchentities`, and the write modules `wbeditentity`, `wbcreateclaim`,
 //!   `wbsetclaim`, `wbremoveclaims`, `wbsetlabel`, `wbsetdescription`, `wbsetaliases`,
-//!   `wbsetqualifier`, `wbremovequalifiers`, `wbsetreference`, `wbremovereferences`;
+//!   `wbsetqualifier`, `wbremovequalifiers`, `wbsetreference`, `wbremovereferences`,
+//!   `wbsetsitelink`, `wblinktitles`;
 //!   `list=recentchanges`, `list=usercontribs`, `list=logevents` ([`modules::changes`]);
 //!   `prop=revisions` ([`modules::revisions`]).
 //! - `GET /wiki/Special:EntityData/{id}.json` and `GET /entity/{id}` (0001 §1; 0002 §4).

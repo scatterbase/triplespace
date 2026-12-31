@@ -10,7 +10,7 @@
 //! - Step 4, resolution: `entity` with its `term` and `identifier` tables ([`entities`]).
 //! - Step 5: `activity` ([`activity`]); the feeds that read it ([`feed`], 0020 §1).
 //!
-//! Document pages are step 2 ([`pages`]), and so are files ([`files`]); clusters, step 3 ([`identity`], with [`inference`] for inferred links). Sitelinks, references, corrections, constraints, patrol,
+//! Document pages are step 2 ([`pages`]), and so are files ([`files`]); clusters, step 3 ([`identity`], with [`inference`] for inferred links). Corrections, constraints, patrol,
 //! filters, notifications and RDF follow as the crates that produce their records are
 //! built. [`milestone_pipeline`] assembles the set built so far.
 
@@ -49,6 +49,7 @@ pub mod revisions;
 pub mod roles;
 pub mod shown;
 pub mod site_stats;
+pub mod sitelinks;
 pub mod sources;
 pub mod tenants;
 pub mod threads;
