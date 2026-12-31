@@ -354,9 +354,8 @@ fn answer_with(ctx: &mut Ctx, module: &str, c: Conclusion, link_prompt: bool) ->
 
 fn check_csrf_named(ctx: &Ctx, name: &str) -> Result<(), ApiError> {
     if !ctx.params.posted {
-        return Err(ApiError::new(
-            "mustbeposted",
-            "The module requires a POST request.",
+        return Err(ApiError::must_be_posted(
+            ctx.params.get("action").unwrap_or_default(),
         ));
     }
     let Some(presented) = ctx.params.get(name) else {
@@ -370,7 +369,7 @@ fn check_csrf_named(ctx: &Ctx, name: &str) -> Result<(), ApiError> {
     if ok {
         Ok(())
     } else {
-        Err(ApiError::new("badtoken", "Invalid CSRF token."))
+        Err(ApiError::says("badtoken", "apierror-badtoken", &[]))
     }
 }
 
@@ -438,10 +437,7 @@ pub async fn unlinkaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let me = primary_account(ctx)?;
     let request = ctx.params.required("request")?.to_string();
     let Some(issuer) = request.strip_prefix("TriplespaceIssuerAuthenticationRequest:") else {
-        return Err(ApiError::new(
-            "badvalue",
-            format!("Unrecognized value for parameter \"request\": {request}."),
-        ));
+        return Err(ApiError::bad_value("request", &request));
     };
     let store = ctx.app.accounts_store();
     let mut cx = scatter_projection::Backend::begin(store).await?;
@@ -464,10 +460,7 @@ pub async fn unlinkaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         Err(e) => {
             let _ = scatter_projection::Backend::rollback(store, cx).await;
             match e {
-                UnbindError::NotBound => Err(ApiError::new(
-                    "badvalue",
-                    format!("Unrecognized value for parameter \"request\": {request}."),
-                )),
+                UnbindError::NotBound => Err(ApiError::bad_value("request", &request)),
                 UnbindError::Last => Err(ApiError::new(
                     "ts-last-binding",
                     external::message("ts-last-binding"),

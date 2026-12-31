@@ -223,18 +223,18 @@ impl Caller {
         token_type: &str,
     ) -> Result<(), ApiError> {
         if !params.posted {
-            return Err(ApiError::new(
-                "mustbeposted",
-                "The module requires a POST request.",
+            return Err(ApiError::must_be_posted(
+                params.get("action").unwrap_or_default(),
             ));
         }
         let Some(presented) = params.get("token") else {
             return Err(ApiError::missing_param("token"));
         };
         if !params.in_body("token") {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "mustpostparams",
-                "The following parameter was found in the query string, but must be in the POST body: token.",
+                "apierror-mustpostparams",
+                &[&"token"],
             ));
         }
         let ok = match self.identity.token_binding() {
@@ -244,7 +244,7 @@ impl Caller {
         if ok {
             Ok(())
         } else {
-            Err(ApiError::new("badtoken", "Invalid CSRF token."))
+            Err(ApiError::says("badtoken", "apierror-badtoken", &[]))
         }
     }
 
@@ -264,7 +264,7 @@ impl Caller {
     /// request's address does (09 §3.5), and `permissiondenied` otherwise.
     fn denied(&self, permission: &str) -> ApiError {
         if self.identity.blocked.contains(permission) {
-            return ApiError::new("blocked", "You have been blocked from editing.");
+            return ApiError::says("blocked", "apierror-blocked", &[]);
         }
         let by_address = self.address_block.as_ref().filter(|b| {
             b.removes
@@ -273,15 +273,9 @@ impl Caller {
                 && permission != "read"
         });
         match by_address {
-            Some(b) if b.automatic => ApiError::new(
-                "autoblocked",
-                "Your IP address has been blocked automatically, because it was used by a blocked user.",
-            ),
-            Some(b) if b.farm => ApiError::new(
-                "blocked",
-                "Your IP address has been blocked on every wiki of this farm.",
-            ),
-            Some(_) => ApiError::new("blocked", "Your IP address has been blocked."),
+            Some(b) if b.automatic => ApiError::says("autoblocked", "apierror-autoblocked", &[]),
+            Some(b) if b.farm => ApiError::says("blocked", "ts-apierror-blocked-address-farm", &[]),
+            Some(_) => ApiError::says("blocked", "ts-apierror-blocked-address", &[]),
             None => ApiError::permission_denied(permission),
         }
     }

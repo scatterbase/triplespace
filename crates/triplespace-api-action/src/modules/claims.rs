@@ -97,10 +97,7 @@ pub async fn wbgetclaims(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if let Some(r) = &rank
         && !matches!(r.as_str(), "deprecated" | "normal" | "preferred")
     {
-        return Err(ApiError::new(
-            "badvalue",
-            format!("Unrecognized value for parameter \"rank\": {r}."),
-        ));
+        return Err(ApiError::bad_value("rank", r));
     }
     let claim = match ctx.params.get("claim") {
         Some(guid) => {

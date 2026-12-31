@@ -369,8 +369,8 @@ async fn admitted_page(ctx: &Ctx, site: &Site, permission: &str) -> Result<Page,
 /// The refusal for a page that does not exist, as the request named it.
 fn missing_page(ctx: &Ctx) -> ApiError {
     match ctx.params.get("pageid") {
-        Some(n) => ApiError::new("nosuchpageid", format!("There is no page with ID {n}.")),
-        None => ApiError::new("missingtitle", "The page you specified doesn't exist."),
+        Some(n) => ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n]),
+        None => ApiError::says("missingtitle", "apierror-missingtitle", &[]),
     }
 }
 
@@ -381,9 +381,7 @@ async fn page_of(ctx: &Ctx, site: &Site) -> Result<Page, ApiError> {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("pageid", id))?;
         return pages::by_id(ctx.db(), &tenant, &pages::Hidden::NONE, n)
             .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchpageid", format!("There is no page with ID {n}."))
-            });
+            .ok_or_else(|| ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n]));
     }
     let name = ctx.params.required("title")?;
     if pages::names_entity(site, name) {
@@ -396,7 +394,7 @@ async fn page_of(ctx: &Ctx, site: &Site) -> Result<Page, ApiError> {
         .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
     pages::by_title(ctx.db(), &tenant, &pages::Hidden::NONE, &t)
         .await?
-        .ok_or_else(|| ApiError::new("missingtitle", "The page you specified doesn't exist."))
+        .ok_or_else(|| ApiError::says("missingtitle", "apierror-missingtitle", &[]))
 }
 
 /// `action=delete`.

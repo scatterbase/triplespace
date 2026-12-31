@@ -119,12 +119,7 @@ fn limit_of(ctx: &Ctx, name: &str) -> Result<usize, ApiError> {
         None => Ok(DEFAULT_LIMIT),
         Some("max") => Ok(MAX_LIMIT),
         Some(v) => {
-            let n: usize = v.parse().map_err(|_| {
-                ApiError::new(
-                    "badinteger",
-                    format!("Invalid value \"{v}\" for integer parameter \"{name}\"."),
-                )
-            })?;
+            let n: usize = v.parse().map_err(|_| ApiError::bad_integer(name, v))?;
             Ok(n.clamp(1, MAX_LIMIT))
         }
     }
@@ -320,7 +315,7 @@ async fn run(
             if keys.len() > 1 {
                 response.warn(
                     "usercontribs",
-                    "Only the first user is served per request; ask for the others separately.",
+                    ApiError::warning("ts-apiwarn-first-user", &[]),
                 );
             }
             feed.filters.kinds = vec!["edit".into()];

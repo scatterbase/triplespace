@@ -134,12 +134,7 @@ impl Params {
         let Some(v) = self.get(name) else {
             return Ok(default);
         };
-        let n: u64 = v.parse().map_err(|_| {
-            ApiError::new(
-                "badinteger",
-                format!("Invalid value \"{v}\" for integer parameter \"{name}\"."),
-            )
-        })?;
+        let n: u64 = v.parse().map_err(|_| ApiError::bad_integer(name, v))?;
         Ok(n.clamp(min, max))
     }
 
@@ -148,10 +143,7 @@ impl Params {
         match self.get("formatversion").unwrap_or("1") {
             "1" => Ok(1),
             "2" | "latest" => Ok(2),
-            v => Err(ApiError::new(
-                "badvalue",
-                format!("Unrecognized value for parameter \"formatversion\": {v}."),
-            )),
+            v => Err(ApiError::bad_value("formatversion", v)),
         }
     }
 

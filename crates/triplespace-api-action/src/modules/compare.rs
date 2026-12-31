@@ -96,11 +96,11 @@ async fn neighbour(ctx: &Ctx, rev: &Rev, direction: Direction) -> Result<Option<
 }
 
 fn no_such_revid(r: u64) -> ApiError {
-    ApiError::new("nosuchrevid", format!("There is no revision with ID {r}."))
+    ApiError::says("nosuchrevid", "apierror-nosuchrevid", &[&r])
 }
 
 fn missing_title() -> ApiError {
-    ApiError::new("missingtitle", "The page you specified doesn't exist.")
+    ApiError::says("missingtitle", "apierror-missingtitle", &[])
 }
 
 /// An entity's page, or `missingtitle`.
@@ -172,15 +172,15 @@ async fn side(ctx: &Ctx, site: &Site, prefix: &str) -> Result<Option<Rev>, ApiEr
         .await?;
         let ask = match row.and_then(|id| EntityId::parse(&id).ok()) {
             // Likewise a page ID that is an entity's.
-            Some(id) => pageset::entity_ask(ctx, &id).await?.ok_or_else(|| {
-                ApiError::new("nosuchpageid", format!("There is no page with ID {n}."))
-            })?,
+            Some(id) => pageset::entity_ask(ctx, &id)
+                .await?
+                .ok_or_else(|| ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n]))?,
             None => pageset::document_ask(
                 site,
                 pages::by_id(ctx.db(), tenant, &hidden, n)
                     .await?
                     .ok_or_else(|| {
-                        ApiError::new("nosuchpageid", format!("There is no page with ID {n}."))
+                        ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n])
                     })?,
             ),
         };
@@ -371,7 +371,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             .map(|s| (*s).to_string())
             .collect();
     }
-    let mut response_warnings: Vec<String> = Vec::new();
+    let mut response_warnings: Vec<ApiError> = Vec::new();
     let named_from = side(ctx, &site, "from").await?.ok_or_else(|| {
         ApiError::new(
             "missingparam",
@@ -383,14 +383,14 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         Some("prev") => {
             let prev = neighbour(ctx, &named_from, Direction::Older).await?;
             if prev.is_none() {
-                response_warnings.push("There is no previous revision.".into());
+                response_warnings.push(ApiError::warning("ts-apiwarn-no-previous-revision", &[]));
             }
             (prev, named_from)
         }
         Some("next") => {
             let next = neighbour(ctx, &named_from, Direction::Newer).await?;
             if next.is_none() {
-                response_warnings.push("There is no next revision.".into());
+                response_warnings.push(ApiError::warning("ts-apiwarn-no-next-revision", &[]));
             }
             let to = next.unwrap_or_else(|| Rev {
                 ask: named_from.ask.clone(),
@@ -463,7 +463,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     }
     let mut r = ApiResponse::ok(json!({"compare": Value::Object(out)}));
     for w in response_warnings {
-        r.warn("compare", &w);
+        r.warn("compare", w);
     }
     Ok(r)
 }

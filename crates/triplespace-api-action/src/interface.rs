@@ -192,6 +192,14 @@ impl Texts {
         }
     }
 
+    /// The wiki's own text of a message, where an Interface page gives one.
+    #[must_use]
+    pub fn of_the_wiki(&self, key: &str) -> Option<&str> {
+        self.overrides
+            .message(key, &self.lang, &self.content_lang)
+            .map(|(t, _)| t)
+    }
+
     /// The language the texts are in.
     #[must_use]
     pub fn lang(&self) -> &str {
@@ -201,11 +209,9 @@ impl Texts {
 
 impl triplespace_notify::mail::Texts for Texts {
     fn get(&self, key: &str) -> String {
-        self.overrides
-            .message(key, &self.lang, &self.content_lang)
-            .map(|(t, _)| t.to_string())
-            .or_else(|| shipped().get(key).cloned())
-            .unwrap_or_else(|| format!("⧼{key}⧽"))
+        self.of_the_wiki(key)
+            .or_else(|| shipped_text(key))
+            .map_or_else(|| format!("⧼{key}⧽"), str::to_owned)
     }
 
     fn with(&self, key: &str, args: &[&str]) -> String {
@@ -226,15 +232,37 @@ fn shipped() -> &'static BTreeMap<String, String> {
     })
 }
 
+/// A message as the build ships it, in English.
+#[must_use]
+pub fn shipped_text(key: &str) -> Option<&'static str> {
+    shipped().get(key).map(String::as_str)
+}
+
 /// `$1`, `$2`, … in a message replaced by its arguments, as MediaWiki's `amargs` and
-/// `{{int:}}` do.
+/// `{{int:}}` do: in one pass, so that a `$2` in an argument is the argument's own, and by
+/// the longest number there is an argument for. A number with none stays as it is.
 #[must_use]
 pub fn with_args(text: &str, args: &[&str]) -> String {
-    let mut s = text.to_string();
-    for (i, a) in args.iter().enumerate().rev() {
-        s = s.replace(&format!("${}", i + 1), a);
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        let named = (1..=digits).rev().find_map(|n| {
+            let i: usize = after[..n].parse().ok()?;
+            Some((n, *args.get(i.checked_sub(1)?)?))
+        });
+        if let Some((n, arg)) = named {
+            out.push_str(arg);
+            rest = &after[n..];
+        } else {
+            out.push('$');
+            rest = after;
+        }
     }
-    s
+    out.push_str(rest);
+    out
 }
 
 /// What `meta=allmessages` was asked.
@@ -386,6 +414,14 @@ mod tests {
             key("Plain-skip-to-content/de"),
             ("plain-skip-to-content".into(), "de".into())
         );
+    }
+
+    #[test]
+    fn arguments_are_filled_in_once() {
+        assert_eq!(with_args("$1 and $2", &["$2", "b"]), "$2 and b");
+        assert_eq!(with_args("$12, $3, $", &["a", "b"]), "a2, $3, $");
+        let ten: Vec<&str> = "a b c d e f g h i j".split(' ').collect();
+        assert_eq!(with_args("$10$1é", &ten), "jaé");
     }
 
     #[test]

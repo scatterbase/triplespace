@@ -83,12 +83,7 @@ async fn may_add_to(
 async fn offset_of_revid(ctx: &Ctx, page: &Page, revid: u64) -> Result<u64, ApiError> {
     let (offset, of_page) = queries::activity::page_of_revid(ctx.db(), &ctx.tenant.slug, revid)
         .await?
-        .ok_or_else(|| {
-            ApiError::new(
-                "nosuchrevid",
-                format!("There is no revision with ID {revid}."),
-            )
-        })?;
+        .ok_or_else(|| ApiError::says("nosuchrevid", "apierror-nosuchrevid", &[&revid]))?;
     if of_page != Some(page.page_id) {
         return Err(ApiError::new(
             "revwrongpage",
@@ -128,7 +123,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     // The title.
     let (ns, title, existing) = if let Some(id) = ctx.params.get("pageid") {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("pageid", id))?;
-        let missing = || ApiError::new("nosuchpageid", format!("There is no page with ID {n}."));
+        let missing = || ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n]);
         let page = pages::by_id(ctx.db(), &tenant, &pages::Hidden::NONE, n)
             .await?
             .ok_or_else(missing)?;
@@ -330,10 +325,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         (op, base)
     } else {
         if ctx.params.flag("nocreate") {
-            return Err(ApiError::new(
-                "missingtitle",
-                "The page you specified doesn't exist.",
-            ));
+            return Err(ApiError::says("missingtitle", "apierror-missingtitle", &[]));
         }
         held("createpage")?;
         if ns == 2 && !owner_exists(ctx, &title).await? {

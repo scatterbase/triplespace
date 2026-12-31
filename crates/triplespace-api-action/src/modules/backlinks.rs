@@ -74,10 +74,7 @@ pub async fn backlinks(
         other => return Err(ApiError::bad_value("blfilterredir", other)),
     };
     if ctx.params.get("blredirect").is_some() {
-        response.warn(
-            "backlinks",
-            "blredirect is not supported yet; the links to the title itself are listed.",
-        );
+        response.warn("backlinks", ApiError::warning("ts-apiwarn-blredirect", &[]));
     }
     let rows = triplespace_projections::queries::pages::linking_to(
         ctx.db(),
@@ -126,9 +123,7 @@ async fn target(
                 .map_err(|_| ApiError::bad_value("blpageid", id))?;
             let page = crate::pages::by_id(ctx.db(), &ctx.tenant.slug, hidden, n)
                 .await?
-                .ok_or_else(|| {
-                    ApiError::new("nosuchpageid", format!("There is no page with ID {n}."))
-                })?;
+                .ok_or_else(|| ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n]))?;
             site.prefixed(page.ns, &page.title)
         }
         (Some(_), Some(_)) => {

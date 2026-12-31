@@ -344,6 +344,7 @@ async fn asked(
         get: false,
         if_none_match: None,
         version_etag: None,
+        module: "main".into(),
     };
     // The caller's watch set (16 §4.3).
     let mut holding = None;

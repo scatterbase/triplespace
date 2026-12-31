@@ -59,12 +59,10 @@ impl EditMeta {
     /// From the request.
     pub fn from_params(ctx: &Ctx) -> Result<Self, ApiError> {
         let baserevid = match ctx.params.get("baserevid") {
-            Some(v) => Some(v.parse::<u64>().map_err(|_| {
-                ApiError::new(
-                    "badinteger",
-                    format!("Invalid value \"{v}\" for integer parameter \"baserevid\"."),
-                )
-            })?),
+            Some(v) => Some(
+                v.parse::<u64>()
+                    .map_err(|_| ApiError::bad_integer("baserevid", v))?,
+            ),
             None => None,
         };
         Ok(Self {
@@ -328,11 +326,8 @@ async fn base_offset(ctx: &Ctx, revid: u64) -> Result<Option<u64>, ApiError> {
 
 /// `editconflict`, naming the base the client gave and the current local revision.
 fn edit_conflict(baserevid: u64, current: Option<u64>) -> ApiError {
-    ApiError::new(
-        "editconflict",
-        format!("Edit conflict: the entity changed since revision {baserevid}."),
-    )
-    .with("currentrevid", json!(current))
+    ApiError::says("editconflict", "wikibase-api-editconflict", &[&baserevid])
+        .with("currentrevid", json!(current))
 }
 
 /// The base offset to write with, for a base in the local partition (01 §7;
@@ -483,12 +478,9 @@ pub async fn commit(
             Some(current) => return Err(edit_conflict(revid, Some(current))),
         },
         (Some(revid), Some(c)) => {
-            let base = base_offset(ctx, revid).await?.ok_or_else(|| {
-                ApiError::new(
-                    "nosuchrevid",
-                    format!("There is no revision with ID {revid}."),
-                )
-            })?;
+            let base = base_offset(ctx, revid)
+                .await?
+                .ok_or_else(|| ApiError::says("nosuchrevid", "apierror-nosuchrevid", &[&revid]))?;
             Some(patch_base(ctx, c, ops, revid, base).await?)
         }
         _ => None,

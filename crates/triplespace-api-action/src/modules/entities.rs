@@ -40,12 +40,7 @@ pub fn parse_id(text: &str) -> Result<EntityId, ApiError> {
     } else {
         t.to_string()
     };
-    let invalid = |why: String| {
-        ApiError::new(
-            "invalid-entity-id",
-            format!("Invalid entity ID \"{text}\": {why}"),
-        )
-    };
+    let invalid = |why: String| invalid_id(text, &why);
     if let Some((kt, key)) = t.split_once(':')
         && let Some(def) = KeyedRegistry::default_registry().by_name(kt)
     {
@@ -61,6 +56,15 @@ pub fn parse_id(text: &str) -> Result<EntityId, ApiError> {
     EntityId::parse(&upper).map_err(|e| invalid(e.to_string()))
 }
 
+/// `invalid-entity-id`: a text that is no ID here, and why.
+fn invalid_id(text: &str, why: &str) -> ApiError {
+    ApiError::says(
+        "invalid-entity-id",
+        "wikibase-api-invalid-entity-id",
+        &[&text, &why],
+    )
+}
+
 /// Whether a client may read an entity of this form: a local one, a foreign one of a
 /// registered provider, a keyed one.
 pub(crate) fn check_form(
@@ -74,16 +78,13 @@ pub(crate) fn check_form(
         && KeyedRegistry::default_registry().by_name(prefix).is_none()
         && registry.parse_foreign_id(id.as_str()).is_err()
     {
-        return Err(ApiError::new(
-            "invalid-entity-id",
-            format!("\"{}\" names no keyed type or entity source.", id.as_str()),
+        return Err(invalid_id(
+            id.as_str(),
+            "it names no keyed type or entity source.",
         ));
     }
     if id.form() == IdForm::Foreign && registry.parse_foreign_id(id.as_str()).is_err() {
-        return Err(ApiError::new(
-            "invalid-entity-id",
-            format!("\"{}\" names no registered provider.", id.as_str()),
-        ));
+        return Err(invalid_id(id.as_str(), "it names no registered provider."));
     }
     Ok(())
 }
@@ -252,9 +253,10 @@ struct Wanted {
 
 /// `toomanyvalues`, for a parameter that takes 50.
 pub(super) fn too_many(name: &str) -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "toomanyvalues",
-        format!("Too many values supplied for parameter \"{name}\". The limit is 50."),
+        "paramvalidator-toomanyvalues",
+        &[&name, &50],
     )
     .with("parameter", json!(name))
     .with("limit", json!(50))

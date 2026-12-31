@@ -40,7 +40,7 @@ const DEFAULT_PROPS: &[&str] = &[
 ];
 
 fn missing_title() -> ApiError {
-    ApiError::new("missingtitle", "The page you specified doesn't exist.")
+    ApiError::says("missingtitle", "apierror-missingtitle", &[])
 }
 
 /// What to parse.
@@ -76,17 +76,13 @@ async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source
             .map_err(|_| ApiError::bad_value("oldid", oldid))?;
         let page = pages::by_revid(ctx.db(), tenant, hidden, r)
             .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchrevid", format!("There is no revision with ID {r}."))
-            })?;
+            .ok_or_else(|| ApiError::says("nosuchrevid", "apierror-nosuchrevid", &[&r]))?;
         (page, Some(r))
     } else if let Some(id) = ctx.params.get("pageid") {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("pageid", id))?;
         let page = pages::by_id(ctx.db(), tenant, hidden, n)
             .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchpageid", format!("There is no page with ID {n}."))
-            })?;
+            .ok_or_else(|| ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n]))?;
         (page, None)
     } else if let Some(name) = ctx.params.get("page") {
         if pages::names_entity(site, name) {

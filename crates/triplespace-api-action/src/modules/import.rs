@@ -134,7 +134,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         if ctx.params.get(p).is_some_and(|v| !v.is_empty()) {
             response.warn(
                 "import",
-                &format!("The {p} parameter is not supported; the file's titles are kept."),
+                ApiError::warning("ts-apiwarn-import-parameter", &[&p]),
             );
         }
     }

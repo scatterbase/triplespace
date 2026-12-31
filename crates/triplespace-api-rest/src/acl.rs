@@ -86,6 +86,7 @@ async fn context_on(
         get: false,
         if_none_match: None,
         version_etag: None,
+        module: "main".into(),
     })
 }
 

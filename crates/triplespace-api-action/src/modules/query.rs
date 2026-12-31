@@ -35,6 +35,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     // Whether the answer holds the text of one of the wiki's Interface pages.
     let mut overridden = false;
     for meta in ctx.params.list("meta") {
+        ctx.module = format!("query+{meta}");
         match meta.as_str() {
             "siteinfo" => overridden |= siteinfo(ctx, &mut query).await?,
             "tokens" => tokens(ctx, &mut query, &mut response).await?,
@@ -50,10 +51,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             "authmanagerinfo" => super::account::authmanagerinfo(ctx, &mut query).await?,
             "notifications" => super::notifications::meta(ctx, &mut query).await?,
             "allmessages" => overridden |= allmessages(ctx, &mut query).await?,
-            other => response.warn(
-                "query",
-                &format!("Unrecognized value for parameter \"meta\": {other}."),
-            ),
+            other => response.warn("query", ApiError::unrecognized_value("meta", other)),
         }
     }
     // `meta=siteinfo` alone changes only with configuration, which no purge touches, so
@@ -91,10 +89,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if let Some(g) = &generator
         && !GENERATORS.iter().any(|(n, _)| n == g)
     {
-        response.warn(
-            "query",
-            &format!("Unrecognized value for parameter \"generator\": {g}."),
-        );
+        response.warn("query", ApiError::unrecognized_value("generator", g));
     }
     if let Some(g) = generator.filter(|g| GENERATORS.iter().any(|(n, _)| n == g)) {
         let Some(saved) = run_generator(ctx, &g, &mut body, &mut response).await? else {
@@ -112,6 +107,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let props = ctx.params.list("prop");
     run_props(ctx, props, &mut query, &mut body, &mut response).await?;
     for l in ctx.params.list("list") {
+        ctx.module = format!("query+{l}");
         match l.as_str() {
             "recentchanges" => {
                 super::changes::recentchanges(ctx, &mut query, &mut body, &mut response).await?;
@@ -159,12 +155,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             "categorymembers" => {
                 super::export::categorymembers(ctx, &mut query, &mut body, false).await?;
             }
-            other => response.warn(
-                "query",
-                &format!("Unrecognized value for parameter \"list\": {other}."),
-            ),
+            other => response.warn("query", ApiError::unrecognized_value("list", other)),
         }
     }
+    "query".clone_into(&mut ctx.module);
     if ctx.params.flag("export") {
         super::export::export(ctx, &mut query, &mut response).await?;
     }
@@ -202,6 +196,7 @@ async fn run_props(
     // `prop=revisions` lists its pages first, so `prop=info` adds its fields to them.
     props.sort_by_key(|p| p != "revisions");
     for p in props {
+        ctx.module = format!("query+{p}");
         match p.as_str() {
             // An answer that tells its reader a hidden part is that reader's alone,
             // whatever else the query asks (03 §10.1; 0126 A63).
@@ -218,10 +213,7 @@ async fn run_props(
             "info" => super::info::info(ctx, query).await?,
             "imageinfo" => super::imageinfo::run(ctx, query).await?,
             "templates" => super::info::templates(ctx, query).await?,
-            other => response.warn(
-                "query",
-                &format!("Unrecognized value for parameter \"prop\": {other}."),
-            ),
+            other => response.warn("query", ApiError::unrecognized_value("prop", other)),
         }
     }
     if !query.contains_key("pages") && super::pageset::asked(ctx) {
@@ -248,6 +240,7 @@ async fn run_generator(
     ctx.params = saved.with_prefix_as(&format!("g{prefix}"), prefix);
     let mut listed = Map::new();
     let mut listed_body = Map::new();
+    ctx.module = format!("query+{name}");
     let run = match name {
         "allpages" => super::info::allpages(ctx, &mut listed, &mut listed_body, response).await,
         "categorymembers" => {
@@ -334,10 +327,7 @@ async fn tokens(
             t if TOKEN_TYPES.contains(&t) => {
                 out.insert(format!("{t}token"), json!(ctx.caller.token(&ctx.app, t)));
             }
-            other => response.warn(
-                "tokens",
-                &format!("Unrecognized value for parameter \"type\": {other}."),
-            ),
+            other => response.warn("tokens", ApiError::unrecognized_value("type", other)),
         }
     }
     query.insert("tokens".into(), Value::Object(out));
@@ -1123,10 +1113,7 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<bool,
                 t["interface"] = crate::interface::Overrides::from_pages(&pages).report();
                 query.insert("triplespace".into(), t);
             }
-            other => ctx.warn(
-                "siteinfo",
-                format!("Unrecognized value for parameter \"siprop\": {other}."),
-            ),
+            other => ctx.warn("siteinfo", ApiError::unrecognized_value("siprop", other)),
         }
     }
     // A private tenant answers an outsider with its name, language and theme, that it is
@@ -2165,6 +2152,11 @@ pub fn paraminfo_modules(requested: &[String]) -> Vec<Value> {
                 format.insert("submodules".into(), json!({"json": "json"}));
                 let mut maxlag = parameter(2, "maxlag", json!("integer"));
                 maxlag.insert("default".into(), Value::Null);
+                let names = crate::message::ErrorFormat::NAMES;
+                let mut errorformat = parameter(4, "errorformat", json!(names));
+                errorformat.insert("default".into(), json!("bc"));
+                let mut errorlang = parameter(5, "errorlang", json!("string"));
+                errorlang.insert("default".into(), json!("uselang"));
                 paraminfo_module(
                     "main",
                     "main",
@@ -2174,6 +2166,9 @@ pub fn paraminfo_modules(requested: &[String]) -> Vec<Value> {
                         Value::Object(format),
                         Value::Object(maxlag),
                         Value::Object(parameter(3, "formatversion", json!(["1", "2", "latest"]))),
+                        Value::Object(errorformat),
+                        Value::Object(errorlang),
+                        Value::Object(parameter(6, "errorsuselocal", json!("boolean"))),
                     ],
                 )
             }

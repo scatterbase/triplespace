@@ -375,6 +375,7 @@ pub async fn deleted(
         get: false,
         if_none_match: None,
         version_etag: None,
+        module: "main".into(),
     };
     revisions_of(&ctx, query, body, response, &pages, "deletedrevisions").await
 }
@@ -400,7 +401,7 @@ async fn revisions_of(
     if want("content") && !in_slots {
         response.warn(
             "revisions",
-            "Because \"rvslots\" was not specified, a legacy format has been used for the output. This format is deprecated, and in the future the new format will always be used.",
+            ApiError::deprecation("apiwarn-deprecation-missingparam", &[&"rvslots"]),
         );
     }
     let v2 = ctx.formatversion == 2;

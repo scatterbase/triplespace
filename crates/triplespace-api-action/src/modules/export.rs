@@ -39,7 +39,7 @@ pub async fn export(
     {
         response.warn(
             "query",
-            &format!("Export schema {schema} is not written; the export is schema 0.11."),
+            ApiError::warning("ts-apiwarn-export-schema", &[&schema]),
         );
     }
     let site = crate::pages::Site::load(ctx).await?;

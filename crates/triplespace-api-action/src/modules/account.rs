@@ -302,10 +302,7 @@ fn fail(code: &str, message: &str) -> ApiResponse {
 #[allow(clippy::too_many_lines)]
 pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if !ctx.params.posted {
-        return Err(ApiError::new(
-            "mustbeposted",
-            "The createaccount module requires a POST request.",
-        ));
+        return Err(ApiError::must_be_posted("createaccount"));
     }
     let Some(presented) = ctx.params.get("createtoken").map(str::to_owned) else {
         return Err(ApiError::missing_param("createtoken"));
@@ -316,7 +313,7 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .token_binding()
         .is_some_and(|b| ctx.app.secret().check("createaccount", b, &presented));
     if !ok {
-        return Err(ApiError::new("badtoken", "Invalid CSRF token."));
+        return Err(ApiError::says("badtoken", "apierror-badtoken", &[]));
     }
     if ctx.params.get("createreturnurl").is_none() && !ctx.params.flag("createcontinue") {
         return Err(ApiError::new(

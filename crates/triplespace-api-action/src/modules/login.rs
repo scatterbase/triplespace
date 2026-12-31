@@ -54,10 +54,7 @@ fn numeric_id(actor_key: &str) -> u64 {
 /// `action=login`.
 pub async fn login(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if !ctx.params.posted {
-        return Err(ApiError::new(
-            "mustbeposted",
-            "The login module requires a POST request.",
-        ));
+        return Err(ApiError::must_be_posted("login"));
     }
     let name = ctx.params.required("lgname")?.to_string();
     let password = ctx.params.get("lgpassword").unwrap_or_default().to_string();
@@ -107,10 +104,7 @@ pub async fn login(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
 /// `logincontinue` with `state` (0088 §5).
 pub async fn clientlogin(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if !ctx.params.posted {
-        return Err(ApiError::new(
-            "mustbeposted",
-            "The clientlogin module requires a POST request.",
-        ));
+        return Err(ApiError::must_be_posted("clientlogin"));
     }
     if let Some(problem) = token_problem(ctx, "logintoken") {
         if problem == "NeedToken" && !ctx.params.flag("logintoken") {
@@ -118,7 +112,7 @@ pub async fn clientlogin(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             let _ = need_token(ctx).await?;
             return Err(ApiError::missing_param("logintoken"));
         }
-        return Err(ApiError::new("badtoken", "Invalid login token."));
+        return Err(ApiError::says("badtoken", "ts-apierror-badlogintoken", &[]));
     }
     // An external issuer's redirect flow (0088 §5).
     if ctx.params.flag("logincontinue") && ctx.params.get("state").is_some() {

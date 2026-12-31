@@ -84,9 +84,10 @@ fn refused(url: &str, e: &UrlError, schemes: &[String]) -> ApiError {
 }
 
 fn unknown_site(site: &str) -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "not-recognized-site",
-        format!("\"{site}\" is neither a site ID known here nor a host."),
+        "wikibase-api-not-recognized-siteid",
+        &[&site],
     )
 }
 
@@ -115,9 +116,10 @@ fn read(
                 Some(alias) if site == alias.id || !title.starts_with('/') => {
                     let title = site_title(alias, title);
                     if title.is_empty() || title.contains(NOT_IN_A_TITLE) {
-                        return Err(ApiError::new(
+                        return Err(ApiError::says(
                             "no-external-page",
-                            format!("\"{title}\" is not the title of a page on {}.", alias.id),
+                            "wikibase-api-no-external-page",
+                            &[&alias.id, &title],
                         ));
                     }
                     Sitelink {
@@ -142,9 +144,10 @@ fn read(
             if let Some((site, host)) = site
                 && sites().site_host(&link.site) != Some(host)
             {
-                return Err(ApiError::new(
+                return Err(ApiError::says(
                     "inconsistent-site",
-                    format!("\"{url}\" is not a page of {site}."),
+                    "wikibase-api-inconsistent-site",
+                    &[&url, &site],
                 ));
             }
             link
@@ -266,9 +269,10 @@ pub(super) fn merge(
 }
 
 fn no_such_sitelink(site: &str) -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "no-such-sitelink",
-        format!("The item has no sitelink to {site}."),
+        "wikibase-api-no-such-sitelink",
+        &[&site],
     )
 }
 
@@ -476,9 +480,10 @@ pub(super) async fn subject_of(ctx: &Ctx, site: &str, title: &str) -> Result<Ent
         .pop()
         .flatten()
         .ok_or_else(|| {
-            ApiError::new(
+            ApiError::says(
                 "no-such-entity-link",
-                format!("No entity found matching site link \"{site}:{title}\"."),
+                "wikibase-api-no-such-entity-link",
+                &[&site, &title],
             )
         })
 }
@@ -510,10 +515,7 @@ fn link_response(id: &EntityId, lastrevid: Option<u64>, links: &Map<String, Valu
 }
 
 fn not_item(id: &str) -> ApiError {
-    ApiError::new(
-        "not-item",
-        format!("\"{id}\" is not an item, and only items have sitelinks."),
-    )
+    ApiError::says("not-item", "wikibase-api-not-item", &[&id])
 }
 
 /// The refusal to remove a link the local graph does not have: nothing here can take a
@@ -662,15 +664,17 @@ pub(super) async fn wblinktitles(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespon
         (Some(id), None) => (existing(ctx, id.clone()).await?, vec![to_link]),
         (None, Some(id)) => (existing(ctx, id.clone()).await?, vec![from_link]),
         (Some(a), Some(b)) if a == b => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "common-item",
-                format!("Both pages are already on item {a}."),
+                "wikibase-api-common-item",
+                &[&a],
             ));
         }
         (Some(a), Some(b)) => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "no-common-item",
-                format!("The pages are on two items, {a} and {b}, and cannot be linked."),
+                "wikibase-api-no-common-item",
+                &[&a, &b],
             ));
         }
     };

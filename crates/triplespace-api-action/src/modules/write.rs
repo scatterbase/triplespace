@@ -36,11 +36,7 @@ pub(super) struct Subject {
 }
 
 pub(crate) fn no_such_entity(id: &str) -> ApiError {
-    ApiError::new(
-        "no-such-entity",
-        format!("Could not find an entity with the ID \"{id}\"."),
-    )
-    .with("id", json!(id))
+    ApiError::says("no-such-entity", "wikibase-api-no-such-entity", &[&id]).with("id", json!(id))
 }
 
 /// Loads an existing subject; a valid keyed ID no graph holds starts empty (0009 §4).
@@ -130,15 +126,10 @@ async fn enforce_new(ctx: &Ctx, entity_type: &EntityType) -> Result<(), ApiError
 
 /// The entity a statement GUID names.
 pub(crate) fn guid_entity(guid: &str) -> Result<(StatementId, EntityId), ApiError> {
-    let sid = StatementId::parse(guid).map_err(|e| {
-        ApiError::new(
-            "invalid-guid",
-            format!("Invalid claim GUID \"{guid}\": {e}"),
-        )
-    })?;
+    let sid = StatementId::parse(guid).map_err(|e| invalid_guid(guid, &e))?;
     let id = sid
         .entity_id()
-        .ok_or_else(|| ApiError::new("invalid-guid", format!("\"{guid}\" names no entity.")))?;
+        .ok_or_else(|| invalid_guid(guid, &"it names no entity."))?;
     Ok((sid, id))
 }
 
@@ -150,18 +141,41 @@ fn statement_mut<'a>(e: &'a mut Entity, guid: &StatementId) -> Option<&'a mut St
 }
 
 fn no_such_claim(guid: &str) -> ApiError {
-    ApiError::new(
-        "no-such-claim",
-        format!("Could not find a claim with the GUID \"{guid}\"."),
-    )
+    ApiError::says("no-such-claim", "wikibase-api-no-such-claim", &[&guid])
 }
 
 /// `no-such-qualifier` or `no-such-reference`: the statement has none with that hash.
 fn no_such(what: &str, hash: &str) -> ApiError {
-    ApiError::new(
-        format!("no-such-{what}"),
-        format!("The statement has no {what} with the hash \"{hash}\"."),
-    )
+    let key = match what {
+        "reference" => "wikibase-api-no-such-reference",
+        _ => "ts-apierror-no-such-qualifier",
+    };
+    ApiError::says(format!("no-such-{what}"), key, &[&hash])
+}
+
+/// `invalid-guid`: a statement ID that is none, and why.
+fn invalid_guid(guid: &str, why: &dyn std::fmt::Display) -> ApiError {
+    ApiError::says("invalid-guid", "wikibase-api-invalid-guid", &[&guid, why])
+}
+
+/// `invalid-snak`, and why.
+fn invalid_snak(why: &str) -> ApiError {
+    ApiError::says("invalid-snak", "wikibase-api-invalid-snak", &[&why])
+}
+
+/// `invalid-claim`, and why.
+fn invalid_claim(why: &str) -> ApiError {
+    ApiError::says("invalid-claim", "ts-apierror-invalid-claim", &[&why])
+}
+
+/// `invalid-json`, and why.
+fn invalid_json(why: &str) -> ApiError {
+    ApiError::says("invalid-json", "wikibase-api-invalid-json", &[&why])
+}
+
+/// `not-recognized`, and what.
+fn not_recognized(what: &str) -> ApiError {
+    ApiError::says("not-recognized", "wikibase-api-not-recognized", &[&what])
 }
 
 /// The hasher for an entity's own hashes.
@@ -293,10 +307,7 @@ async fn canonical_keyed_values(ctx: &Ctx, entity: &mut Entity) -> Result<(), Ap
     canonical_scheme_statements(entity, &scheme_properties)?;
     let schemes = key_schemes_for(ctx, entity, &scheme_properties).await?;
     let refuse = |property: &EntityId, id: &EntityId, why: String| {
-        ApiError::new(
-            "invalid-snak",
-            format!("`{id}` is not a value `{property}` takes: {why}"),
-        )
+        invalid_snak(&format!("`{id}` is not a value `{property}` takes: {why}"))
     };
     for statement in entity.statements.values_mut().flatten() {
         let mut touched = false;
@@ -704,15 +715,10 @@ pub(super) async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool),
 
 /// `wbeditentity`.
 async fn wbeditentity(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
-    let data: Value = serde_json::from_str(ctx.params.required("data")?).map_err(|e| {
-        ApiError::new(
-            "invalid-json",
-            format!("The \"data\" parameter is not valid JSON: {e}"),
-        )
-    })?;
+    let data: Value = serde_json::from_str(ctx.params.required("data")?)
+        .map_err(|e| invalid_json(&format!("The \"data\" parameter is not valid JSON: {e}")))?;
     let Value::Object(data) = data else {
-        return Err(ApiError::new(
-            "not-recognized",
+        return Err(not_recognized(
             "The \"data\" parameter must be a JSON object.",
         ));
     };
@@ -732,12 +738,7 @@ async fn wbeditentity(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiErro
     };
     merge_edit_data(&mut current, &data, &subject.id, &schemes)?;
     let after = Entity::from_value(current)
-        .map_err(|e| {
-            ApiError::new(
-                "invalid-json",
-                format!("The edited entity is not valid: {e}"),
-            )
-        })?
+        .map_err(|e| invalid_json(&format!("The edited entity is not valid: {e}")))?
         .entity;
     let extra = same_as_new(ctx, &subject, is_new)
         .await?
@@ -852,10 +853,7 @@ fn merge_edit_data(
                 };
                 for item in term_items(value) {
                     let Some(lang) = item.get("language").and_then(Value::as_str) else {
-                        return Err(ApiError::new(
-                            "not-recognized",
-                            format!("A {key} entry has no language."),
-                        ));
+                        return Err(not_recognized(&format!("A {key} entry has no language.")));
                     };
                     if is_remove(&item) || item.get("value").and_then(Value::as_str) == Some("") {
                         terms.remove(lang);
@@ -938,10 +936,7 @@ fn merge_edit_data(
                         .cloned()
                         .collect(),
                     _ => {
-                        return Err(ApiError::new(
-                            "not-recognized",
-                            "\"claims\" must be an array or an object.",
-                        ));
+                        return Err(not_recognized("\"claims\" must be an array or an object."));
                     }
                 };
                 for claim in items {
@@ -967,10 +962,7 @@ fn merge_edit_data(
                     let Some(property) =
                         claim.pointer("/mainsnak/property").and_then(Value::as_str)
                     else {
-                        return Err(ApiError::new(
-                            "invalid-claim",
-                            "A claim has no main snak property.",
-                        ));
+                        return Err(invalid_claim("A claim has no main snak property."));
                     };
                     let mut claim = claim.clone();
                     if guid.is_none()
@@ -1015,10 +1007,9 @@ fn merge_edit_data(
             }
             "type" | "pageid" | "ns" | "title" | "lastrevid" | "modified" => {}
             other => {
-                return Err(ApiError::new(
-                    "not-recognized",
-                    format!("Unknown key in \"data\": {other}."),
-                ));
+                return Err(not_recognized(&format!(
+                    "Unknown key in \"data\": {other}."
+                )));
             }
         }
     }
@@ -1053,17 +1044,14 @@ async fn snak_from_params(
     let kind = match snaktype {
         "value" => {
             let text = value.ok_or_else(|| ApiError::missing_param("value"))?;
-            let v: Value = serde_json::from_str(text).map_err(|e| {
-                ApiError::new("invalid-snak", format!("\"value\" is not valid JSON: {e}"))
-            })?;
+            let v: Value = serde_json::from_str(text)
+                .map_err(|e| invalid_snak(&format!("\"value\" is not valid JSON: {e}")))?;
             let vt = datatype
                 .as_ref()
                 .and_then(DataType::value_type)
                 .map_or("string", |t| t.name());
-            let dv: DataValue =
-                serde_json::from_value(json!({"value": v, "type": vt})).map_err(|e| {
-                    ApiError::new("invalid-snak", format!("The value does not fit {vt}: {e}"))
-                })?;
+            let dv: DataValue = serde_json::from_value(json!({"value": v, "type": vt}))
+                .map_err(|e| invalid_snak(&format!("The value does not fit {vt}: {e}")))?;
             SnakKind::Value(dv)
         }
         "somevalue" => SnakKind::SomeValue,
@@ -1187,20 +1175,16 @@ async fn wbcreateclaim(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiErr
 /// `wbsetclaim`.
 async fn wbsetclaim(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
     let claim: Value = serde_json::from_str(ctx.params.required("claim")?)
-        .map_err(|e| ApiError::new("invalid-claim", format!("\"claim\" is not valid JSON: {e}")))?;
+        .map_err(|e| invalid_claim(&format!("\"claim\" is not valid JSON: {e}")))?;
     let guid_text = claim
         .get("id")
         .and_then(Value::as_str)
-        .ok_or_else(|| ApiError::new("invalid-claim", "\"claim\" needs an \"id\"."))?
+        .ok_or_else(|| invalid_claim("\"claim\" needs an \"id\"."))?
         .to_string();
     let (guid, id) = guid_entity(&guid_text)?;
     let subject = existing(ctx, id).await?;
-    let mut statement: Statement = serde_json::from_value(claim).map_err(|e| {
-        ApiError::new(
-            "invalid-claim",
-            format!("\"claim\" is not a statement: {e}"),
-        )
-    })?;
+    let mut statement: Statement = serde_json::from_value(claim)
+        .map_err(|e| invalid_claim(&format!("\"claim\" is not a statement: {e}")))?;
     statement.id = Some(guid.clone());
     let mut after = subject.base.clone();
     let property = statement.mainsnak.property.clone();
@@ -1467,7 +1451,7 @@ async fn wbremovequalifiers(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, A
 async fn wbsetreference(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
     let (guid, id) = guid_entity(ctx.params.required("statement")?)?;
     let snaks: Value = serde_json::from_str(ctx.params.required("snaks")?)
-        .map_err(|e| ApiError::new("invalid-snak", format!("\"snaks\" is not valid JSON: {e}")))?;
+        .map_err(|e| invalid_snak(&format!("\"snaks\" is not valid JSON: {e}")))?;
     let mut groups = SnakGroups::new();
     let order: Vec<String> = ctx
         .params
@@ -1491,10 +1475,7 @@ async fn wbsetreference(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiEr
             m
         }
         _ => {
-            return Err(ApiError::new(
-                "invalid-snak",
-                "\"snaks\" must be an object or an array.",
-            ));
+            return Err(invalid_snak("\"snaks\" must be an object or an array."));
         }
     };
     let keys: Vec<String> = if order.is_empty() {
@@ -1507,7 +1488,7 @@ async fn wbsetreference(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiEr
             continue;
         };
         let parsed: Vec<Snak> = serde_json::from_value(list.clone())
-            .map_err(|e| ApiError::new("invalid-snak", format!("snaks of {p}: {e}")))?;
+            .map_err(|e| invalid_snak(&format!("snaks of {p}: {e}")))?;
         groups.entry(parse_id(&p)?).or_default().extend(parsed);
     }
     let reference = Reference {

@@ -46,6 +46,7 @@ pub mod l1_purge;
 pub mod l1_vis;
 pub mod languages;
 pub mod mediawiki_xml;
+pub mod message;
 pub mod modules;
 pub mod pages;
 pub mod params;

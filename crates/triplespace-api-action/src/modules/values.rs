@@ -138,17 +138,14 @@ fn mixed(a: &str, b: &str) -> ApiError {
 }
 
 fn no_property() -> ApiError {
-    ApiError::new("param-illegal", "Invalid Property ID.")
+    ApiError::says("param-illegal", "wikibase-api-invalid-property-id", &[])
 }
 
 /// A `datatype` parameter's data type: `badvalue` for one that is not listed.
 fn listed(ctx: &Ctx) -> Result<Option<DataType>, ApiError> {
     match ctx.params.get("datatype") {
         Some(d) if DATA_TYPES.contains(&d) => Ok(Some(DataType::parse(d))),
-        Some(d) => Err(ApiError::new(
-            "badvalue",
-            format!("Unrecognized value for parameter \"datatype\": {d}."),
-        )),
+        Some(d) => Err(ApiError::bad_value("datatype", d)),
         None => Ok(None),
     }
 }
@@ -204,14 +201,14 @@ impl Malformed {
         }
     }
 
-    /// The message's name and text.
-    fn message(&self) -> (String, &'static str) {
-        let text = match self.key {
-            "-time" => "The time value is malformed.",
-            "-quantity" => "The quantity value is malformed.",
-            _ => "Malformed value.",
+    /// The error, whose code is its message's key.
+    fn error(&self) -> ApiError {
+        let key = match self.key {
+            "-time" => "wikibase-parse-error-time",
+            "-quantity" => "wikibase-parse-error-quantity",
+            _ => "wikibase-parse-error",
         };
-        (format!("wikibase-parse-error{}", self.key), text)
+        ApiError::says(key, key, &[])
     }
 }
 
@@ -266,25 +263,19 @@ async fn reader(ctx: &mut Ctx) -> Result<Reader, ApiError> {
     };
     ctx.warn(
         "wbparsevalue",
-        "The parameter \"parser\" has been deprecated.",
+        ApiError::deprecation("paramvalidator-param-deprecated", &[&"parser"]),
     );
     match parser.as_str() {
         "null" => Ok(Reader::Null),
         "wikibase-entityid" => Ok(Reader::AnyEntity),
         "globecoordinate" => Ok(Reader::Type(DataType::GlobeCoordinate)),
         p if DATA_TYPES.contains(&p) => Ok(Reader::Type(DataType::parse(p))),
-        p => Err(ApiError::new(
-            "badvalue",
-            format!("Unrecognized value for parameter \"parser\": {p}."),
-        )),
+        p => Err(ApiError::bad_value("parser", p)),
     }
 }
 
 fn no_datatype() -> ApiError {
-    ApiError::new(
-        "param-illegal",
-        "A datatype was expected, but it is either missing or not recognized.",
-    )
+    ApiError::says("param-illegal", "wikibase-api-not-recognized-datatype", &[])
 }
 
 /// The `options` of a request: a JSON object, or none.
@@ -635,17 +626,20 @@ pub async fn wbparsevalue(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let iris = value_iris(ctx.registry().await?, &ctx.tenant.public_base);
 
     let mut results = Vec::new();
-    let mut first: Option<(String, String)> = None;
+    let mut first: Option<ApiError> = None;
     for text in &texts {
         let mut out = Map::from_iter([("raw".to_string(), json!(text))]);
         match read(ctx, &reader, text, &options, &language).await? {
             Err(malformed) => {
-                let (name, said) = malformed.message();
+                let e = malformed.error();
                 out.insert("error".into(), json!("ValueParsers\\ParseException"));
                 out.insert("error-info".into(), json!(malformed.info));
                 out.insert("expected-format".into(), json!(malformed.format));
-                out.insert("messages".into(), json!([message(&name, &[], said, v2)]));
-                first.get_or_insert((name, said.to_string()));
+                out.insert(
+                    "messages".into(),
+                    json!([message(&e.code, &[], &e.info, v2)]),
+                );
+                first.get_or_insert(e);
             }
             Ok(value) => {
                 let (inner, kind) = value_json(&value);
@@ -671,18 +665,16 @@ pub async fn wbparsevalue(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                         out.insert("error".into(), json!("ValidationError"));
                         out.insert("messages".into(), json!(messages));
                         out.insert("validation-errors".into(), json!(codes));
-                        first.get_or_insert((name(&found[0]), found[0].text.clone()));
+                        first.get_or_insert_with(|| ApiError::new(name(&found[0]), &found[0].text));
                     }
                 }
             }
         }
         results.push(Value::Object(out));
     }
-    let mut body = json!({"results": results});
-    if let Some((code, info)) = first {
-        body["error"] = json!({"code": code, "info": info});
-    }
-    Ok(ApiResponse::ok(body))
+    let mut response = ApiResponse::ok(json!({"results": results}));
+    response.beside = first;
+    Ok(response)
 }
 
 // ---------------------------------------------------------------------------------------
