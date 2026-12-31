@@ -474,6 +474,19 @@ def main():
         return f"{item.id} has enwiki:{title}, and is found by it"
     step("write: wbsetsitelink, and the item found by site and title", sitelinks, skip=skip_w)
 
+    def link_titles():
+        # As Pywikibot's linkTitles asks, whose two pages would each need its own wiki.
+        en, de = f"Pwb item {stamp}", f"Pwb-Objekt {stamp}"
+        out = repo.simple_request(action="wblinktitles", fromsite="enwiki", fromtitle=en,
+                                  tosite="dewiki", totitle=de, bot=True,
+                                  token=repo.tokens["csrf"]).submit()
+        by_en, by_de = (list(repo.loadcontent({"sites": s, "titles": t}, "info", "sitelinks"))
+                        for s, t in (("enwiki", en), ("dewiki", de)))
+        if by_en != by_de or by_de != [out["entity"]["id"]]:
+            raise RuntimeError(f"enwiki:{en} is on {by_en}, dewiki:{de} on {by_de}: {out}")
+        return f"dewiki:{de} joined enwiki:{en} on {by_de[0]}"
+    step("write: wblinktitles, a page joining another's item", link_titles, skip=skip_w)
+
     # --- feeds (0020 section 5): the edits above are recent changes and contributions ----
     def recent_changes():
         # Pywikibot validates every parameter against paraminfo before sending it.

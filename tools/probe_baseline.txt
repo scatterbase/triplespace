@@ -85,7 +85,6 @@ module action=wblmergelexemes
 module action=wblremoveform
 module action=wblremovesense
 module action=wbsetclaimvalue
-module action=wbsetsitelink
 module generator=allpages
 module generator=allredirects
 module generator=querypage
@@ -489,7 +488,6 @@ setting scopes.max_members
 setting scopes.refresh
 setting signing.reservation_ttl
 setting site.landing_text
-setting sitelinks.schemes
 setting sprints.cache_ttl
 setting sprints.claim_ttl
 setting sprints.max_claims
