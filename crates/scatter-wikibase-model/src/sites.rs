@@ -11,12 +11,26 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use percent_encoding_shim::{decode_title, encode_title};
-use scatter_normalize::url::host_and_path;
 use scatter_normalize::{UrlError, ValueKey, normalize_url};
 use serde::Deserialize;
 
 use crate::SITES_TOML;
 use crate::entity::Sitelink;
+
+/// The host of a normalized URL, without its user or port, and its path, query and
+/// fragment.
+///
+/// ```
+/// use scatter_wikibase_model::sites::host_and_path;
+/// assert_eq!(host_and_path("https://example.org:8443/a?b#c"), ("example.org", "/a?b#c"));
+/// ```
+#[must_use]
+pub fn host_and_path(url: &str) -> (&str, &str) {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    (host.split(':').next().unwrap_or(host), path)
+}
 
 /// One site alias.
 #[derive(Debug, Clone, PartialEq, Eq)]

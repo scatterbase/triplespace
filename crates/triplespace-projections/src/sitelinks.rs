@@ -12,10 +12,9 @@
 use std::collections::BTreeMap;
 
 use scatter_normalize::ValueKey;
-use scatter_normalize::url::host_and_path;
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::id::EntityId;
-use scatter_wikibase_model::sites::SiteRegistry;
+use scatter_wikibase_model::sites::{SiteRegistry, host_and_path};
 use scatter_wikibase_resolve::Contribution;
 
 use crate::acl_read::Hidden;
