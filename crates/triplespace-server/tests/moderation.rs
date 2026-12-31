@@ -31,6 +31,8 @@ mod adopted_again;
 mod backlog;
 #[path = "moderation/battery.rs"]
 mod battery;
+#[path = "moderation/clocks.rs"]
+mod clocks;
 #[path = "moderation/erasure.rs"]
 mod erasure;
 #[path = "moderation/erasure_basis.rs"]

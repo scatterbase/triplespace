@@ -549,3 +549,13 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   units of work meanwhile. End it first, or run the rebuild as a task and end it while that
   waits, as `a_rebuild_waits_for_open_units_of_work_and_lets_none_begin_meanwhile` does
   (2026-12-30).
+- **The log dates its records, not the test.** An append asks for a time, and the record gets
+  the database's clock instead where the time asked for is not after the log's newest record or is
+  ahead of that clock ([03](../architecture/03-storage-caches-and-search.md) §2.1). Of a test that
+  gives one `NOW` to every write, the first transaction gets it, and each one after it the time at
+  which the test runs. Take a record's time from the record, not from the `now` that was asked for,
+  and compare the views of two runs as `views` in `triplespace-api-ingest`'s `end_to_end` test does:
+  by the order of the log's times, or without them where the runs append in different numbers of
+  transactions. A log with times in the wrong order, as an older release could leave, is made with
+  `log::append_slot`, which keeps what it is given, and one that is ahead of the clock by moving
+  `newest_at` (2026-12-31).

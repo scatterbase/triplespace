@@ -3,8 +3,9 @@
 //! verifies, `triplespace checkpoint` signs only with the new key, and a bundle of the
 //! whole instance verifies across the rotation. Nothing breaks a chain (0006 A70): not two
 //! rotations at once, not a provisioner that outlived one, not a tenant that is frozen
-//! (08 §6.3; 0111 A4). And a chain found short of a rotation is repaired (0006 A73):
-//! `triplespace key repair`.
+//! (08 §6.3; 0111 A4). A chain found short of a rotation is repaired (0006 A73):
+//! `triplespace key repair`. And no signature is dated outside its key's time, whatever the
+//! clocks of the machines that sign and rotate say (0013 A136).
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -186,7 +187,8 @@ async fn rotate_unchecked(database: &str, old: &Path, new: &Path, tenants: &[&st
 }
 
 /// Appends a rotation dated `t` to each of `partitions`: the first cites the instance's
-/// founding record, the others that first one.
+/// founding record, the others that first one. It is written as a restore writes a slot, so
+/// that `t` may be before records the log holds, as in one from before 0013 A136.
 async fn rotate_in(database: &str, old: &Path, new: &Path, partitions: &[u64], t: u64) {
     use scatter_integrity::attest::{Authority, instance_attestation};
     use scatter_log::body::Body;
@@ -219,7 +221,11 @@ async fn rotate_in(database: &str, old: &Path, new: &Path, partitions: &[u64], t
             body: Body::core(&content, &comment, &attestation).unwrap(),
         };
         db.batch_execute("BEGIN").await.unwrap();
-        let appended = scatter_log_postgres::log::append(&db, partition, draft, &*common::rules())
+        let size = scatter_log_postgres::log::size(&db, partition)
+            .await
+            .unwrap();
+        let slot = scatter_log::store::Slot::Record(draft.seal(partition, size));
+        let appended = scatter_log_postgres::log::append_slot(&db, partition, slot)
             .await
             .unwrap();
         db.batch_execute("COMMIT").await.unwrap();
@@ -453,8 +459,16 @@ async fn the_instance_key_rotates() {
         again.to_string().contains("not the instance's current key"),
         "{again:#}"
     );
+    // 01 §4.3 (0006 A82): a new key that cannot be kept is no key to rotate to. Where its
+    // file is there already or cannot be made, nothing is appended.
+    let held = records(&database).await;
     let exists = key::rotate(&rotate(&new_key, &old_key)).await.unwrap_err();
     assert!(exists.to_string().contains("exists"), "{exists:#}");
+    let nowhere = dir.join("none/fourth.key");
+    let e = key::rotate(&rotate(&new_key, &nowhere)).await.unwrap_err();
+    assert!(format!("{e:#}").contains("write the key file"), "{e:#}");
+    assert!(!nowhere.exists());
+    assert_eq!(records(&database).await, held);
     assert!(
         log_bundle::checkpoint(&checkpoint(&new_key))
             .await
@@ -469,6 +483,90 @@ async fn the_instance_key_rotates() {
     // A bundle of the whole instance verifies across the rotation, every chain included.
     backup_is_clean(&database, &dir.join("bundle")).await;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Names the wiki, as `triplespace settings set` does on a machine whose clock says `t`: an
+/// act of the operator's, signed with the instance key at `key_file`.
+async fn named(database: &str, key_file: &Path, name: &str, t: u64) {
+    use scatter_projection::Backend as _;
+    use triplespace_accounts::settings::plan::{Patch, Target};
+    let db = common::connect(database).await.unwrap();
+    let farm = common::farm_of(&db).await.unwrap();
+    let (store, pipeline) = common::store(database, &farm).unwrap();
+    let operator = farm.operator().to_string();
+    let key = tenant::current_key(&db, key_file).await.unwrap();
+    let mut cx = store.begin().await.unwrap();
+    triplespace_api_ingest::instance_act::file(
+        &store, &pipeline, &mut cx, &key, &operator, TENANT, "settings", "", t,
+    )
+    .await
+    .unwrap()
+    .open(&mut cx);
+    let patch = Patch {
+        set: [("site.name".to_string(), serde_json::json!(name))].into(),
+        ..Patch::default()
+    };
+    let saved = triplespace_api_ingest::settings::save_in(
+        &store,
+        None,
+        &pipeline,
+        &mut cx,
+        Some(TENANT),
+        Target::Tenant,
+        &patch,
+        &operator,
+        &|_: &str| true,
+        t,
+    )
+    .await
+    .unwrap();
+    assert!(!saved.records.is_empty(), "{name}");
+    store.commit(cx).await.unwrap();
+}
+
+/// 01 §4.3; 0013 §2 (A136): a key is current for what the log dates after its rotation, and
+/// the log dates what follows the rotation after it. So a rotation made on a machine whose
+/// clock is an hour behind or ahead of the one that signs the acts before and after it
+/// leaves every one of them under the key that was current: in a backup of the instance, in
+/// the tenant's export, and with nothing for `key repair` to do.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rotation_by_another_clock_leaves_every_act_under_its_key() {
+    const HOUR: u64 = 3_600_000_000;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    for name in ["slow", "fast"] {
+        let clock = || match name {
+            "slow" => common::now() - HOUR,
+            _ => common::now() + HOUR,
+        };
+        let (database, dir, k0) = fresh_instance(name).await;
+        let (k1, k2) = (dir.join("k1.key"), dir.join("k2.key"));
+        named(&database, &k0, "The first", clock()).await;
+        key::rotate(&rotation(&database, &k0, &k1)).await.unwrap();
+        named(&database, &k1, "The second", clock()).await;
+        named(&database, &k1, "The third", common::now()).await;
+        key::rotate(&rotation(&database, &k1, &k2)).await.unwrap();
+        named(&database, &k2, "The fourth", clock()).await;
+        for (scope, tenant) in [
+            (log_bundle::Scope::Backup, None),
+            (log_bundle::Scope::Export, Some(TENANT)),
+        ] {
+            let out = dir.join(tenant.unwrap_or("all"));
+            let found = problems(&database, scope, tenant, &out).await;
+            assert_eq!(found, Vec::<String>::new(), "{name}: {tenant:?}");
+        }
+        assert_eq!(chain_length(&database, None).await, 3);
+        assert_eq!(chain_length(&database, Some(TENANT)).await, 3);
+        let repair = key::Repair {
+            database: database.clone(),
+            tenant: None,
+            dry_run: false,
+        };
+        assert_eq!(key::repair(&repair).await.unwrap(), []);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// 01 §4.3; 0006 A70: of two rotations at once one is written and the other is refused,
@@ -609,6 +707,7 @@ async fn frozen_tenants_take_the_rotation_and_stay_frozen_when_restored() {
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        accept_lost: false,
     })
     .await
     .unwrap();

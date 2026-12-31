@@ -187,7 +187,8 @@ pub async fn list<C: GenericClient>(
 }
 
 /// The newest change the holder has seen of one target, or of every target with `None`,
-/// becomes `at` (microseconds), where it is newer. Returns how many changed.
+/// becomes `at` (microseconds), where it is newer: a time of the log's, as a change's is,
+/// and not a clock's (16 §4.3). Returns how many changed.
 ///
 /// # Errors
 ///

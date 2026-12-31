@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use scatter_actors::issuer::IssuerRegistry;
 use scatter_log::body::Body;
 use scatter_log::cbor::Value;
+use scatter_log::durable::create_private;
 use scatter_log::store::Draft;
 use scatter_projection::Pipeline;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -33,7 +34,7 @@ pub async fn farm_of(client: &Client) -> Result<Farm> {
              run `triplespace rebuild`"
         );
     }
-    bail!("this database holds no instance (no `farm` record); run `instance create` first")
+    bail!(NO_INSTANCE)
 }
 
 /// The farm as a log holds it: the newest `farm` record of the instance `config` partition.
@@ -42,7 +43,11 @@ pub async fn farm_of(client: &Client) -> Result<Farm> {
 /// after another that stopped finds no farm there (03 §6.1; 0013 A131); and for a backup and
 /// a server that starts, which work whatever state the views are in (0013 A133).
 pub async fn farm_in<S: scatter_log::store::LogStore>(log: &S) -> Result<Farm> {
-    let config = instance_config(log).await?;
+    farm_from(&instance_config(log).await?)
+}
+
+/// The farm as the entries of the instance `config` give it ([`farm_in`]).
+pub(crate) fn farm_from(config: &BTreeMap<String, serde_json::Value>) -> Result<Farm> {
     // Its key is `farm`; the registry gives it the code `farm` too.
     let farm = config.get("farm:farm").or_else(|| config.get("farm"));
     let c = farm.context("the instance config partition holds no `farm` record")?;
@@ -69,21 +74,23 @@ pub async fn farm_in<S: scatter_log::store::LogStore>(log: &S) -> Result<Farm> {
 pub async fn registered_at(database: &str) -> Result<(Farm, Vec<TenantEntry>)> {
     let log = scatter_log_postgres::PgLog::new(connect_to_log(database).await?);
     let farm = instance_in(&log).await?;
-    let tenants = instance_config(&log)
-        .await?
-        .iter()
-        .filter_map(|(key, config)| {
-            TenantEntry::from_config(key.strip_prefix("tenant:")?.to_owned(), config)
-        })
-        .filter(|t| t.status != "erased")
-        .collect();
+    let mut tenants = registered(&instance_config(&log).await?);
+    tenants.retain(|t| t.status != "erased");
     Ok((farm, tenants))
+}
+
+/// The tenants the entries of the instance `config` register, by slug, erased ones too.
+pub(crate) fn registered(config: &BTreeMap<String, serde_json::Value>) -> Vec<TenantEntry> {
+    let entry = |(key, config): (&String, _)| {
+        TenantEntry::from_config(key.strip_prefix("tenant:")?.to_owned(), config)
+    };
+    config.iter().filter_map(entry).collect()
 }
 
 /// The instance `config` partition's entries by key: of each key, the newest record that
 /// still has its content, as the registry's projection keeps it (0126 A29), and nothing
 /// where that retired it.
-async fn instance_config<S: scatter_log::store::LogStore>(
+pub(crate) async fn instance_config<S: scatter_log::store::LogStore>(
     log: &S,
 ) -> Result<BTreeMap<String, serde_json::Value>> {
     use scatter_log::header::CONFIG_PARTITION;
@@ -128,10 +135,12 @@ async fn instance_config<S: scatter_log::store::LogStore>(
 ///
 /// As [`farm_in`].
 pub async fn instance_in<S: scatter_log::store::LogStore>(log: &S) -> Result<Farm> {
-    farm_in(log)
-        .await
-        .context("this database holds no instance (no `farm` record); run `instance create` first")
+    farm_in(log).await.context(NO_INSTANCE)
 }
+
+/// What a database that holds no instance is refused with.
+pub(crate) const NO_INSTANCE: &str =
+    "this database holds no instance (no `farm` record); run `instance create` first";
 
 /// The attestor rules the command line's appends are judged by (01 §1.4; 0046 A15, A17).
 #[must_use]
@@ -239,6 +248,28 @@ pub async fn open_instance_act(
     .await?;
     act.open(cx);
     Ok(())
+}
+
+/// What to tell the operator of a log whose newest record is dated ahead of the database's
+/// clock (03 §2.1), or nothing. A restore from a machine whose clock was ahead leaves one,
+/// and so does the migration of a log that a server with such a clock wrote to.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn ahead_of_clock(client: &Client) -> Result<Option<String>> {
+    let us = scatter_log_postgres::log::ahead_of_clock(client).await?;
+    Ok((us > 0).then(|| {
+        format!(
+            "warning: the newest record of the log is dated {} s ahead of this database's \
+             clock. Until the clock has passed it, everything written is dated within a \
+             moment of that record, and a program that names the page it read by its time \
+             alone, as Pywikibot does, is refused with an edit conflict on a page that \
+             others have edited since. Check the clocks of the database's machine and of \
+             every server",
+            us.div_ceil(1_000_000)
+        )
+    }))
 }
 
 /// Microseconds since the epoch, now.
@@ -569,25 +600,19 @@ pub fn signing_key(path: &std::path::Path) -> Result<ed25519_dalek::SigningKey> 
 }
 
 /// Makes a signing key and writes it to `path`, readable by its owner alone: what
-/// `instance create` and `key rotate` do, and no other command.
+/// `instance create` and `key rotate` do, and no other command. The file is on the disk
+/// when this returns ([`create_private`]): the record that names the key is appended after
+/// it, and a log whose current key no file holds can sign nothing again (01 §4.3).
 ///
 /// # Errors
 ///
-/// A file that exists already, or that cannot be written.
+/// A file that exists already, or that cannot be written and forced to the disk; no file
+/// is then left.
 pub fn new_signing_key(path: &std::path::Path) -> Result<ed25519_dalek::SigningKey> {
-    use std::io::Write as _;
     let mut seed = [0u8; 32];
     getrandom::fill(&mut seed).context("random key")?;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options
-        .open(path)
-        .and_then(|mut f| writeln!(f, "{}", scatter_log::hash::hex(&seed)))
+    let text = format!("{}\n", scatter_log::hash::hex(&seed));
+    create_private(path, text.as_bytes())
         .with_context(|| format!("write the key file {}", path.display()))?;
     Ok(ed25519_dalek::SigningKey::from_bytes(&seed))
 }

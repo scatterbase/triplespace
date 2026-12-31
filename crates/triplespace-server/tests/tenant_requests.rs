@@ -374,8 +374,9 @@ async fn tenants_by_request() {
         db.batch_execute("DROP TRIGGER emptied ON log.partition")
             .await
             .unwrap();
-        triplespace_cli::status::rebuild(triplespace_cli::status::Target {
+        triplespace_cli::status::rebuild(triplespace_cli::status::Rebuild {
             database: database.clone(),
+            accept_lost: false,
         })
         .await
     };

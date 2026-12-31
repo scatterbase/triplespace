@@ -77,28 +77,6 @@ impl PartitionInfo {
     }
 }
 
-pub(crate) fn history_str(h: History) -> &'static str {
-    match h {
-        History::Full => "full",
-        History::Latest => "latest",
-    }
-}
-
-pub(crate) fn integrity_str(i: Integrity) -> &'static str {
-    match i {
-        Integrity::Logged => "logged",
-        Integrity::Hashed => "hashed",
-    }
-}
-
-pub(crate) fn export_str(e: Export) -> &'static str {
-    match e {
-        Export::Public => "public",
-        Export::Internal => "internal",
-        Export::Private => "private",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -98,19 +98,6 @@ async fn offset_of_revid(ctx: &Ctx, page: &Page, revid: u64) -> Result<u64, ApiE
     Ok(offset)
 }
 
-/// The offset of the revision current at a time, for `basetimestamp`.
-async fn offset_at(ctx: &Ctx, page: &Page, at: u64) -> Result<Option<u64>, ApiError> {
-    // Timestamps are shown to the second, truncated (`iso8601`), and records are timed to
-    // the microsecond: a whole-second `basetimestamp` names every record in that second,
-    // or a client's base would resolve to the revision before the one it read.
-    let at = if at.is_multiple_of(1_000_000) {
-        at.saturating_add(999_999)
-    } else {
-        at
-    };
-    Ok(queries::activity::page_offset_at(ctx.db(), &ctx.tenant.slug, page.page_id, at).await?)
-}
-
 /// Whether a user page's owner exists: the user named by the title's root.
 async fn owner_exists(ctx: &Ctx, title: &str) -> Result<bool, ApiError> {
     let root = title.split('/').next().unwrap_or(title);
@@ -328,7 +315,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         } else if let Some(ts) = ctx.params.get("basetimestamp") {
             let at = triplespace_projections::feed::parse_timestamp(ts)
                 .ok_or_else(|| ApiError::bad_value("basetimestamp", ts))?;
-            offset_at(ctx, page, at).await?.or(page.latest_offset)
+            let caller = ctx.caller.identity.actor_key.as_deref();
+            queries::activity::page_offset_at(ctx.db(), &tenant, page.page_id, at, caller)
+                .await?
+                .or(page.latest_offset)
         } else {
             page.latest_offset
         };
@@ -460,7 +450,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         json!(existing.as_ref().and_then(|p| p.latest_revid).unwrap_or(0)),
     );
     edit.insert("newrevid".into(), json!(h.revid));
-    edit.insert("newtimestamp".into(), json!(iso8601(now)));
+    edit.insert("newtimestamp".into(), json!(iso8601(h.appended_at)));
     // The write is committed; the watch follows it (16 §4.3).
     let auto = if existing.is_none() {
         crate::watching::Auto::Create

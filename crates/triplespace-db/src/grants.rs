@@ -102,6 +102,7 @@ REVOKE INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA log FROM ts_notify, ts_fed
 REVOKE USAGE, UPDATE ON ALL SEQUENCES IN SCHEMA log FROM ts_notify, ts_federation;
 REVOKE UPDATE, DELETE ON ALL TABLES IN SCHEMA log FROM ts_server, ts_accounts;
 GRANT UPDATE (next_offset) ON log.partition TO ts_server, ts_accounts;
+GRANT UPDATE (newest_at) ON log.partition TO ts_server, ts_accounts;
 GRANT UPDATE (body, erased, erased_by), DELETE ON log.record TO ts_server, ts_accounts;
 ALTER DEFAULT PRIVILEGES IN SCHEMA log REVOKE INSERT, UPDATE, DELETE ON TABLES FROM ts_notify, ts_federation;
 ALTER DEFAULT PRIVILEGES IN SCHEMA log REVOKE USAGE, UPDATE ON SEQUENCES FROM ts_notify, ts_federation;

@@ -232,16 +232,22 @@ async fn compact_from_the_command_line() {
     })
     .await
     .unwrap();
-    let reports = log_bundle::verify(&log_bundle::Verify {
-        bundle,
+    let check = || log_bundle::Verify {
+        bundle: bundle.clone(),
         level: log_bundle::VerifyLevel::Bodies,
         records: false,
         keys: None,
         blobs: triplespace_cli::blobs::Depth::Presence,
         blob_dir: None,
-    })
-    .await
-    .unwrap();
+    };
+    log_bundle::run_verify(check()).await.unwrap();
+    let reports = log_bundle::verify(&check()).await.unwrap();
+    // What compaction removed is no lost record, and is the mirror's alone (0006 A82).
+    let compacted = |(p, r): &(_, scatter_integrity::verify::Report)| {
+        let p: &scatter_integrity::bundle::BundlePartition = p;
+        (r.compacted > 0) == (p.name == "mirror/internetdomains") && r.lost + r.unjudged == 0
+    };
+    assert!(reports.iter().all(compacted), "{reports:?}");
     for (p, r) in &reports {
         assert!(r.is_clean(), "{}: {:?}", p.origin, r.problems);
         let claims = u64::from(p.name == "mirror/internetdomains");

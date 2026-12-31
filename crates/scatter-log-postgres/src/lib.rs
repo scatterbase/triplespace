@@ -76,6 +76,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0005_append_only",
         sql: include_str!("../migrations/0005_append_only.sql"),
     },
+    Migration {
+        name: "0006_newest_at",
+        sql: include_str!("../migrations/0006_newest_at.sql"),
+    },
 ];
 
 /// Applies every migration, in order. Each is idempotent, so this can run at every start.

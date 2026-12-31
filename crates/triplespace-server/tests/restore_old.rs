@@ -313,6 +313,7 @@ fn args(database: &str) -> restore::Restore {
         shares: vec![fixture().join("holder.share")],
         without_private: false,
         blob_dir: None,
+        accept_lost: false,
     }
 }
 
@@ -338,6 +339,30 @@ async fn a_backup_of_an_older_binary_restores() {
         return;
     }
     let database = fresh_database("tsrestore_old").await;
+    // 01 §8.3 (0103 A24): `verify` passes what the restore takes, and says that neither
+    // section's files had their digests stated then.
+    for level in [
+        log_bundle::VerifyLevel::Structure,
+        log_bundle::VerifyLevel::Bodies,
+    ] {
+        log_bundle::run_verify(log_bundle::Verify {
+            bundle: fixture(),
+            level,
+            records: false,
+            keys: None,
+            blobs: triplespace_cli::blobs::Depth::Presence,
+            blob_dir: None,
+        })
+        .await
+        .unwrap();
+    }
+    let opened = scatter_integrity::bundle::Bundle::open(fixture()).unwrap();
+    let checked = triplespace_cli::backup::check(&opened, &fixture(), true, false).await;
+    assert_eq!(checked.problems, Vec::<String>::new());
+    assert!(
+        checked.said.len() == 2 && checked.said.iter().all(|s| s.contains("no digests")),
+        "{checked:?}"
+    );
     let summary = restore::restore(&args(&database)).await.unwrap();
     assert!(
         summary.partitions >= 9 && summary.slots > 0 && summary.tables > 10,

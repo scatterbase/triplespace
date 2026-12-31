@@ -599,17 +599,31 @@ An **export bundle** (0006 §9) is a directory that is itself a `segments` root:
 
 ```
 {dir}/
-  bundle.cbor      {"format": 2, "created": µs, "scope": "backup", "partitions": [{"partition": …,
-                    "name": "local", "origin": "…", "size": …, "root": …, "checkpoints": …, "manifests": …}]}
+  bundle.cbor      {"format": 2, "created": µs, "scope": "backup", "finished": true, "sealed": true,
+                    "blobs": false, "files": {"carried/manifest.cbor": hash, …},
+                    "partitions": [{"partition": …, "name": "local", "origin": "…", "size": …,
+                    "root": …, "checkpoints": …, "manifests": …}]}
   keys.seg         the `key:` records of the signing config partition, as a CBOR sequence of records
   extract.cbor     the records those of the bundle rest on that it does not hold, if any
   withheld.cbor    what an export left out, if anything
   {partition}/     the partition's segments, checkpoints.seg and manifests.seg
+  carried/         a whole instance's backup: the carried `ops` tables (01 §8.2)
+  sealed/          likewise, unless it was made without them: the sealed tables
+  blobs.txt        the files its records name, unless it was made with `--blobs omit` (12 §9)
+  blobs/           their bytes, where it was made with `--blobs include`
 ```
 
 `size` and `root` are the partition's tree head as the bundle holds it, and `checkpoints` and
 `manifests` how many of each: a bundle whose files hold anything else is not opened (0103 A13,
 A22).
+
+`finished` is false until the writer's last step, which makes it true (0103 A24): a bundle that
+says false was stopped, and is refused. The same step adds `sealed`, for a backup alone, whether
+the sealed tables are there; `blobs`, whether the files' bytes are, absent where the files are not
+listed; and `files`, the SHA-256 of `blobs.txt`, `carried/manifest.cbor` and
+`sealed/manifest.cbor`, of each that the bundle has. `finished`, `blobs` and `files` are
+additions to format 2: a release that does not know them passes over them, and a bundle without
+them, from before 0103 A24, is taken without the checks they allow.
 
 `withheld.cbor` (01 §8.2; 0006 A30) is a map from each partition to what was left out of it,
 `{partition: [[offset, [part, …]], [offset, null], …]}`: the parts of a record, each kept as
@@ -633,6 +647,15 @@ offsets the bundle needs that no checkpoint usable under its key chain covers. T
 addition to format 2: a release that does not know it reads the bundle as before and reports
 the citations as it did.
 
+`carried/` and `sealed/` hold a file for each table and a `manifest.cbor`, which names the
+tables, each with its file and columns, and the migrations the database had applied, and states
+each file as it lies there: `"digests": [{"file": "ops.job_queue.bin", "bytes": …, "sha256":
+…}, …]`. `verify` holds every file to them (01 §8.3). A restore holds the carried files to them,
+and a sealed file to its encryption, which opens nothing but what was sealed. `sealed/key.cbor`
+states its own hash as `sha256`, over the same map without it. A backup from before 0103 A24 has neither
+that nor `digests` in `sealed/manifest.cbor`, and one from before 0103 A13 has no `digests` in
+`carried/manifest.cbor`.
+
 **Format 1** (before 0103 A21) kept each checkpoint and manifest in a file of its own,
 `checkpoints/{size, 20 digits}.txt` and `manifests/{n, 8 digits}.txt` with the note as its
 bytes, and stated neither number. It is read, and no longer written.
@@ -644,7 +667,8 @@ level 1 — gapless offsets, headers that name their partition and offset, the t
 over every leaf, every checkpoint's origin, signature, root and consistency with the one
 before it, every manifest against its segment, and the chain — and level 2 — every body
 against its commitment, every erased part against an `erase` record (§6) after it in the same
-partition, or one whose content the export withheld (01 §8.3), every client signature against the key its actor held when the record was
+partition, or one whose content the export withheld (01 §8.3), every offset that holds a leaf
+alone against the history the partition's `graph:` record gives it (01 §8.1), every client signature against the key its actor held when the record was
 appended, every instance attestation against a key that was the instance's then, by the key
 chain in the tenant's own `config` where the bundle holds it (01 §8.3), and every authority
 an attestation cites against the record itself, from the partitions or from `extract.cbor`.

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-11-29 (A18)
+- **Updated:** 2026-12-31 (A19)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0006](0006-log-integrity-and-erasure.md), [0008](0008-namespaces-and-document-pages.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -236,3 +236,12 @@ Replaced text: 05 §4.1 of this ADR; 05 §8.6 of this ADR; 22 §2.1, the row of 
 - **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; confirmed by James, 2026-11-29
 - **Change:** extends §3
 - **Summary:** A value of a keyed data type must be a canonical key of that type: the Action API writes what a client sent in its canonical form and refuses, as `invalid-snak`, a value the type's grammar rejects or a key of another type; change-set validation, which jobs and adapters go through, refuses those and a value not in its normalized form. Until now such a value was stored as written, so `domain:Example.ORG` or a malformed remote key could be the value of a statement and name no entity, or name one by a second ID; found when `remote:wikimedia:en.wikipedia.org-p12` was accepted. It holds for every keyed type and every way a change set arrives, a dump or an adapter included. Chapter text: 04 §3.2.
+
+### A19. The lock of the instance's `log` is what a surrogate is given under
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building 0013 A136, 2026-12-31; unconfirmed
+- **Change:** amends §7
+- **Summary:** A writer that meets a key without a surrogate takes the lock of the instance's `log`, asks again, and only then mints one. §7 had an advisory lock on the type and the key, which was never built: two writers that met a new key at once were kept apart by the unique index of `view.keyed_surrogate` alone, which failed the second. The partition's lock is the one its record needs anyway, and it lets a unit of work that appends other records first hold the numbers back before it does (0013 A137). It is wider: writers that meet different new keys wait for each other, as they did from their first append on. Chapter text: 04 §3.4.
+
+Replaced text: 04 §3.4.

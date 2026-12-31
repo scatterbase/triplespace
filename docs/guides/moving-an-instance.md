@@ -139,6 +139,12 @@ The directory must not exist or must be empty. Without a registered key set this
 `--without-private` writes a backup without its sealed part instead, and the bundle records that
 it is one.
 
+If the command ends with *wrote everything the log still has … the log has lost records*, records
+are missing from the old database: a table was emptied or damaged, by something other than
+Triplespace. The bundle holds all that is left. **Do not move yet**, and keep every earlier backup.
+One of them may still hold the records, and restoring that one may be better than going on
+without them. The error may also say that a whole partition is gone, which is the same matter.
+
 If your wikis hold uploaded files, add `--blobs include --blob-dir data/blobs` (the directory
 the server is given as `TRIPLESPACE_BLOB_DIR`): the bundle then carries the files' bytes under
 `blobs/`. Without it the backup only lists the files its records name, in `blobs.txt`, and you
@@ -151,7 +157,19 @@ triplespace verify /backups/instance-20261113
 ```
 
 It checks every partition's tree, checkpoints, key chain, record bodies and the signatures in
-them, and exits non-zero on any problem.
+them, that no record and no partition is missing, and that the backup is complete: finished, with
+every file of its carried and sealed tables there and unchanged, and with the files' list and
+bytes if it was written with them. It exits non-zero on any problem. A line near
+the end says what it checked beside the log:
+
+```
+backup: carried tables: 9 ok; sealed: 21 files whole, not opened
+```
+
+How many there are differs between releases. The sealed files are not opened, since that takes the shares. Run it again on the copy, once the
+bundle is on the new machine: it finds a file that was left behind or cut short on the way.
+`--level structure` is quicker: of these files it checks only that each is there and as long as
+it was.
 
 ## 6. Copy what the bundle does not carry
 
@@ -218,6 +236,25 @@ The restore runs as one command, but not as one transaction. If it stops part wa
 database, create it again, and run the restore once more: it refuses a database that is not
 empty. Until its last step nothing is served from the new database: a server that already runs
 on it answers 503, and `triplespace rebuild` refuses to finish what a stopped restore left.
+
+A backup of a log that had lost records (step 5) is refused, before the database is touched, with
+the records it lacks. If no earlier backup holds them, add `--accept-lost` to restore it without
+them. Every later backup of the instance will then name them again and exit non-zero, no dump is
+written of a wiki whose own entities' log lost any, and `triplespace rebuild` needs
+`--accept-lost` too.
+
+The restore then ends by naming what is missing, and what it *passed over*: a record that is
+there and needs one that is not, such as the end of a job whose start is lost. If it says that the
+record that registers a wiki is gone, that wiki is not served. If it says that nothing makes a
+partition again, that wiki can never save to it: without its `pages` it saves no page, and without
+its `local` no item, so look hard for an earlier backup before you go on. A lost record may also
+have been one that deleted or hid something, which then shows again: look the wiki over before you
+open it to readers. The one loss `--accept-lost` cannot get past is the record that says what the
+instance is, and the refusal then says so.
+
+If the restore ends with *the backup is not whole* and names `blobs.txt` or `blobs/`, everything
+but the wikis' uploaded files is restored: copy what is missing into the bundle, then run
+`triplespace restore-blobs`.
 
 To restore a backup without its private part, or to restore a sealed one without opening it,
 pass `--without-private` instead of `--share`. Accounts then cannot log in until their
@@ -301,7 +338,10 @@ again ([08](../architecture/08-tenants-and-instances.md) §6.7).
 | the instance is not whole: a restore has not come to its end … | Said by the server and by every other command: a restore is running, or one stopped part way. If it stopped, drop the database, create it again and restore. |
 | the backup's `private` is sealed: give *n* share file(s) | Too few `--share` files for the set's threshold (step 7), or none. |
 | the backup's sealed … does not open | The shares are of another key set or another backup. |
-| … does not say whether it has its sealed sections | The export did not finish. Write the backup again. |
-| … is not the file the backup wrote, or does not match the records | The bundle is damaged or was copied incompletely. Run `triplespace verify` on it, and copy it again. |
+| … is not finished, or does not say whether it has its sealed sections | The export did not finish. Write the backup again. |
+| … is not the file the backup wrote or the bundle was written with, or does not match the records | The bundle is damaged or was copied incompletely. Run `triplespace verify` on it, and copy it again. |
 | part of the bundle is missing or changed | A file of the bundle was lost or cut short. Copy it again. |
+| the backup lacks records the log had lost when it was made … | The old database had lost them before the backup. Look for an earlier backup that holds them; `--accept-lost` restores this one without them (step 8). |
+| … Among them is the `farm` record … `--accept-lost` does not help | What is lost includes the record that says what the instance is. Only an earlier backup that holds it can be restored. |
+| warning: the newest record of the log is dated … s ahead of this database's clock … | Some machine's clock was fast. The wiki works, but until the clock has passed that time Pywikibot, and any other program that sends `basetimestamp` without `baserevid`, gets an edit conflict on a page others have edited since. Correct the clocks and wait. |
 | a refusal naming a migration, or an unsupported format | The backup was written by a newer release than the restoring binary. Build that release, or a newer one, on the new installation. |

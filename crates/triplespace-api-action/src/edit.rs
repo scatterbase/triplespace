@@ -17,12 +17,12 @@
 //! The revision the module reports is the last record's.
 
 use scatter_ingest::IngestError;
-use scatter_ingest::write::{Attestation, Request, write_operation};
+use scatter_ingest::write::{Attestation, Request, hold_numbers, write_operation};
 use scatter_projection::Backend as _;
 use scatter_wikibase_changeset::{Operation, Touches};
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::hash::Hasher;
-use scatter_wikibase_model::id::{EntityId, StatementId};
+use scatter_wikibase_model::id::{EntityId, StatementId, Subject};
 use serde_json::json;
 pub use triplespace_api_ingest::diff::{diff, foreign_changes, operations_from};
 use triplespace_projections::inverse::{self, Derived};
@@ -405,6 +405,19 @@ async fn join(
     request: &mut Request,
     ops: &[Operation],
 ) -> Result<(), ApiError> {
+    // The edit's first record dates all of it, the one that opens a batch included, so the
+    // number a keyed entity is yet to be given is held back before it (03 §9.10).
+    let named: Vec<EntityId> = ops
+        .iter()
+        .filter_map(|op| match op.subject() {
+            Some(Subject::Entity(id)) => Some(id),
+            _ => None,
+        })
+        .collect();
+    let named: Vec<&EntityId> = named.iter().collect();
+    hold_numbers(ctx.app.store(), cx, &named, ctx.registry().await?)
+        .await
+        .map_err(ApiError::internal)?;
     crate::batch::attach(ctx, cx, &mut request.attestation).await?;
     let Some(id) = reserved_create(ctx, ops) else {
         return Ok(());

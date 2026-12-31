@@ -207,9 +207,10 @@ pub trait ImportHost<S: IngestStore> {
         title: &str,
     ) -> impl Future<Output = Result<Vec<u64>, IngestError>> + Send;
 
-    /// How `page` stands now. It takes the lock that the write of the page's records takes,
+    /// How `page` stands now, under the lock that the write of the page's records takes,
     /// so that nothing is written under the page's key, nor its text erased or hidden,
-    /// between the answer and the write.
+    /// between the answer and the write. The job holds that lock since before it read the
+    /// page; a hiding, whose record is in the tenant's `log`, may have come in between.
     fn at_write(
         &self,
         store: &S,
@@ -618,6 +619,14 @@ async fn import_page<S: IngestStore, H: ImportHost<S>>(
     let mut revisions: Vec<&ImportRevision> = page.revisions.iter().collect();
     revisions.sort_by_key(|r| (r.time, r.source_revid));
     let in_file: Vec<u64> = revisions.iter().map(|r| r.source_revid).collect();
+    // Before the page is read. The first author made here dates the unit of work (03 §2.1),
+    // so whoever made the title free, or a page of it, has to be over by then: `actors`
+    // first, as every unit of work that takes both (03 §9.10).
+    for graph in ["actors", "pages"] {
+        if let Some(partition) = store.partition(cx, tenant, graph).await? {
+            store.lock_partition(cx, partition).await?;
+        }
+    }
     let held = host
         .existing(store, cx, tenant, page.ns, &page.title)
         .await?;

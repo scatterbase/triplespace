@@ -8614,7 +8614,7 @@
             "name": "until",
             "in": "query",
             "required": false,
-            "description": "The end of the window, a timestamp. Default now.",
+            "description": "The end of the window, a timestamp. Default: no end.",
             "schema": {
               "type": "string"
             }
@@ -8786,7 +8786,7 @@
                   },
                   "until": {
                     "type": "string",
-                    "description": "The end of the window, a timestamp. Default now."
+                    "description": "The end of the window, a timestamp. Default: no end."
                   },
                   "pattern": {
                     "type": "string",

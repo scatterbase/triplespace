@@ -1729,7 +1729,7 @@
 	"ts-nuke-from": "From",
 	"ts-nuke-from-help": "A date or timestamp. Empty means the recent changes period.",
 	"ts-nuke-until": "Until",
-	"ts-nuke-until-help": "A date or timestamp. Empty means now.",
+	"ts-nuke-until-help": "A date or timestamp. Empty means no end.",
 	"ts-nuke-subsidiaries": "With its bots and tools",
 	"ts-nuke-subsidiaries-help": "What the account's own bots and tools did is listed with it.",
 	"ts-nuke-list": "List",

@@ -10,7 +10,7 @@ use scatter_integrity::proof::{verify_consistency, verify_inclusion};
 use scatter_log::body::{ATTESTATION, COMMENT, Part};
 use scatter_log::conformance::{self, draft};
 use scatter_log::header::Header;
-use scatter_log::store::{LogStore, Slot};
+use scatter_log::store::{Draft, LogStore, Slot};
 use scatter_log::tree::{Segments, root_of};
 use scatter_log_postgres::sequences::{self, Sequence};
 use scatter_log_postgres::signer::{self, Cadence, SignError, Signed};
@@ -849,7 +849,7 @@ async fn slots_restored_in_bulk_are_the_slots_restored_one_by_one() {
                 encode(body, 'hex'), erased::text
          FROM log.record ORDER BY 1",
         "SELECT level::text, index::text, encode(hash, 'hex') FROM log.merkle_node ORDER BY 1, 2",
-        "SELECT next_offset::text FROM log.partition",
+        "SELECT next_offset::text, newest_at::text FROM log.partition",
     ] {
         let rows = async |c: &Client| -> Vec<Vec<Option<String>>> {
             c.query(sql, &[])
@@ -1419,6 +1419,84 @@ async fn mirror_partition(client: &tokio_postgres::Transaction<'_>, partition: u
         .unwrap();
 }
 
+// 01 §8.3 (0006 A82): in a partition that keeps its full history every offset below the head
+// holds a record, so one that holds none has lost it, and is found, a run at a time, by the
+// partition and among the offsets asked about; an erased record is there; and in a partition
+// that keeps the latest state the same gap is a compaction's.
+#[tokio::test]
+async fn the_records_a_partition_lost_are_found() {
+    use scatter_log::Lost;
+    use scatter_log_postgres::reads::{lost, lost_among};
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    let tx = client.transaction().await.unwrap();
+    let info = scatter_log_postgres::partition::PartitionInfo::unnamed(9);
+    let segments = Segments::new(4).unwrap();
+    log::create_partition(&tx, 9, segments, &info)
+        .await
+        .unwrap();
+    mirror_partition(&tx, 10).await;
+    assert_eq!(lost(&tx, 9).await.unwrap(), None, "an empty partition");
+    let mut store = PgLog::new(&tx);
+    for n in 0..12 {
+        store.append(9, draft(n)).await.unwrap();
+        store.append(10, draft(n)).await.unwrap();
+    }
+    store.erase_parts(9, 4, &[COMMENT]).await.unwrap();
+    assert_eq!(lost(&tx, 9).await.unwrap(), None);
+    assert_eq!(lost_among(&tx, 9, &[0, 4, 11]).await.unwrap(), None);
+    // The trigger refuses this statement; a damaged table asks nobody.
+    for (partition, offsets) in [(9, "0, 1, 5, 10, 11"), (10, "0, 1, 5")] {
+        tx.batch_execute(&format!(
+            "ALTER TABLE log.record DISABLE TRIGGER append_only_delete;
+             DELETE FROM log.record WHERE partition = {partition} AND \"offset\" IN ({offsets})"
+        ))
+        .await
+        .unwrap();
+    }
+    let runs = |l: Option<Lost>| l.map(|l| (l.partition.unwrap(), l.records(), l.runs));
+    assert_eq!(
+        runs(lost(&tx, 9).await.unwrap()),
+        Some((9, 5, vec![0..2, 5..6, 10..12]))
+    );
+    let asked = lost_among(&tx, 9, &[11, 1, 4, 5, 1]).await.unwrap();
+    assert_eq!(runs(asked), Some((9, 3, vec![1..2, 5..6, 11..12])));
+    assert_eq!(lost_among(&tx, 9, &[2, 4]).await.unwrap(), None);
+    // What the registry's row says of a partition's history decides nothing here.
+    assert_eq!(
+        runs(lost(&tx, 10).await.unwrap()),
+        Some((10, 3, vec![0..2, 5..6]))
+    );
+    let asked = lost_among(&tx, 10, &[0, 4]).await.unwrap();
+    assert_eq!(runs(asked), Some((10, 1, std::iter::once(0..1).collect())));
+    // A login that row-level security keeps from the records is told so, and not that they
+    // are lost.
+    tx.batch_execute(
+        "CREATE ROLE ts_reads_nothing;
+         GRANT ts_reads_nothing TO CURRENT_USER;
+         GRANT USAGE ON SCHEMA log TO ts_reads_nothing;
+         GRANT SELECT ON log.record, log.partition TO ts_reads_nothing;
+         ALTER TABLE log.record ENABLE ROW LEVEL SECURITY;
+         SET LOCAL ROLE ts_reads_nothing",
+    )
+    .await
+    .unwrap();
+    for asked in [lost(&tx, 9).await, lost_among(&tx, 9, &[4]).await] {
+        let e = asked.unwrap_err().to_string();
+        assert!(e.contains("login `ts_reads_nothing`, which may not"), "{e}");
+    }
+    tx.batch_execute("RESET ROLE").await.unwrap();
+    // The record table of a partition can be emptied, which no trigger sees.
+    tx.batch_execute("TRUNCATE log.record_0000000000000009")
+        .await
+        .unwrap();
+    let all = std::iter::once(0..12).collect();
+    assert_eq!(runs(lost(&tx, 9).await.unwrap()), Some((9, 12, all)));
+    assert_eq!(lost(&tx, 999).await.unwrap(), None, "no such partition");
+}
+
 // 0006 A62: the reads of `log.record` that other crates make answer from the records, and
 // refuse a partition whose row names a hash function this release does not compute,
 // whether or not they find a record; the registry's reads describe the partitions.
@@ -1439,12 +1517,15 @@ async fn the_reads_other_crates_make_check_the_hash() {
     log::create_partition(&tx, 41, Segments::new(2).unwrap(), &info)
         .await
         .unwrap();
+    // Restored, so that each keeps a time of its own, as records of several transactions.
+    let restored = async |d: Draft, offset: u64| {
+        let slot = Slot::Record(d.seal(41, offset));
+        log::append_slot(&tx, 41, slot).await.unwrap();
+    };
     let mut numbered = draft(2);
     numbered.key = Some("login:7".into());
-    for d in [draft(0), draft(1), numbered] {
-        log::append(&tx, 41, d, &scatter_log_postgres::check::Unchecked)
-            .await
-            .unwrap();
+    for (d, offset) in [draft(0), draft(1), numbered].into_iter().zip(0..) {
+        restored(d, offset).await;
     }
 
     assert!(registry::present(&tx).await.unwrap());
@@ -1507,6 +1588,12 @@ async fn the_reads_other_crates_make_check_the_hash() {
     );
     assert!(reads::leaf_at(&tx, 41, 0).await.unwrap().is_some());
     assert!(reads::leaf_at(&tx, 41, 9).await.unwrap().is_none());
+    let times = reads::times_at(&tx, 41, &[1, 9, 0]).await.unwrap();
+    assert_eq!(times.keys().copied().collect::<Vec<_>>(), [0, 1]);
+    for (offset, at) in times {
+        let slot = log::read(&tx, 41, offset).await.unwrap();
+        assert_eq!(slot.appended_at(), Some(at));
+    }
     let prefixed = reads::by_key_prefix(&tx, 41, "Q").await.unwrap();
     assert_eq!(
         prefixed.iter().map(|(o, ..)| *o).collect::<Vec<_>>(),
@@ -1599,15 +1686,24 @@ async fn the_reads_other_crates_make_check_the_hash() {
     let whole = async |key: &str, payload: &str| {
         reads::erased_whole(&tx, 41, key, &[payload]).await.unwrap()
     };
-    let erased = async |times: &[u64]| reads::erased_at(&tx, 41, PAYLOAD, times).await.unwrap();
+    let erased =
+        async |spans: &[(u64, u64)]| reads::erased_within(&tx, 41, PAYLOAD, spans).await.unwrap();
     let mut second = draft(3);
     second.key = Some("Q1".into());
-    log::append(&tx, 41, second, &scatter_log_postgres::check::Unchecked)
-        .await
-        .unwrap();
+    restored(second, 3).await;
     assert_eq!(whole("Q1", PAYLOAD).await, None);
-    let times: Vec<u64> = (0..4).map(|n| draft(n).appended_at).collect();
-    assert!(!erased(&times).await);
+    let mut times = Vec::new();
+    for offset in 0..4 {
+        times.push(
+            log::read(&tx, 41, offset)
+                .await
+                .unwrap()
+                .appended_at()
+                .unwrap(),
+        );
+    }
+    let every = [(times[0], times[3])];
+    assert!(!erased(&every).await);
     log::erase_parts(&tx, 41, 3, &[0], None).await.unwrap();
     assert_eq!(
         whole("Q1", PAYLOAD).await,
@@ -1620,10 +1716,16 @@ async fn the_reads_other_crates_make_check_the_hash() {
     assert_eq!(whole("Q0", PAYLOAD).await, None);
     assert_eq!(whole("none", PAYLOAD).await, None);
     // Records 1 and 3 are erased, each appended at a time of its own.
-    assert!(erased(&times).await);
-    assert!(erased(&times[3..]).await);
+    assert!(erased(&every).await);
+    assert!(erased(&[(times[3], times[3])]).await, "both ends are in it");
+    assert!(erased(&[(0, 0), (times[2] + 1, i64::MAX as u64)]).await);
     assert!(
-        !erased(&[times[0], times[2], times[3] + 1]).await,
+        !erased(&[
+            (0, times[1] - 1),
+            (times[1] + 1, times[3] - 1),
+            (times[3] + 1, times[3])
+        ])
+        .await,
         "what was appended then stands"
     );
     assert!(!erased(&[]).await);
@@ -1677,15 +1779,18 @@ async fn the_reads_other_crates_make_check_the_hash() {
         refused(whole.unwrap_err());
     }
     for payload in [PAYLOAD, "none"] {
-        let erased = reads::erased_at(&tx, 41, payload, &times).await;
+        let erased = reads::erased_within(&tx, 41, payload, &every).await;
         refused(erased.unwrap_err());
         let records = reads::of_payload_from(&tx, 41, payload, 0).await;
         refused(records.unwrap_err());
         let since = reads::appended_since(&tx, 41, payload, 0).await;
         refused(since.unwrap_err());
     }
+    refused(reads::lost(&tx, 41).await.unwrap_err());
     for offset in [0, 9] {
+        refused(reads::lost_among(&tx, 41, &[offset]).await.unwrap_err());
         refused(reads::leaf_at(&tx, 41, offset).await.unwrap_err());
+        refused(reads::times_at(&tx, 41, &[offset]).await.unwrap_err());
         refused(
             reads::keys_between(&tx, 41, offset, offset + 2)
                 .await
@@ -1801,6 +1906,7 @@ async fn the_database_refuses_to_rewrite_the_log() {
             "DELETE FROM log.record WHERE partition = 51 AND \"offset\" = 0",
             "DELETE FROM log.record_0000000000000033",
             "UPDATE log.partition SET next_offset = 3 WHERE partition = 51",
+            "UPDATE log.partition SET newest_at = newest_at - 1 WHERE partition = 51",
             "UPDATE log.partition SET history = 'latest' WHERE partition = 51",
             "UPDATE log.partition SET integrity = 'hashed' WHERE partition = 51",
             "UPDATE log.partition SET name = 'x' WHERE partition = 51",
@@ -1861,6 +1967,316 @@ async fn the_database_refuses_to_rewrite_the_log() {
     .await
     .unwrap();
     assert_eq!(log::partitions(&tx).await.unwrap(), [0x33]);
+}
+
+/// `draft(n)`, asking for the time `asked`.
+fn asking(n: u64, asked: u64) -> scatter_log::store::Draft {
+    draft(n).dated(asked)
+}
+
+/// Appends `d` in a transaction of its own, and returns its record's time.
+async fn append_alone(client: &mut Client, partition: u64, d: scatter_log::store::Draft) -> u64 {
+    let tx = client.transaction().await.unwrap();
+    let at = append_in(&tx, partition, d).await;
+    tx.commit().await.unwrap();
+    at
+}
+
+/// Appends `d` in the transaction, and returns the time its record has in the log.
+async fn append_in(
+    tx: &tokio_postgres::Transaction<'_>,
+    partition: u64,
+    d: scatter_log::store::Draft,
+) -> u64 {
+    let a = log::append(tx, partition, d, &scatter_log_postgres::check::Unchecked)
+        .await
+        .unwrap();
+    let slot = log::read(tx, partition, a.offset).await.unwrap();
+    assert_eq!(slot.appended_at(), a.appended_at);
+    a.appended_at.unwrap()
+}
+
+/// The database's clock, µs since the epoch.
+async fn clock(client: &Client) -> u64 {
+    let sql = "SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint";
+    let us: i64 = client.query_one(sql, &[]).await.unwrap().get(0);
+    us.try_into().unwrap()
+}
+
+/// The newest time each partition is said to hold, by partition.
+async fn newest(client: &Client) -> Vec<u64> {
+    client
+        .query(
+            "SELECT newest_at FROM log.partition ORDER BY partition",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get::<_, i64>(0).try_into().unwrap())
+        .collect()
+}
+
+/// A migrated database with the empty partitions 1 to `n`.
+async fn with_partitions(n: u64) -> Client {
+    let mut store = PgLog::new(fresh().await);
+    for p in 1..=n {
+        store
+            .create_partition(p, Segments::new(2).unwrap())
+            .await
+            .unwrap();
+    }
+    store.into_inner()
+}
+
+const HOUR: u64 = 3_600_000_000;
+
+/// 0013 §2 (A136, A137): a record is dated by the writer's clock, but by the database's where
+/// the writer's is ahead of that or behind a record of any partition that was committed
+/// before, and after that record even where it is ahead of the database.
+#[tokio::test]
+async fn a_record_is_dated_after_every_partitions_newest() {
+    if skipped() {
+        return;
+    }
+    let mut client = with_partitions(3).await;
+    let start = clock(&client).await;
+    assert_eq!(
+        append_alone(&mut client, 1, asking(0, start - HOUR)).await,
+        start - HOUR,
+        "the writer's clock, while nothing is newer"
+    );
+    // A writer whose clock is an hour ahead gets the database's.
+    let ahead = append_alone(&mut client, 1, asking(1, start + HOUR)).await;
+    assert!((start..=clock(&client).await).contains(&ahead), "{ahead}");
+    // One whose clock is an hour behind gets it too, in this partition and in any other: a
+    // time next to the newest record's would be as wrong as its clock.
+    let before = clock(&client).await;
+    let behind = append_alone(&mut client, 2, asking(2, start - HOUR)).await;
+    assert!(
+        (before..=clock(&client).await).contains(&behind),
+        "{behind}"
+    );
+    let again = append_alone(&mut client, 1, asking(3, start - HOUR)).await;
+    assert!((behind + 1..=clock(&client).await).contains(&again));
+    assert_eq!(newest(&client).await, [again, behind, 0]);
+    assert_eq!(log::newest(&client).await.unwrap(), again);
+    assert_eq!(log::ahead_of_clock(&client).await.unwrap(), 0);
+
+    // A block has one time, by the same rule, from what its first record asks for.
+    let block = |asked: [u64; 3]| {
+        asked
+            .into_iter()
+            .zip(10..)
+            .map(|(asked, n)| {
+                let d = asking(n, asked);
+                let commitment = d.body.commitment();
+                (d, commitment)
+            })
+            .collect::<Vec<_>>()
+    };
+    for back in [None, Some(1), Some(HOUR)] {
+        let now = clock(&client).await;
+        let asked = match back {
+            None => [now, now - HOUR, now + HOUR],
+            Some(back) => [now - back, now, now - 2],
+        };
+        let last = *newest(&client).await.iter().max().unwrap();
+        let tx = client.transaction().await.unwrap();
+        let records = log::append_many(
+            &tx,
+            3,
+            block(asked),
+            &mut log::Frontiers::new(),
+            &scatter_log_postgres::check::Unchecked,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let times: Vec<u64> = records.iter().map(|r| r.header().appended_at).collect();
+        let at = times[0];
+        assert_eq!(times, [at; 3], "{asked:?}");
+        if asked[0] > last {
+            assert_eq!(at, asked[0]);
+        } else {
+            assert!((now..=clock(&client).await).contains(&at), "{at}");
+        }
+        assert_eq!(newest(&client).await[2], at);
+    }
+    let now = clock(&client).await;
+
+    // The database's own clock stepped back: what the log holds is ahead of it, as after a
+    // restore from a machine whose clock was, and the log still goes forward.
+    let far = clock(&client).await + HOUR;
+    let slot = Slot::Record(asking(20, far).seal(2, 1));
+    log::append_slot(&client, 2, slot).await.unwrap();
+    assert_eq!(append_alone(&mut client, 1, asking(4, now)).await, far + 1);
+    assert_eq!(
+        append_alone(&mut client, 3, asking(5, far + HOUR)).await,
+        far + 2
+    );
+    let ahead = log::ahead_of_clock(&client).await.unwrap();
+    assert!((HOUR - 60_000_000..=HOUR).contains(&ahead), "{ahead}");
+}
+
+/// 03 §6.1; 0013 §2 (A137): the records of a transaction have one time, whatever each asks
+/// for, whichever partitions they go to and whatever others commit meanwhile. A savepoint
+/// that goes back takes the time its append settled with it, and no other.
+#[tokio::test]
+async fn a_transaction_dates_its_records_once() {
+    if skipped() {
+        return;
+    }
+    let mut client = with_partitions(3).await;
+    let mut other = reconnect_same(&client).await;
+    let start = clock(&client).await - HOUR;
+    append_alone(&mut other, 3, asking(0, start)).await;
+
+    let tx = client.transaction().await.unwrap();
+    let at = append_in(&tx, 1, asking(1, start + 5)).await;
+    assert_eq!(at, start + 5);
+    assert_eq!(log::time(&tx, start + 10).await.unwrap(), at);
+    // Another commits a later record, into the partition this one writes to next.
+    let later = append_alone(&mut other, 2, asking(2, start + 100)).await;
+    assert_eq!(later, start + 100);
+    assert_eq!(append_in(&tx, 2, asking(3, start + 200)).await, at);
+    assert_eq!(append_in(&tx, 1, asking(4, start)).await, at);
+    tx.batch_execute("SAVEPOINT s").await.unwrap();
+    assert_eq!(append_in(&tx, 1, asking(5, start + 300)).await, at);
+    tx.batch_execute("ROLLBACK TO s").await.unwrap();
+    assert_eq!(append_in(&tx, 1, asking(6, start + 300)).await, at);
+    tx.commit().await.unwrap();
+    // The partition keeps the latest it has, not the last.
+    assert_eq!(newest(&client).await, [at, later, start]);
+    // The next transaction on the connection has a time of its own.
+    let next = append_alone(&mut client, 1, asking(7, later + 1)).await;
+    assert_eq!(next, later + 1);
+
+    // The first append goes back with its savepoint, and the time with it.
+    let tx = client.transaction().await.unwrap();
+    tx.batch_execute("SAVEPOINT s").await.unwrap();
+    assert_eq!(append_in(&tx, 1, asking(8, next + 1)).await, next + 1);
+    tx.batch_execute("ROLLBACK TO s").await.unwrap();
+    let between = append_alone(&mut other, 3, asking(9, next + 1)).await;
+    assert_eq!(between, next + 1);
+    assert_eq!(append_in(&tx, 1, asking(8, between + 5)).await, between + 5);
+    tx.rollback().await.unwrap();
+    // A transaction rolled back leaves nothing of its time.
+    assert_eq!(
+        append_alone(&mut client, 2, asking(10, between + 1)).await,
+        between + 1
+    );
+}
+
+/// 0013 §2 (A136, A137): a writer that waited for its partition is dated after what others
+/// committed to any partition while it waited: the newest is read by a statement that
+/// begins once the lock is held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_writer_that_waited_is_dated_after_what_it_waited_through() {
+    if skipped() {
+        return;
+    }
+    let mut client = with_partitions(2).await;
+    let mut other = reconnect_same(&client).await;
+    let mut waiter = reconnect_same(&client).await;
+    let pid: i32 = waiter
+        .query_one("SELECT pg_backend_pid()", &[])
+        .await
+        .unwrap()
+        .get(0);
+    let start = clock(&client).await - HOUR;
+
+    let holder = client.transaction().await.unwrap();
+    log::lock_partition(&holder, 1).await.unwrap();
+    let waiting = tokio::spawn(async move { append_alone(&mut waiter, 1, asking(0, start)).await });
+    let blocked = async || -> bool {
+        let sql = "SELECT cardinality(pg_blocking_pids($1)) > 0";
+        other.query_one(sql, &[&pid]).await.unwrap().get(0)
+    };
+    while !blocked().await {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let meanwhile = append_alone(&mut other, 2, asking(1, start + 1000)).await;
+    assert_eq!(meanwhile, start + 1000);
+    holder.commit().await.unwrap();
+    assert!(waiting.await.unwrap() > meanwhile);
+}
+
+/// 03 §2.1; 0013 §2 (A137): the migration that adds a partition's newest time fills it from
+/// the records there are, the latest of them where a clock had stepped back; a second run
+/// leaves it alone.
+#[tokio::test]
+async fn the_newest_time_is_filled_in_from_an_older_log() {
+    if skipped() {
+        return;
+    }
+    let client = with_partitions(4).await;
+    for (partition, times) in [(1, vec![50, 90, 70]), (2, vec![10]), (4, vec![200, 100])] {
+        for (asked, offset) in times.into_iter().zip(0..) {
+            let record = asking(offset, asked).seal(partition, offset);
+            log::append_slot(&client, partition, Slot::Record(record))
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(newest(&client).await, [90, 10, 0, 200], "as restored");
+    client
+        .batch_execute("ALTER TABLE log.partition DROP COLUMN newest_at CASCADE")
+        .await
+        .unwrap();
+    let migration = include_str!("../migrations/0006_newest_at.sql");
+    for _ in 0..2 {
+        client.batch_execute(migration).await.unwrap();
+        assert_eq!(newest(&client).await, [90, 10, 0, 200]);
+    }
+    let e = client
+        .batch_execute("UPDATE log.partition SET newest_at = 89 WHERE partition = 1")
+        .await
+        .unwrap_err();
+    assert_eq!(e.as_db_error().unwrap().code().code(), "LOGAO", "{e}");
+}
+
+/// 03 §2.1; 0013 §2 (A137): a process of the release before the column was, left running,
+/// moves `next_offset` alone. The column follows the records it wrote, so what is appended
+/// by this release is dated after them.
+#[tokio::test]
+async fn the_newest_time_follows_a_writer_that_does_not_know_it() {
+    if skipped() {
+        return;
+    }
+    let mut client = with_partitions(2).await;
+    let far = clock(&client).await + HOUR;
+    append_alone(&mut client, 1, asking(0, far - 2 * HOUR)).await;
+    let older = async |client: &mut Client, offset: u64, times: &[u64]| {
+        let tx = client.transaction().await.unwrap();
+        for (at, offset) in times.iter().zip(offset..) {
+            tx.execute(
+                "INSERT INTO log.record (partition, \"offset\", appended_at, payload_type,
+                                         commitment, header, leaf, body)
+                 SELECT partition, $1, $2, payload_type, commitment, header, leaf, body
+                   FROM log.record WHERE partition = 1 AND \"offset\" = 0",
+                &[
+                    &i64::try_from(offset).unwrap(),
+                    &i64::try_from(*at).unwrap(),
+                ],
+            )
+            .await
+            .unwrap();
+        }
+        let next = i64::try_from(offset).unwrap() + i64::try_from(times.len()).unwrap();
+        tx.execute(
+            "UPDATE log.partition SET next_offset = $1 WHERE partition = 1",
+            &[&next],
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    older(&mut client, 1, &[far, far - 5]).await;
+    assert_eq!(newest(&client).await, [far, 0], "the latest, not the last");
+    older(&mut client, 3, &[far - 7]).await;
+    assert_eq!(newest(&client).await, [far, 0], "and never back");
+    assert_eq!(append_alone(&mut client, 2, asking(9, far)).await, far + 1);
 }
 
 /// 0013 A126: the mask of erased parts has one bit for every part from the sixteenth on,

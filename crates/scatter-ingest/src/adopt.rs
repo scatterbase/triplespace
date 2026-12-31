@@ -326,7 +326,7 @@ async fn set_floors<S: IngestStore>(
 /// revisions that follow one another as one block, the page revisions likewise, each
 /// decided as it arrives and written when the unit ends or the other kind begins. The
 /// records are those of writing each revision as it is decided.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments)]
 pub async fn run_adoption<S: IngestStore>(
     store: &S,
     pipeline: &Pipeline<S>,
@@ -337,6 +337,40 @@ pub async fn run_adoption<S: IngestStore>(
     registry: &Registry,
     now: u64,
     batch: usize,
+) -> Result<AdoptionOutcome, IngestError> {
+    run_adoption_then(
+        store,
+        pipeline,
+        tenant,
+        attestation,
+        adoption,
+        items,
+        registry,
+        now,
+        batch,
+        async |_| Ok(serde_json::Map::new()),
+    )
+    .await
+}
+
+/// [`run_adoption`], with work of the job's that follows its revisions and comes before its
+/// finish record, as for an import ([`crate::import::run_import_then`]; 0104 A8): `after`
+/// is given the job's ID, and what it returns goes into the finish record beside the
+/// counts. If it fails, the job fails. A host's talk-page conversion runs here, so that
+/// all a job wrote lies between its start record and its finish record in time, which is
+/// how its threads are told once they are erased (0035 A18).
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub async fn run_adoption_then<S: IngestStore>(
+    store: &S,
+    pipeline: &Pipeline<S>,
+    tenant: &str,
+    attestation: Attestation,
+    adoption: Adoption,
+    items: impl IntoIterator<Item = impl Into<AdoptedItem>>,
+    registry: &Registry,
+    now: u64,
+    batch: usize,
+    after: impl AsyncFnOnce(u64) -> Result<serde_json::Map<String, serde_json::Value>, IngestError>,
 ) -> Result<AdoptionOutcome, IngestError> {
     let mut cx = store.begin().await?;
     let local = store
@@ -615,7 +649,18 @@ pub async fn run_adoption<S: IngestStore>(
         progress.flush(store, pipeline, &mut cx, &unit).await?;
         store.commit(cx).await?;
     }
-    let mut extra = serde_json::Map::new();
+    let mut extra = match after(job.id).await {
+        Ok(extra) => extra,
+        Err(e) => {
+            if let Ok(mut cx) = store.begin().await {
+                let _ = job
+                    .fail(store, pipeline, &mut cx, &e.to_string(), now)
+                    .await;
+                let _ = store.commit(cx).await;
+            }
+            return Err(e);
+        }
+    };
     extra.insert(
         "floors".into(),
         serde_json::to_value(&adoption.floors).map_err(|e| e.to_string())?,

@@ -2649,8 +2649,9 @@ async fn a_bot_logs_in_reads_and_edits() {
     what_the_site_reads(&c.router, &database).await;
 
     // 10. Everything the API wrote replays from the log.
-    let status = triplespace_cli::status::Target {
+    let status = triplespace_cli::status::Rebuild {
         database: database.clone(),
+        accept_lost: false,
     };
     triplespace_cli::status::rebuild(status)
         .await

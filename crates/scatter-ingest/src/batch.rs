@@ -16,14 +16,15 @@ use scatter_providers::Registry;
 use scatter_wikibase_changeset::{
     Batch, Context, Graph, Mode, Operation, ProviderOrder, Resolution, Typed, validate,
 };
-use scatter_wikibase_model::id::EntityId;
+use scatter_wikibase_model::id::{EntityId, Subject};
 use scatter_wikibase_model::value::DataType;
 
 use crate::IngestError;
 use crate::job::{Counts, Job, Reject};
 use crate::store::IngestStore;
 use crate::write::{
-    Attestation, BlockEntry, BlockPayload, Request, mint_entity_id, write_many, write_to,
+    Attestation, BlockEntry, BlockPayload, Request, hold_numbers, mint_entity_id, write_many,
+    write_to,
 };
 
 /// What a batch run produced.
@@ -376,8 +377,15 @@ pub async fn run_batch_in<S: IngestStore>(
     let mut rejects = Vec::new();
 
     if header.atomic {
-        // One unit of work; any failure rolls everything back and records the failure.
+        // One unit of work; any failure rolls everything back and records the failure. Its
+        // start record dates it, so what others number is held back before that.
+        let named: Vec<EntityId> = batch
+            .ops
+            .iter()
+            .filter_map(|op| EntityId::parse(op.value.get("id")?.as_str()?).ok())
+            .collect();
         let mut cx = store.begin().await?;
+        hold_numbers(store, &mut cx, &named.iter().collect::<Vec<_>>(), registry).await?;
         let job = Job::start(
             store,
             pipeline,
@@ -548,7 +556,15 @@ async fn write_streamed<S: IngestStore>(
         return Ok(());
     }
     let ops: Vec<&Operation> = block.iter().map(|(_, op)| *op).collect();
+    let named: Vec<EntityId> = ops
+        .iter()
+        .filter_map(|op| match op.subject() {
+            Some(Subject::Entity(id)) => Some(id),
+            _ => None,
+        })
+        .collect();
     let mut cx = store.begin().await?;
+    hold_numbers(store, &mut cx, &named.iter().collect::<Vec<_>>(), registry).await?;
     if write_ops(store, pipeline, &mut cx, request, &ops, registry)
         .await
         .is_ok()

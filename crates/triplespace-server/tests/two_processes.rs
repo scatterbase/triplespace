@@ -503,8 +503,9 @@ async fn a_server_waits_for_the_rebuild_that_has_not_finished() {
     .await
     .unwrap();
     let rebuild = async || {
-        status::rebuild(status::Target {
+        status::rebuild(status::Rebuild {
             database: database.clone(),
+            accept_lost: false,
         })
         .await
     };

@@ -11,9 +11,11 @@
 //! come from the partition's [`Frontier`], which a writer carries in a [`Frontiers`]
 //! across the appends of one unit of work: loaded once per partition from the stored
 //! nodes, checked against `next_offset` under the lock on every append, so the append
-//! itself reads nothing back from `log.merkle_node`. Erasure rewrites the body in place and marks the
-//! `erased` bitmask (bit *i* for part *i* below 15; bit 15 for any part beyond).
-//! Compaction deletes the row; the leaf stays in `log.merkle_node` (0006 A14).
+//! itself reads nothing back from `log.merkle_node`. The first append of a transaction also
+//! settles the one time all its records take ([`time`]), after every record committed
+//! before it. Erasure rewrites the body in place and marks the `erased` bitmask (bit *i* for
+//! part *i* below 15; bit 15 for any part beyond). Compaction deletes the row; the leaf
+//! stays in `log.merkle_node` (0006 A14).
 
 use scatter_log::body::Body;
 use scatter_log::hash::Hash;
@@ -29,7 +31,7 @@ use crate::client::PgClient;
 
 use crate::ids::{from_db, partition_from_db, partition_to_db, record_table, to_db};
 use crate::merkle;
-use crate::partition::{PartitionInfo, export_str, history_str, integrity_str};
+use crate::partition::PartitionInfo;
 use crate::storage_error;
 
 /// The autovacuum settings of a record partition (0013 A104): vacuum and analyze after
@@ -218,9 +220,9 @@ async fn register_partition<C: PgClient>(
                 &info.tenant,
                 &info.name,
                 &info.graph_iri,
-                &history_str(info.history),
-                &integrity_str(info.integrity),
-                &export_str(info.export),
+                &info.history.as_str(),
+                &info.integrity.as_str(),
+                &info.export.as_str(),
                 &i16::from(segments.exponent()),
                 &info.hash,
                 &info.origin,
@@ -254,6 +256,8 @@ struct PartitionRow {
     name: String,
     /// Whether its integrity policy is `logged`, which is never compacted (01 §1.2).
     logged: bool,
+    /// The time this transaction's records take, once it has settled one ([`time`]).
+    time: Option<u64>,
 }
 
 /// The tenant partitions every record of which takes a log ID at append, whether or not
@@ -327,6 +331,79 @@ pub async fn share_partition<C: PgClient>(client: &C, partition: u64) -> Result<
         .await
         .map_err(|e| storage_error(&e))?;
     Ok(())
+}
+
+/// Settles the one time this transaction's records take, header field 3, and returns it; or
+/// returns the one it has (0013 A136, A137; 03 §6.1). `asked` is the writer's clock. The
+/// time is that where it is later than every record of any partition that was committed
+/// before, and not ahead of the database's clock. A writer that asks for another has a
+/// clock that is off, or has waited, and gets the database's, or a microsecond after the
+/// newest record where that one is ahead of the database as well. So a rebuild, which
+/// replays every partition by time, meets nothing before what it rests on, whichever server
+/// wrote it and whatever its clock said.
+///
+/// Every append settles it. A writer that needs the time before it appends, to judge a key
+/// at it or to write it into the content, asks here once it holds the partition
+/// ([`lock_partition`]): what others commit while it waits for that lock would be missed by
+/// a time settled before it. The setting that holds the time ends with the transaction, and
+/// goes back with a savepoint the append that settled it goes back with. A transaction keeps
+/// its time when another commits a later record before its next append: records of one unit
+/// of work are known by their one time, and in a partition a rebuild follows the offsets.
+///
+/// Outside a transaction there is nothing to keep it for, and it is settled anew each time.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn time<C: PgClient>(client: &C, asked: u64) -> Result<u64, StoreError> {
+    let row = client
+        .query_one(
+            "SELECT coalesce(
+                      nullif(current_setting('scatter_log.appended_at', true), ''),
+                      set_config('scatter_log.appended_at',
+                        (SELECT CASE WHEN $1 > newest AND $1 <= clock THEN $1
+                                     ELSE greatest(clock, newest + 1) END
+                           FROM (SELECT coalesce(max(newest_at), 0) AS newest,
+                                        (extract(epoch FROM clock_timestamp()) * 1000000)::bigint AS clock
+                                   FROM log.partition) t)::text, true))::bigint",
+            &[&to_db(asked)?],
+        )
+        .await
+        .map_err(|e| storage_error(&e))?;
+    from_db(row.get(0))
+}
+
+/// The time of the newest record of any partition, in µs since the epoch, and 0 where there
+/// is none (0013 A136): what is appended from here on is dated after it, so a reader who has
+/// seen the log as it stands has seen it up to this time, whatever any clock says.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn newest<C: PgClient>(client: &C) -> Result<u64, StoreError> {
+    let row = client
+        .query_one("SELECT coalesce(max(newest_at), 0) FROM log.partition", &[])
+        .await
+        .map_err(|e| storage_error(&e))?;
+    from_db(row.get(0))
+}
+
+/// How far the newest record's time is ahead of the database's clock, in µs, or 0. Until the
+/// clock has passed it, records are dated a microsecond apart ([`time`]).
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn ahead_of_clock<C: PgClient>(client: &C) -> Result<u64, StoreError> {
+    let row = client
+        .query_one(
+            "SELECT greatest(0, max(newest_at) - (extract(epoch FROM clock_timestamp()) * 1000000)::bigint)
+               FROM log.partition",
+            &[],
+        )
+        .await
+        .map_err(|e| storage_error(&e))?;
+    from_db(row.get(0))
 }
 
 /// How many records a partition holds: its next offset.
@@ -407,12 +484,15 @@ async fn partition_row<C: PgClient>(
     lock: bool,
 ) -> Result<PartitionRow, StoreError> {
     let sql = if lock {
-        "SELECT next_offset, segment_k, tenant, name, integrity, hash FROM log.partition
+        "SELECT next_offset, segment_k, tenant, name, integrity, hash,
+                nullif(current_setting('scatter_log.appended_at', true), '')::bigint
+           FROM log.partition
           WHERE partition = $1
             AND pg_advisory_xact_lock(hashtext('log.partition'), hashint8($1)) IS NOT NULL
             FOR UPDATE"
     } else {
-        "SELECT next_offset, segment_k, tenant, name, integrity, hash FROM log.partition WHERE partition = $1"
+        "SELECT next_offset, segment_k, tenant, name, integrity, hash, NULL::bigint
+           FROM log.partition WHERE partition = $1"
     };
     let row = client
         .query_opt(sql, &[&partition_to_db(partition)])
@@ -433,6 +513,7 @@ async fn partition_row<C: PgClient>(
         segments,
         tenant: row.get(2),
         logged: row.get::<_, &str>(4) == "logged",
+        time: row.get::<_, Option<i64>>(6).map(from_db).transpose()?,
         name,
     })
 }
@@ -548,13 +629,34 @@ async fn insert_record<C: PgClient>(
     Ok(())
 }
 
-/// Writes the tree nodes the leaf at `offset` completes and moves `next_offset` past it.
-/// The frontier is the partition's at `offset` leaves; it is advanced here, and dropped
-/// from the cache if the write fails, so a retry reloads it.
+/// Moves a partition's `next_offset` to `end`, and its newest time to `newest` unless it has
+/// a later one: the one statement each writer ends with (03 §2.1).
+async fn grow<C: PgClient>(
+    client: &C,
+    partition: u64,
+    end: u64,
+    newest: u64,
+) -> Result<(), StoreError> {
+    client
+        .execute(
+            "UPDATE log.partition SET next_offset = $2, newest_at = greatest(newest_at, $3)
+              WHERE partition = $1",
+            &[&partition_to_db(partition), &to_db(end)?, &to_db(newest)?],
+        )
+        .await
+        .map_err(|e| storage_error(&e))?;
+    Ok(())
+}
+
+/// Writes the tree nodes the leaf at `offset` completes and moves `next_offset` past it,
+/// `appended_at` being its record's time, if there is one. The frontier is the partition's
+/// at `offset` leaves; it is advanced here, and dropped from the cache if the write fails,
+/// so a retry reloads it.
 async fn advance<C: PgClient>(
     client: &C,
     partition: u64,
     offset: u64,
+    appended_at: Option<u64>,
     leaf: [u8; 32],
     frontiers: &mut Frontiers,
 ) -> Result<Appended, StoreError> {
@@ -563,25 +665,24 @@ async fn advance<C: PgClient>(
     let root = frontier.root();
     let written = async {
         merkle::put_nodes(client, partition, &nodes).await?;
-        client
-            .execute(
-                "UPDATE log.partition SET next_offset = $2 WHERE partition = $1",
-                &[&partition_to_db(partition), &to_db(offset + 1)?],
-            )
-            .await
-            .map_err(|e| storage_error(&e))?;
-        Ok::<(), StoreError>(())
+        grow(client, partition, offset + 1, appended_at.unwrap_or(0)).await
     }
     .await;
     if let Err(e) = written {
         frontiers.forget(partition);
         return Err(e);
     }
-    Ok(Appended { offset, leaf, root })
+    Ok(Appended {
+        offset,
+        appended_at,
+        leaf,
+        root,
+    })
 }
 
 /// Appends a draft at the next offset, carrying the partition's frontier in `frontiers`
-/// (0013 §2), once `policy` allows it (01 §1.4). Must run inside a transaction.
+/// (0013 §2), once `policy` allows it (01 §1.4), at the transaction's [`time`]. Must run
+/// inside a transaction.
 pub async fn append_with<C: PgClient>(
     client: &C,
     partition: u64,
@@ -620,9 +721,21 @@ pub async fn append_sealed_with<C: PgClient>(
     .await?;
     let mut draft = draft;
     fill_log_ids(client, &row, std::iter::once(&mut draft)).await?;
-    let record = draft.seal(partition, row.size);
+    let at = match row.time {
+        Some(at) => at,
+        None => time(client, draft.appended_at).await?,
+    };
+    let record = draft.dated(at).seal(partition, row.size);
     insert_record(client, partition, &record, 0).await?;
-    let appended = advance(client, partition, row.size, record.leaf(), frontiers).await?;
+    let appended = advance(
+        client,
+        partition,
+        row.size,
+        Some(at),
+        record.leaf(),
+        frontiers,
+    )
+    .await?;
     Ok((appended, record))
 }
 
@@ -646,11 +759,11 @@ pub async fn append_slot_with<C: PgClient>(
 ) -> Result<Appended, StoreError> {
     let row = partition_row(client, partition, true).await?;
     check_restorable(&slot, partition, row.size)?;
-    let leaf = slot.leaf();
+    let (leaf, at) = (slot.leaf(), slot.appended_at());
     if let Slot::Record(record) = &slot {
         insert_record(client, partition, record, erased_of(record)).await?;
     }
-    advance(client, partition, row.size, leaf, frontiers).await
+    advance(client, partition, row.size, at, leaf, frontiers).await
 }
 
 /// Restores a slot at the next offset, with no frontier carried between calls.
@@ -666,9 +779,11 @@ pub async fn append_slot<C: PgClient>(
 /// mode's writer (0013 §9; 05 §3.8). One row lock, one `COPY` of the records, one `COPY`
 /// of the tree nodes their leaves complete (the frontier is carried in `frontiers`, as
 /// [`append_with`] carries it), and `next_offset` moved once. Each draft comes with its
-/// body's commitment, which the caller computed on worker threads. Returns the records in
-/// order. Must run inside a transaction; a failure forgets the frontier, as an append's does.
-/// `policy` judges every draft before any is written (01 §1.4).
+/// body's commitment, which the caller computed on worker threads. The records take the
+/// transaction's [`time`], the first draft's being what is asked, as when each is appended
+/// by itself. Returns them in order. Must run inside a transaction; a failure forgets the
+/// frontier, as an append's does. `policy` judges every draft before any is written (01
+/// §1.4).
 pub async fn append_many<C: PgClient>(
     client: &C,
     partition: u64,
@@ -695,10 +810,19 @@ pub async fn append_many<C: PgClient>(
     }
     let mut drafts = drafts;
     fill_log_ids(client, &row, drafts.iter_mut().map(|(d, _)| d)).await?;
+    let asked = drafts.first().map(|(d, _)| d.appended_at);
+    let at = match row.time {
+        Some(at) => at,
+        None => time(client, asked.unwrap_or(0)).await?,
+    };
     let records: Vec<Record> = drafts
         .into_iter()
         .zip(row.size..)
-        .map(|((draft, commitment), offset)| draft.seal_committed(partition, offset, commitment))
+        .map(|((draft, commitment), offset)| {
+            draft
+                .dated(at)
+                .seal_committed(partition, offset, commitment)
+        })
         .collect();
     let end = row.size + records.len() as u64;
     let written = async {
@@ -709,14 +833,7 @@ pub async fn append_many<C: PgClient>(
             nodes.extend(frontier.push_leaf_completing(r.leaf()));
         }
         copy_nodes(client, partition, &nodes).await?;
-        client
-            .execute(
-                "UPDATE log.partition SET next_offset = $2 WHERE partition = $1",
-                &[&partition_to_db(partition), &to_db(end)?],
-            )
-            .await
-            .map_err(|e| storage_error(&e))?;
-        Ok::<(), StoreError>(())
+        grow(client, partition, end, at).await
     }
     .await;
     if let Err(e) = written {
@@ -730,7 +847,8 @@ pub async fn append_many<C: PgClient>(
 /// leaves complete, which the load folded in order (0013 §9, A82): one `COPY` of the
 /// records and one of the nodes. Takes no row lock and leaves `next_offset` alone, so that
 /// several blocks can be written at once; [`advance_next_offset`] moves it, last in each
-/// block's transaction, once every earlier block has committed.
+/// block's transaction, once every earlier block has committed. The records are written with
+/// the time they were sealed with, which the load settled as each block began ([`time`]).
 ///
 /// `policy` judges every record before any is written (01 §1.4).
 ///
@@ -765,9 +883,9 @@ pub async fn write_sealed<C: PgClient>(
     copy_nodes(client, partition, nodes).await
 }
 
-/// Moves `next_offset` from `start` to `end` (0013 §9, A82). Fails when it is not at
-/// `start`: the blocks of a bootstrap load commit in order, and this is where an
-/// out-of-order commit would show.
+/// Moves `next_offset` from `start` to `end`, and the partition's newest time to `newest`,
+/// the block's (0013 §9, A82, A137). Fails when `next_offset` is not at `start`: the blocks
+/// of a bootstrap load commit in order, and this is where an out-of-order commit would show.
 ///
 /// # Errors
 ///
@@ -777,11 +895,18 @@ pub async fn advance_next_offset<C: PgClient>(
     partition: u64,
     start: u64,
     end: u64,
+    newest: u64,
 ) -> Result<(), StoreError> {
     let n = client
         .execute(
-            "UPDATE log.partition SET next_offset = $3 WHERE partition = $1 AND next_offset = $2",
-            &[&partition_to_db(partition), &to_db(start)?, &to_db(end)?],
+            "UPDATE log.partition SET next_offset = $3, newest_at = greatest(newest_at, $4)
+              WHERE partition = $1 AND next_offset = $2",
+            &[
+                &partition_to_db(partition),
+                &to_db(start)?,
+                &to_db(end)?,
+                &to_db(newest)?,
+            ],
         )
         .await
         .map_err(|e| storage_error(&e))?;
@@ -812,7 +937,8 @@ fn erased_of(record: &Record) -> i16 {
 /// lock; every slot checked as [`append_slot_with`] checks it (its partition, its offset
 /// and its body against its commitment) before anything is written; one `COPY` of the
 /// records still there, erased parts marked; one `COPY` of the tree nodes the leaves
-/// complete, compacted slots' leaves among them; and `next_offset` moved once. Returns the
+/// complete, compacted slots' leaves among them; and `next_offset` moved once, with the
+/// partition's newest time, the latest of the records', which keep their own. Returns the
 /// leaves in order. Must run inside a transaction; a failure forgets the frontier, as an
 /// append's does.
 ///
@@ -835,6 +961,8 @@ pub async fn append_slots<C: PgClient>(
     }
     let leaves: Vec<Hash> = slots.iter().map(Slot::leaf).collect();
     let end = row.size + slots.len() as u64;
+    let newest = slots.iter().filter_map(Slot::appended_at).max();
+    let newest = newest.unwrap_or(0);
     let written = async {
         let records = slots
             .iter()
@@ -847,14 +975,7 @@ pub async fn append_slots<C: PgClient>(
             nodes.extend(frontier.push_leaf_completing(*leaf));
         }
         copy_nodes(client, partition, &nodes).await?;
-        client
-            .execute(
-                "UPDATE log.partition SET next_offset = $2 WHERE partition = $1",
-                &[&partition_to_db(partition), &to_db(end)?],
-            )
-            .await
-            .map_err(|e| storage_error(&e))?;
-        Ok::<(), StoreError>(())
+        grow(client, partition, end, newest).await
     }
     .await;
     if let Err(e) = written {

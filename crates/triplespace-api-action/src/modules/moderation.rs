@@ -48,7 +48,8 @@ use scatter_actors::acl::{Acl, Denied, READ, ReadKind, ReservedTitle, Restrictio
 use scatter_actors::evaluate::Effective;
 use scatter_projection::Backend as _;
 use serde_json::{Value, json};
-use triplespace_api_ingest::acl::{AclWrite, AclWriteError, Over, current_to_write, write};
+use triplespace_api_ingest::acl::{AclWrite, AclWriteError, Over, current_to_write, lock, write};
+use triplespace_projections::PgCx;
 use triplespace_projections::queries::{self, activity::TargetRevision};
 
 use crate::api::Ctx;
@@ -192,6 +193,20 @@ pub(crate) async fn current(ctx: &Ctx, target: &Target) -> Result<Option<Acl>, A
     .pop())
 }
 
+/// Takes the locks the ACL of `target` is written under and then joins the request's batch:
+/// the record that opens a batch dates the unit of work (03 §2.1), so what the ACL rests on
+/// is held before it (03 §9.10).
+pub(crate) async fn lock_and_join(
+    ctx: &Ctx,
+    cx: &mut PgCx,
+    target: &Target,
+) -> Result<Option<u64>, ApiError> {
+    lock(ctx.app.store(), cx, &ctx.tenant.slug, target)
+        .await
+        .map_err(ApiError::internal)?;
+    crate::batch::join(ctx, cx).await
+}
+
 /// Writes one ACL in its own unit of work and returns the record's log ID and its
 /// target, which for a reservation names the page ID reserved. Where `acl` was made from
 /// the target's current one, `written_over` is that one ([`over`]), and another by the
@@ -214,7 +229,12 @@ pub(crate) async fn save(
     let enclosing = enclosing(ctx, &target, reserve.as_ref()).await?;
     let store = ctx.app.store();
     let mut cx = store.begin().await.map_err(ApiError::internal)?;
-    let job = match crate::batch::join(ctx, &mut cx).await {
+    // A reservation is written as the ACL of a page, whose ID it has yet to take.
+    let written_to = match &reserve {
+        Some(_) => Target::Page(0),
+        None => target.clone(),
+    };
+    let job = match lock_and_join(ctx, &mut cx, &written_to).await {
         Ok(j) => j,
         Err(e) => {
             let _ = store.rollback(cx).await;
@@ -520,10 +540,7 @@ pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .await?
         .is_some()
     {
-        return Err(ApiError::new(
-            "ts-title-taken",
-            "A new page or a reservation has taken this title; undeleting into it is refused.",
-        ));
+        return Err(title_taken());
     }
     let (delete_group, suppress_group) = groups(ctx).await?;
     let reason = ctx.params.get("reason").unwrap_or_default().to_string();
@@ -575,6 +592,14 @@ pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     }})))
 }
 
+/// The refusal of an undeletion whose title is another's by now.
+fn title_taken() -> ApiError {
+    ApiError::new(
+        "ts-title-taken",
+        "A new page or a reservation has taken this title; undeleting into it is refused.",
+    )
+}
+
 /// Writes an undeletion in one transaction: a `record` ACL that hides each of `kept` whole,
 /// then the target's ACL `acl` (its remaining restrictions, or `None` to retire it) over the
 /// one it was made from. Each carries the job of the batch the request names. A revision's ACL is made from the one it has, read under the
@@ -600,7 +625,7 @@ async fn restore(
     let store = ctx.app.store();
     let pipeline = ctx.app.pipeline();
     let mut cx = store.begin().await.map_err(ApiError::internal)?;
-    let job = match crate::batch::join(ctx, &mut cx).await {
+    let job = match lock_and_join(ctx, &mut cx, &target).await {
         Ok(j) => j,
         Err(e) => {
             let _ = store.rollback(cx).await;
@@ -676,7 +701,10 @@ async fn restore(
         .await
         {
             let _ = store.rollback(cx).await;
-            return Err(refused(e));
+            return Err(match e {
+                AclWriteError::TitleTaken => title_taken(),
+                e => refused(e),
+            });
         }
     }
     store.commit(cx).await.map_err(ApiError::internal)

@@ -1,6 +1,7 @@
 //! The narrow reads of `log.record` that other crates make: the highest revision ID of a
 //! key, the newest header of a key, the keys in a range, the keys erased, the page ID a key
-//! carries, a leaf, the records whose key has a prefix (22 §1.2 rule 13; 0006 A62).
+//! carries, a leaf, the times of records, the records whose key has a prefix, the records
+//! lost (22 §1.2 rule 13; 0006 A62).
 //!
 //! Each checks the partition's hash function in the statement that reads, as the log
 //! store's own reads do (01 §1.2; 0006 A61): the registry's row is the statement's root
@@ -21,7 +22,7 @@ use scatter_log::body::CONTENT;
 use scatter_log::hash::Hash;
 use scatter_log::header::Header;
 use scatter_log::record::Record;
-use scatter_log::store::StoreError;
+use scatter_log::store::{Lost, StoreError};
 
 use crate::client::PgClient;
 use crate::ids::{from_db, partition_to_db, to_db};
@@ -182,34 +183,159 @@ pub async fn erased_whole<C: PgClient>(
         .transpose()
 }
 
-/// Whether a record of the payload type that was appended at one of `times` (µs since the
-/// epoch) has lost its content part. It reads the whole partition where none has, as no
-/// index tells the erased.
+/// Whether a record of the payload type that was appended within one of `spans`, each from
+/// a time (µs since the epoch) to another with both included, has lost its content part.
+/// It reads the whole partition where none has, as no index tells the erased.
 ///
 /// # Errors
 ///
 /// The database's, or a hash function this release does not compute.
-pub async fn erased_at<C: PgClient>(
+pub async fn erased_within<C: PgClient>(
     client: &C,
     partition: u64,
     payload: &str,
-    times: &[u64],
+    spans: &[(u64, u64)],
 ) -> Result<bool, StoreError> {
-    let times = times
-        .iter()
-        .map(|t| to_db(*t))
-        .collect::<Result<Vec<i64>, _>>()?;
+    let mut bounds = (Vec::new(), Vec::new());
+    for (from, to) in spans {
+        bounds.0.push(to_db(*from)?);
+        bounds.1.push(to_db(*to)?);
+    }
     let content = crate::log::erased_mask([CONTENT]);
     let rows = query(
         client,
-        "SELECT p.name, p.hash, (SELECT \"offset\" FROM log.record
-                                  WHERE partition = $1 AND payload_type = $2 AND appended_at = ANY($3)
-                                    AND erased & $4 <> 0 LIMIT 1)
+        "SELECT p.name, p.hash, (SELECT r.\"offset\" FROM log.record r
+                                  WHERE r.partition = $1 AND r.payload_type = $2 AND r.erased & $5 <> 0
+                                    AND EXISTS (SELECT FROM unnest($3::bigint[], $4::bigint[]) AS s(a, b)
+                                                 WHERE r.appended_at BETWEEN s.a AND s.b) LIMIT 1)
            FROM log.partition p WHERE p.partition = $1",
-        &[&partition_to_db(partition), &payload, &times, &content],
+        &[&partition_to_db(partition), &payload, &bounds.0, &bounds.1, &content],
     )
     .await?;
     Ok(!checked(rows, int(2))?.is_empty())
+}
+
+/// The records lost from the partition (01 §8.3; 0006 A82): the offsets below its head that
+/// hold no record; `None` where there are none. The caller asks of a partition whose history
+/// is `full` alone, since a compaction leaves such offsets in one that is `latest`, and goes
+/// by the signed record that registers it, which the registry's row only repeats (01 §8.1;
+/// 0006 A83). A partition that is whole is counted, on its primary key's index where the
+/// table has been vacuumed, and one that is not is read through once more for where the gaps
+/// are. A statement sees an append whole or not at all, so one that commits meanwhile is no
+/// gap.
+///
+/// # Errors
+///
+/// The database's, a hash function this release does not compute, or a partition none of
+/// whose records this login may read.
+pub async fn lost<C: PgClient>(client: &C, partition: u64) -> Result<Option<Lost>, StoreError> {
+    let id = partition_to_db(partition);
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, p.tenant, p.next_offset,
+                (SELECT count(*) FROM log.record r
+                  WHERE r.partition = $1 AND r.\"offset\" < p.next_offset)
+           FROM log.partition p WHERE p.partition = $1",
+        &[&id],
+    )
+    .await?;
+    let rows = checked(rows, |r| r.get::<_, i64>(3) != r.get::<_, i64>(4))?;
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
+    readable(client, partition).await?;
+    let size: i64 = row.get(3);
+    let gaps = query(
+        client,
+        "WITH held AS (
+           SELECT \"offset\" AS at,
+                  lag(\"offset\", 1, -1::bigint) OVER (ORDER BY \"offset\") AS before
+             FROM log.record WHERE partition = $1 AND \"offset\" < $2)
+         SELECT before + 1, at FROM held WHERE at > before + 1
+         UNION ALL
+         SELECT coalesce(max(at), -1) + 1, $2 FROM held HAVING coalesce(max(at), -1) + 1 < $2
+         ORDER BY 1",
+        &[&id, &size],
+    )
+    .await?;
+    let run = |r: &tokio_postgres::Row| Ok(from_db(r.get(0))?..from_db(r.get(1))?);
+    Ok(Some(Lost {
+        partition: Some(partition),
+        tenant: row.get(2),
+        name: row.get(0),
+        runs: gaps.iter().map(run).collect::<Result<_, StoreError>>()?,
+    }))
+}
+
+/// Refuses to judge a partition none of whose records are seen by a login that row-level
+/// security applies to, as the accounts' are not by a public role's (03 §1.2): they are
+/// there, or they are lost, and to this login both look the same.
+///
+/// # Errors
+///
+/// As above; the database's.
+async fn readable<C: PgClient>(client: &C, partition: u64) -> Result<(), StoreError> {
+    let rows = query(
+        client,
+        "SELECT p.name, p.tenant, current_user::text FROM log.partition p
+          WHERE p.partition = $1 AND row_security_active('log.record')
+            AND NOT EXISTS (SELECT 1 FROM log.record r WHERE r.partition = $1)",
+        &[&partition_to_db(partition)],
+    )
+    .await?;
+    let Some(row) = rows.first() else {
+        return Ok(());
+    };
+    let (name, tenant, user): (String, Option<String>, String) =
+        (row.get(0), row.get(1), row.get(2));
+    let of = tenant.map(|t| format!(" of `{t}`")).unwrap_or_default();
+    Err(StoreError::Storage(format!(
+        "whether `{name}`{of} has lost records cannot be told with the database login `{user}`, \
+         which may not read them: use the login of the database's owner"
+    )))
+}
+
+/// [`lost`], of the records at `offsets` alone, which are below the partition's head: one
+/// lookup in the index each.
+///
+/// # Errors
+///
+/// As [`lost`].
+pub async fn lost_among<C: PgClient>(
+    client: &C,
+    partition: u64,
+    offsets: &[u64],
+) -> Result<Option<Lost>, StoreError> {
+    let offsets = offsets
+        .iter()
+        .map(|o| to_db(*o))
+        .collect::<Result<Vec<i64>, _>>()?;
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, x.at, p.tenant FROM log.partition p
+           LEFT JOIN (SELECT DISTINCT o.at FROM unnest($2::bigint[]) AS o(at)
+                       WHERE NOT EXISTS (SELECT 1 FROM log.record r
+                                          WHERE r.partition = $1 AND r.\"offset\" = o.at)) x
+             ON true
+          WHERE p.partition = $1 ORDER BY x.at",
+        &[&partition_to_db(partition), &offsets],
+    )
+    .await?;
+    let rows = checked(rows, int(2))?;
+    let Some(first) = rows.first() else {
+        return Ok(None);
+    };
+    readable(client, partition).await?;
+    let mut runs = Vec::new();
+    for r in &rows {
+        Lost::extend(&mut runs, from_db(r.get(2))?);
+    }
+    Ok(Some(Lost {
+        partition: Some(partition),
+        tenant: first.get(3),
+        name: first.get(0),
+        runs,
+    }))
 }
 
 /// Whether a record of the payload type is at offset `from` of the partition or after it.
@@ -427,6 +553,35 @@ pub async fn leaf_at<C: PgClient>(
             Hash::try_from(leaf).map_err(|_| StoreError::Corrupt("leaf".into()))
         })
         .transpose()
+}
+
+/// When the record at each of some offsets was appended, in µs since the epoch (01 §1.3). An
+/// offset with no row is left out.
+///
+/// # Errors
+///
+/// The database's, or a hash function this release does not compute.
+pub async fn times_at<C: PgClient>(
+    client: &C,
+    partition: u64,
+    offsets: &[u64],
+) -> Result<BTreeMap<u64, u64>, StoreError> {
+    let offsets: Vec<i64> = offsets
+        .iter()
+        .map(|o| to_db(*o))
+        .collect::<Result<_, _>>()?;
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, r.\"offset\", r.appended_at FROM log.partition p
+           LEFT JOIN log.record r ON r.partition = $1 AND r.\"offset\" = ANY($2)
+          WHERE p.partition = $1",
+        &[&partition_to_db(partition), &offsets],
+    )
+    .await?;
+    checked(rows, int(2))?
+        .iter()
+        .map(|r| Ok((from_db(r.get(2))?, from_db(r.get(3))?)))
+        .collect()
 }
 
 /// The records whose key starts with `prefix`, in offset order, each with its leaf.

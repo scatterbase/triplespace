@@ -261,7 +261,10 @@ pub async fn seen(
             }
         }
     };
-    let now = i64::try_from(triplespace_api_action::edit::now_micros()).unwrap_or(i64::MAX);
+    let now = match watching::seen_up_to(&ctx).await {
+        Ok(at) => at,
+        Err(e) => return refused(&e),
+    };
     match watch::mark_seen(
         ctx.db(),
         &account,

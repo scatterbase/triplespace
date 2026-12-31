@@ -1630,6 +1630,25 @@ async fn a_subsidiary_signs_its_writes() {
     );
     let lock = format!("ts-signing-key\u{1f}{TENANT}\u{1f}{}", next.key_id());
     let patience = std::time::Duration::from_millis(500);
+    // 01 §2.4; 0013 §2 (A136): a key is judged at the time its signature's record takes, which
+    // the log puts after the key's own record. So one registered in this test is in force
+    // for a server whose clock is an hour behind, as for one whose clock is ahead.
+    let made = next.sign_parts(b"content", b"comment");
+    let signature = scatter_ingest::write::ClientSignature {
+        key: made.key.clone(),
+        alg: "ed25519".into(),
+        sig: made.sig.to_vec(),
+    };
+    let preimage = scatter_log::hash::signature_preimage(b"content", b"comment");
+    for asked in [clock() - 3_600_000_000, clock(), clock() + 3_600_000_000] {
+        writer.batch_execute("BEGIN").await.unwrap();
+        triplespace_api_ingest::signing_keys::verify(
+            &writer, TENANT, &bot_actor, &signature, &preimage, asked,
+        )
+        .await
+        .expect("a key in force");
+        writer.batch_execute("ROLLBACK").await.unwrap();
+    }
     // A signed write waits for a change to its key under way.
     writer.batch_execute("BEGIN").await.unwrap();
     writer
@@ -1650,6 +1669,27 @@ async fn a_subsidiary_signs_its_writes() {
     assert!(waited.is_err(), "the write did not wait: {waited:?}");
     writer.batch_execute("COMMIT").await.unwrap();
     writing.await.unwrap().expect("written");
+    // The log is dated an hour ahead of every clock from here on, as a restore may leave it
+    // (03 §2.1): a key is still revoked after what it signed, and one is in force as soon as
+    // it is registered (0013 §2, A137).
+    let ahead = i64::try_from(clock() + 3_600_000_000).unwrap();
+    writer
+        .execute(
+            "UPDATE log.partition SET newest_at = $1 WHERE partition = 0",
+            &[&ahead],
+        )
+        .await
+        .unwrap();
+    let data = json!({"descriptions": {"nl": {"language": "nl", "value": "getekend"}}});
+    let content = json!({"op": "add", "id": item, "descriptions": {"nl": "getekend"}});
+    let by_next = [next.sign(&content, None).unwrap()];
+    let token = one.csrf().await;
+    let headers = incoming(&one);
+    sdk.edit_entity_signed(&headers, &item, &data, None, &by_next, &token)
+        .await
+        .unwrap()
+        .expect("written");
+    let written = scatter_log_postgres::log::newest(&writer).await.unwrap();
     // And a change waits for a write under way.
     writer.batch_execute("BEGIN").await.unwrap();
     writer
@@ -1665,7 +1705,16 @@ async fn a_subsidiary_signs_its_writes() {
         Box::pin(sdk.revoke_signing_key(&headers, "IssuerOne", next.key_id().as_str(), &token));
     let waited = tokio::time::timeout(patience, revoking.as_mut()).await;
     assert!(waited.is_err(), "the revocation did not wait: {waited:?}");
-    let written = clock();
+    // It waits for the key with `actors` in hand, and never the other way round (03 §9.10):
+    // a signed write waits for its key while it holds the partition it writes.
+    let free = writer
+        .query(
+            "SELECT 1 FROM log.partition WHERE partition = $1 FOR UPDATE SKIP LOCKED",
+            &[&scatter_log_postgres::ids::partition_to_db(actors)],
+        )
+        .await
+        .unwrap();
+    assert!(free.is_empty(), "the revocation holds the key alone");
     writer.batch_execute("COMMIT").await.unwrap();
     revoking.await.unwrap().expect("revoked");
     let records = scatter_log_postgres::log::read_by_key(&writer, actors, &bot_actor)
@@ -1674,9 +1723,28 @@ async fn a_subsidiary_signs_its_writes() {
     let revocation = records.last().unwrap().1.header();
     assert_eq!(revocation.payload_type, "scatter:v0/key");
     assert!(
-        revocation.appended_at >= written,
-        "{} < {written}",
+        revocation.appended_at > written,
+        "{} <= {written}",
         revocation.appended_at
+    );
+    let third = Signer::from_seed(&[10; 32]);
+    let token = alice.csrf().await;
+    sdk.register_signing_key(
+        &incoming(&alice),
+        "IssuerOne",
+        &third.public_key(),
+        Some(30),
+        &token,
+    )
+    .await
+    .unwrap()
+    .expect("the third key");
+    let profile = reader.rest("GET", "/credential/issuer", None).await;
+    let methods = profile.body["verificationMethod"].as_array().unwrap();
+    assert_eq!(methods.len(), 1, "{}", profile.body);
+    assert_eq!(
+        methods[0]["id"],
+        format!("{base}/credential/key/{}", third.key_id()).as_str()
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

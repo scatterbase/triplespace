@@ -8,9 +8,14 @@
 //!   key.cbor             the data key, a share sealed to each key of the set (SealedKey)
 //!   manifest.cbor        {"format": 1, "context", "set", "tables": [{"schema", "table",
 //!                         "file", "columns": [{"name", "type", "identity"}]}],
-//!                         "migrations": [{"crate", "name", "checksum"}]}
+//!                         "migrations": [{"crate", "name", "checksum"}],
+//!                         "digests": [{"file", "bytes", "sha256"}]}
 //!   {schema}.{table}.bin each table's binary COPY, encrypted in chunks
 //! ```
+//!
+//! `digests` is each table file's length and SHA-256 as it lies here, sealed (0103 A24), so
+//! that a file missing, cut short or changed is found without the shares; a backup from
+//! before A24 lacks the key. The restore opens each file and has no need of them.
 //!
 //! A table's associated data is the backup's context and the table's name, so that a file
 //! moved to another backup or renamed does not open. The columns and the migrations are
@@ -24,6 +29,8 @@ use futures_util::TryStreamExt as _;
 use scatter_integrity::backup_key::{ChunkOpener, DataKey, SealedKey, seal_new};
 use scatter_log::cbor::{self, Value};
 use tokio_postgres::GenericClient;
+
+use crate::backup::{Digest, SectionFile, Stored, digests_from, digests_value};
 
 /// The directory of the sealed sections inside a bundle.
 pub const DIR: &str = "sealed";
@@ -67,6 +74,9 @@ pub struct Manifest {
     pub tables: Vec<Table>,
     /// `(crate, migration, checksum)` of every migration the database had applied.
     pub migrations: Vec<(String, String, String)>,
+    /// Each table file's length and SHA-256, sealed as it is (0103 A24). `None` in a backup
+    /// written before they were recorded.
+    pub digests: Option<Vec<Digest>>,
 }
 
 /// The context of a backup: the instance and the backup's instant.
@@ -166,21 +176,6 @@ pub(crate) async fn copy_out(
     Ok(())
 }
 
-/// A file of a backup's section, written through and synced before it counts as written.
-pub(crate) fn create(path: &Path) -> Result<std::io::BufWriter<std::fs::File>> {
-    Ok(std::io::BufWriter::new(
-        std::fs::File::create(path).with_context(|| format!("write {}", path.display()))?,
-    ))
-}
-
-/// Flushes and syncs what [`create`] opened.
-pub(crate) fn close(file: std::io::BufWriter<std::fs::File>) -> Result<()> {
-    file.into_inner()
-        .map_err(std::io::IntoInnerError::into_error)?
-        .sync_all()?;
-    Ok(())
-}
-
 /// Writes the sealed sections of a backup into `bundle`, from `client`'s snapshot, sealed to
 /// the backup key set in force. Returns the manifest written.
 ///
@@ -209,17 +204,18 @@ pub async fn write(
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     std::fs::write(dir.join(KEY_FILE), sealed.encode()?)?;
     let mut tables = Vec::new();
+    let mut digests = Vec::new();
     for (schema, table) in self::tables(client).await? {
         let columns = columns(client, &schema, &table).await?;
         let file = format!("{schema}.{table}.bin");
-        let mut out = create(&dir.join(&file))?;
+        let mut out = SectionFile::create(&dir, file.clone())?;
         let mut chunks = key.seal_chunks(&aad(&context, &schema, &table));
         copy_out(client, &schema, &table, &columns, |piece| {
             chunks.push(piece, &mut out)
         })
         .await?;
         chunks.finish(&mut out)?;
-        close(out)?;
+        digests.push(out.finish()?);
         tables.push(Table {
             schema,
             table,
@@ -233,6 +229,7 @@ pub async fn write(
         set: registered.offset,
         tables,
         migrations,
+        digests: Some(digests),
     };
     std::fs::write(dir.join(MANIFEST_FILE), cbor::encode(&manifest.to_value())?)?;
     Ok(manifest)
@@ -334,7 +331,7 @@ pub(crate) fn table_from(t: &Value) -> Result<Table> {
 impl Manifest {
     fn to_value(&self) -> Value {
         let text = |s: &str| Value::text(s);
-        Value::map(vec![
+        let mut pairs = vec![
             (text("format"), Value::Int(i128::from(FORMAT))),
             (text("context"), text(&self.context)),
             (text("set"), Value::Int(i128::from(self.set))),
@@ -343,7 +340,11 @@ impl Manifest {
                 Value::Array(self.tables.iter().map(table_value).collect()),
             ),
             (text("migrations"), migrations_value(&self.migrations)),
-        ])
+        ];
+        if let Some(d) = &self.digests {
+            pairs.push((text("digests"), digests_value(d)));
+        }
+        Value::map(pairs)
     }
 
     fn from_value(v: &Value) -> Result<Self> {
@@ -375,6 +376,7 @@ impl Manifest {
                 .context("sealed manifest: `set`")?,
             tables,
             migrations,
+            digests: digests_from(v).context("sealed")?,
         })
     }
 }
@@ -387,6 +389,9 @@ pub struct Sealed {
     pub manifest: Manifest,
     /// The data key, a share sealed to each key of the set.
     pub key: SealedKey,
+    /// Whether the key's file states its own digest, so that a change of it is seen without
+    /// the shares; one from before 0103 A24 states none.
+    pub key_stated: bool,
 }
 
 impl Sealed {
@@ -404,11 +409,20 @@ impl Sealed {
             )
             .context("sealed manifest")?,
         )?;
-        let key = SealedKey::decode(&std::fs::read(dir.join(KEY_FILE))?)?;
+        let sealed = std::fs::read(dir.join(KEY_FILE))
+            .with_context(|| format!("the backup's {KEY_FILE}"))?;
+        let sealed = cbor::decode(&sealed).with_context(|| format!("the backup's {KEY_FILE}"))?;
+        let key =
+            SealedKey::from_value(&sealed).with_context(|| format!("the backup's {KEY_FILE}"))?;
         if key.context != manifest.context {
             bail!("the sealed key is for another backup");
         }
-        Ok(Self { dir, manifest, key })
+        Ok(Self {
+            dir,
+            manifest,
+            key,
+            key_stated: SealedKey::states_digest(&sealed),
+        })
     }
 
     /// The path of the sealed key, for `backup-key unseal` and `reseal`.
@@ -449,11 +463,20 @@ impl Sealed {
             .iter()
             .find(|t| t.schema == schema && t.table == table)
             .with_context(|| format!("the backup holds no {schema}.{table}"))?;
-        let file = std::fs::File::open(self.dir.join(&t.file))
-            .with_context(|| format!("the backup's {}", t.file))?;
         Ok(key.open_chunks(
             &aad(&self.manifest.context, schema, table),
-            std::io::BufReader::new(file),
+            std::io::BufReader::new(self.stored(t)?.file),
         ))
+    }
+
+    /// The file of `table`, one of the manifest's, sealed as it is, with the digest the
+    /// manifest states for it.
+    ///
+    /// # Errors
+    ///
+    /// A file that does not open, or one the manifest states no digest for though it states
+    /// others'.
+    pub(crate) fn stored(&self, table: &Table) -> Result<Stored<'_>> {
+        Stored::open(&self.dir, table, self.manifest.digests.as_ref())
     }
 }

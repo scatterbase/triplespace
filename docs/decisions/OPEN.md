@@ -38,10 +38,12 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0006 A78](0006-log-integrity-and-erasure.md#a78-a-move-keeps-no-copy-of-its-pages-text) | 2026-12-29 | A move keeps no copy of its page's text |
 | [0006 A79](0006-log-integrity-and-erasure.md#a79-the-takedown-of-a-mirrored-entity-reaches-a-tenants-entity-source) | 2026-12-29 | The takedown of a mirrored entity reaches a tenant's entity source |
 | [0006 A81](0006-log-integrity-and-erasure.md#a81-how-the-basis-of-an-erasure-is-found-withheld-and-accounted-for) | 2026-12-30 | How the basis of an erasure is found, withheld and accounted for |
+| [0006 A83](0006-log-integrity-and-erasure.md#a83-how-a-lost-record-is-told-from-a-compacted-one-and-what-stops-for-it) | 2026-12-31 | How a lost record is told from a compacted one, and what stops for it |
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0008 A59](0008-namespaces-and-document-pages.md#a59-an-import-leaves-out-a-page-whose-hidden-text-it-would-write-again-and-passes-over-a-files-uploads) | 2026-12-30 | An import leaves out a page whose hidden text it would write again, and passes over a file's uploads |
 | [0008 A60](0008-namespaces-and-document-pages.md#a60-an-import-tells-a-revision-by-its-second-and-by-that-alone-where-its-text-was-erased) | 2026-12-30 | An import tells a revision by its second, and by that alone where its text was erased |
 | [0009 A17](0009-keyed-entity-types-and-domain.md#a17-only-same-as-with-a-keyword-or-notation-is-refused) | 2026-11-20 | Only `same-as` with a keyword or notation is refused |
+| [0009 A19](0009-keyed-entity-types-and-domain.md#a19-the-lock-of-the-instances-log-is-what-a-surrogate-is-given-under) | 2026-12-31 | The lock of the instance's `log` is what a surrogate is given under |
 | [0010 A49](0010-site-ui.md#a49-the-compare-form-and-the-diff-views-the-calls-made-building-them) | 2026-11-04 | The compare form and the diff views: the calls made building them |
 | [0010 A50](0010-site-ui.md#a50-a-document-pages-tabs-its-about-panel-and-its-format-selector-the-calls-made-building-them) | 2026-11-05 | A document page's tabs, its About panel and its Format selector: the calls made building them |
 | [0010 A53](0010-site-ui.md#a53-name-tombstones-and-renameuser-the-calls-made-building-them) | 2026-11-07 | Name tombstones and `renameuser`: the calls made building them |
@@ -87,6 +89,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A133](0013-postgres-storage.md#a133-while-a-rebuild-has-not-finished-the-views-nothing-is-served-from-them-and-nothing-works-on-them) | 2026-12-30 | While a rebuild has not finished the views, nothing is served from them and nothing works on them |
 | [0013 A134](0013-postgres-storage.md#a134-a-rebuild-waits-for-what-was-open-before-it-and-calls-the-views-whole-only-where-none-is-behind-the-log) | 2026-12-30 | A rebuild waits for what was open before it, and calls the views whole only where none is behind the log |
 | [0013 A135](0013-postgres-storage.md#a135-the-mark-of-a-restore-is-the-restores-to-take-away) | 2026-12-30 | The mark of a restore is the restore's to take away |
+| [0013 A137](0013-postgres-storage.md#a137-the-database-settles-one-time-for-each-transaction-after-the-newest-record-and-not-past-its-own-clock) | 2026-12-31 | The database settles one time for each transaction, after the newest record and not past its own clock |
 | [0014 A36](0014-caches-and-search.md#a36-every-public-answer-carries-its-tenants-tag-and-the-pages-it-lists) | 2026-12-08 | Every public answer carries its tenant's tag, and the pages it lists |
 | [0014 A38](0014-caches-and-search.md#a38-how-l0-learns-of-a-change) | 2026-12-08 | How L0 learns of a change |
 | [0014 A39](0014-caches-and-search.md#a39-the-l0-epoch) | 2026-12-08 | The L0 epoch |
@@ -154,6 +157,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0034 A19](0034-frontend-stack.md#a19-the-vite-dev-server-servervite-and-webvite) | 2026-11-15 | The Vite dev server: `server.vite` and `web.vite` |
 | [0034 A20](0034-frontend-stack.md#a20-the-headers-search-box-suggests-on-codexs-lookup) | 2026-11-15 | The header's search box suggests, on Codex's Lookup |
 | [0035 A17](0035-adopting-a-wikibase.md#a17-an-adoption-run-again-writes-nothing-back-that-was-erased-here) | 2026-12-30 | An adoption run again writes nothing back that was erased here |
+| [0035 A18](0035-adopting-a-wikibase.md#a18-an-erased-thread-is-known-as-a-jobs-by-the-time-between-the-jobs-start-and-its-end) | 2026-12-31 | An erased thread is known as a job's by the time between the job's start and its end |
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
 | [0039 A26](0039-files-and-media.md#a26-an-erased-tenants-blob-scope-goes-whole) | 2026-12-19 | An erased tenant's blob scope goes whole |
@@ -228,6 +232,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0103 A13](0103-export-transfer-and-backup.md#a13-a-bundle-says-what-it-holds-and-no-table-is-held-whole) | 2026-11-13 | A bundle says what it holds, and no table is held whole |
 | [0103 A19](0103-export-transfer-and-backup.md#a19-an-export-is-held-to-the-logs-root-and-a-restore-freezes-what-was-frozen) | 2026-12-27 | An export is held to the log's root, and a restore freezes what was frozen |
 | [0103 A22](0103-export-transfer-and-backup.md#a22-a-bundle-says-how-often-each-partition-was-signed) | 2026-12-27 | A bundle says how often each partition was signed |
+| [0103 A24](0103-export-transfer-and-backup.md#a24-a-backup-is-on-the-disk-when-it-says-it-is-whole-and-is-not-restored-short-of-records-unasked) | 2026-12-31 | A backup is on the disk when it says it is whole, and is not restored short of records unasked |
 | [0104 A21](0104-batches-and-the-job-runner.md#a21-a-revert-puts-back-no-hidden-text-or-state) | 2026-12-30 | A revert puts back no hidden text or state |
 | [0104 A22](0104-batches-and-the-job-runner.md#a22-a-revert-deletes-an-entity-only-where-the-job-created-it) | 2026-12-30 | A revert deletes an entity only where the job created it |
 | [0104 A23](0104-batches-and-the-job-runner.md#a23-a-reverts-edits-need-edit-and-a-key-moves-nothing-back-that-its-grants-do-not-cover) | 2026-12-30 | A revert's edits need `edit`, and a key moves nothing back that its grants do not cover |
@@ -396,6 +401,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0006 Q8](0006-log-integrity-and-erasure.md) | Prior-use acknowledgments for each term | Whether they eventually move from the attestation into a log-level check shared by both products. |
 | [0006 Q9](0006-log-integrity-and-erasure.md) | An authority that itself holds personal data | Nothing erases an `erase` record's `basis` (A81), so a name typed into the authority reference, where a ticket number was meant, stays in the log for good. |
 | [0006 Q10](0006-log-integrity-and-erasure.md) | The basis is outside what is signed | The instance's signature (08 §8.3) and an actor's (01 §2.4) are over the content and the comment, so on an `erase` record they vouch for what was erased and not for why. |
+| [0006 Q11](0006-log-integrity-and-erasure.md) | A loss that was accepted | Nothing in the log says that a lost record is known to be lost (A83). |
 | [0007 Q2](0007-actor-identity.md) | Issuers in RDF | Whether actor nodes should carry their issuer explicitly, for example `scatter:issuedBy`, or leave consumers to infer it from the IRI template. |
 | [0007 Q3](0007-actor-identity.md) | Linking beyond Wikimedia | Other identity providers, such as ORCID, would need their own proof of control. |
 | [0007 Q4](0007-actor-identity.md) | Links between two foreign accounts | Whether a user may link, say, a Wikidata account and a Miraheze account without either being local. |
@@ -414,7 +420,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0013 Q4](0013-postgres-storage.md) | Statement rows for the local graph | Whether `statement_assertion` should also index property and rank for every local statement, so that per-property views of large local entities can be paged in SQL instead of from the blob. |
 | [0013 Q8](0013-postgres-storage.md) | Partition count at farm scale | and whether small tenants share physical child tables (0018 Q1). |
 | [0013 Q9](0013-postgres-storage.md) | The addressing projection's role | §7 runs it under the notifier's role because it writes to `private`; whether `ops.projection_state` should record its position like the others, or `private.inbox` should carry its own high-water mark, is an implementatio… |
-| [0013 Q14](0013-postgres-storage.md) | A rebuild after the clock has stepped back | A rebuild orders the records of different partitions by append time (A116), which is the clock of the server that wrote each. |
 | [0014 Q1](0014-caches-and-search.md) | TTL ceilings and `s-maxage` | in §4 and §6 are starting values. |
 | [0014 Q2](0014-caches-and-search.md) | Analysis configuration | Whether to vendor CirrusSearch's per-language analyzer settings, which are extensive and depend on plugins, or start from OpenSearch's built-in language analyzers and grow. |
 | [0014 Q3](0014-caches-and-search.md) | `statement_keywords` scope | Which properties are indexed for `haswbstatement:` at Wikidata scale; indexing all of them is what makes that field large. |

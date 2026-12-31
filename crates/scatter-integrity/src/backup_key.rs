@@ -61,6 +61,9 @@ pub enum BackupKeyError {
     /// A sealed key's encoding is wrong.
     #[error("sealed key: {0}")]
     Encoding(&'static str),
+    /// A sealed key is not the one that was written: it is not what its own digest says.
+    #[error("sealed key: it is cut short or changed, by the digest it states of itself")]
+    Changed,
     /// The holder's public key agreed no secret (a low-order point).
     #[error("the key agreed no secret")]
     NotContributory,
@@ -454,6 +457,59 @@ impl ChunkSealer<'_> {
     }
 }
 
+/// Reads a chunk's 4-byte length; `None` at a clean end of the stream.
+fn chunk_length(sealed: &mut impl std::io::Read) -> Result<Option<u32>, BackupKeyError> {
+    let mut len = [0u8; 4];
+    let mut got = 0;
+    while got < 4 {
+        match sealed.read(&mut len[got..]) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(BackupKeyError::Open),
+        }
+    }
+    match got {
+        0 => Ok(None),
+        4 => Ok(Some(u32::from_be_bytes(len))),
+        _ => Err(BackupKeyError::Open),
+    }
+}
+
+/// Reads a sealed chunk of the length stated for it.
+fn sealed_chunk(sealed: &mut impl std::io::Read, len: u32) -> Result<Vec<u8>, BackupKeyError> {
+    // No chunk is longer than a sealed [`CHUNK`]: a longer length is not one this
+    // wrote, and is not worth allocating for.
+    let len = usize::try_from(len).map_err(|_| BackupKeyError::Open)?;
+    if len > CHUNK + NONCE + 16 {
+        return Err(BackupKeyError::Open);
+    }
+    let mut chunk = vec![0; len];
+    sealed
+        .read_exact(&mut chunk)
+        .map_err(|_| BackupKeyError::Open)?;
+    Ok(chunk)
+}
+
+/// Walks a sealed stream without its key and counts its chunks: that there is one, and that
+/// each is there as long as it says (0103 A24). A stream cut at the end of a chunk, or a
+/// chunk changed, does not show until it is opened.
+///
+/// # Errors
+///
+/// [`BackupKeyError::Open`] for a stream that ends inside a chunk or holds none.
+pub fn chunks(mut sealed: impl std::io::Read) -> Result<usize, BackupKeyError> {
+    let mut n = 0;
+    while let Some(len) = chunk_length(&mut sealed)? {
+        sealed_chunk(&mut sealed, len)?;
+        n += 1;
+    }
+    if n == 0 {
+        return Err(BackupKeyError::Open);
+    }
+    Ok(n)
+}
+
 /// Opens a sealed stream a chunk at a time: see [`DataKey::open_chunks`].
 #[allow(missing_debug_implementations)] // it holds the key
 pub struct ChunkOpener<'k, R> {
@@ -467,25 +523,6 @@ pub struct ChunkOpener<'k, R> {
 }
 
 impl<R: std::io::Read> ChunkOpener<'_, R> {
-    /// Reads a 4-byte length; `None` at a clean end of the stream.
-    fn length(&mut self) -> Result<Option<u32>, BackupKeyError> {
-        let mut len = [0u8; 4];
-        let mut got = 0;
-        while got < 4 {
-            match self.sealed.read(&mut len[got..]) {
-                Ok(0) => break,
-                Ok(n) => got += n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => return Err(BackupKeyError::Open),
-            }
-        }
-        match got {
-            0 => Ok(None),
-            4 => Ok(Some(u32::from_be_bytes(len))),
-            _ => Err(BackupKeyError::Open),
-        }
-    }
-
     /// The next chunk's plaintext; `None` after the last.
     ///
     /// # Errors
@@ -497,19 +534,10 @@ impl<R: std::io::Read> ChunkOpener<'_, R> {
         }
         let len = match self.next_len.take() {
             Some(len) => len,
-            None => self.length()?.ok_or(BackupKeyError::Open)?,
+            None => chunk_length(&mut self.sealed)?.ok_or(BackupKeyError::Open)?,
         };
-        // No chunk is longer than a sealed [`CHUNK`]: a longer length is not one this
-        // wrote, and is not worth allocating for.
-        let len = usize::try_from(len).map_err(|_| BackupKeyError::Open)?;
-        if len > CHUNK + NONCE + 16 {
-            return Err(BackupKeyError::Open);
-        }
-        let mut chunk = vec![0; len];
-        self.sealed
-            .read_exact(&mut chunk)
-            .map_err(|_| BackupKeyError::Open)?;
-        self.next_len = self.length()?;
+        let chunk = sealed_chunk(&mut self.sealed, len)?;
+        self.next_len = chunk_length(&mut self.sealed)?;
         let last = self.next_len.is_none();
         let plain = self
             .key
@@ -653,6 +681,15 @@ pub fn seal_new(set: &KeySet, context: &str) -> Result<(DataKey, SealedKey), Bac
     Ok((key, sealed))
 }
 
+/// The key a sealed key's CBOR states its digest under.
+const DIGEST: &str = "sha256";
+
+/// The SHA-256 of the encoding of `pairs` as a map.
+fn digest_of(pairs: &[(Value, Value)]) -> Option<[u8; 32]> {
+    let bytes = cbor::encode(&Value::map(pairs.to_vec())).ok()?;
+    Some(Sha256::digest(bytes).into())
+}
+
 impl SealedKey {
     /// The share sealed to `secret`'s key, opened.
     ///
@@ -749,10 +786,13 @@ impl SealedKey {
     }
 
     /// The CBOR a backup carries: `{"context", "threshold", "shares": [{"key", "epk",
-    /// "sealed"}, …]}`.
+    /// "sealed"}, …], "sha256"}`. The last is the SHA-256 of the encoding of the rest: a
+    /// share that is damaged is otherwise found out by its holder alone, on the day it is
+    /// needed (0103 A24). It stands in the file, and not beside it, so that a reseal
+    /// replaces the two as one.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        Value::map(vec![
+        let mut pairs = vec![
             (Value::text("context"), Value::text(&self.context)),
             (
                 Value::text("threshold"),
@@ -773,16 +813,34 @@ impl SealedKey {
                         .collect(),
                 ),
             ),
-        ])
+        ];
+        let digest = digest_of(&pairs).expect("text, numbers and bytes encode");
+        pairs.push((Value::text(DIGEST), Value::Bytes(digest.to_vec())));
+        Value::map(pairs)
+    }
+
+    /// Whether `v`, a sealed key's value, states its digest: one written before 0103 A24
+    /// does not, and a change to it shows only where it no longer reads.
+    #[must_use]
+    pub fn states_digest(v: &Value) -> bool {
+        v.get(DIGEST).is_some()
     }
 
     /// From [`SealedKey::to_value`]'s form.
     ///
     /// # Errors
     ///
-    /// [`BackupKeyError::Encoding`].
+    /// [`BackupKeyError::Encoding`], or [`BackupKeyError::Changed`].
     pub fn from_value(v: &Value) -> Result<Self, BackupKeyError> {
         let bad = BackupKeyError::Encoding;
+        if let (Some(stated), Value::Map(pairs)) = (v.get(DIGEST), v) {
+            let rest = pairs.iter().filter(|(k, _)| !k.text_eq(DIGEST));
+            let rest: Vec<_> = rest.cloned().collect();
+            let found = digest_of(&rest).ok_or(BackupKeyError::Changed)?;
+            if stated.as_bytes() != Some(&found) {
+                return Err(BackupKeyError::Changed);
+            }
+        }
         let context = v
             .get("context")
             .and_then(Value::as_text)
@@ -960,6 +1018,36 @@ mod tests {
         }
     }
 
+    // 0103 A24: a sealed key that was changed anywhere, its shares included, does not read;
+    // one that states no digest, as they were written before, does.
+    #[test]
+    fn a_changed_sealed_key_does_not_read() {
+        let (_, keys) = holders(2);
+        let set = KeySet::new(keys, 2).unwrap();
+        let (_, sealed) = seal_new(&set, "backup:1").unwrap();
+        let whole = sealed.encode().unwrap();
+        for at in 0..whole.len() {
+            let mut changed = whole.clone();
+            changed[at] ^= 1;
+            // The name the digest stands under may be what changed, and nothing else then is.
+            let read = SealedKey::decode(&changed);
+            assert!(read.is_err() || read.as_ref() == Ok(&sealed), "byte {at}");
+        }
+        let share = whole.windows(6).position(|w| w == b"sealed").unwrap() + 20;
+        let mut changed = whole.clone();
+        changed[share] ^= 1;
+        assert_eq!(SealedKey::decode(&changed), Err(BackupKeyError::Changed));
+        let v = cbor::decode(&whole).unwrap();
+        assert!(SealedKey::states_digest(&v));
+        let Value::Map(mut pairs) = v else {
+            panic!("a map");
+        };
+        pairs.retain(|(k, _)| !k.text_eq(DIGEST));
+        let before = Value::Map(pairs);
+        assert!(!SealedKey::states_digest(&before));
+        assert_eq!(SealedKey::from_value(&before).unwrap(), sealed);
+    }
+
     // 0103 A3: any k of the n keys restore; fewer do not.
     #[test]
     fn any_k_of_n_restore_and_fewer_do_not() {
@@ -1092,6 +1180,13 @@ mod tests {
             key.decrypt_chunks(b"t", &swapped).unwrap_err(),
             BackupKeyError::Open
         );
+        // Without the key the chunks are walked: one cut short shows, and what only their
+        // sealing binds, a cut between two of them, does not (0103 A24).
+        assert_eq!(chunks(sealed.as_slice()).unwrap(), 3);
+        assert_eq!(chunks(&sealed[..second]).unwrap(), 2);
+        for cut in [0, 3, 4, second - 1, second + 2, sealed.len() - 1] {
+            assert_eq!(chunks(&sealed[..cut]).unwrap_err(), BackupKeyError::Open);
+        }
         // Trailing bytes after the last chunk.
         let mut longer = sealed.clone();
         longer.extend([0, 0, 0, 0]);

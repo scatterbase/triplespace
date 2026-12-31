@@ -120,6 +120,20 @@ pub trait Backend: Send + Sync {
     /// Abandons it.
     fn rollback(&self, cx: Self::Cx) -> impl Future<Output = Result<(), ProjectionError>> + Send;
 
+    /// Marks where the unit of work stands, for [`Self::undo`] to go back to, in place of
+    /// the mark before it.
+    fn save(&self, cx: &mut Self::Cx) -> impl Future<Output = Result<(), ProjectionError>> + Send;
+
+    /// Takes back what the unit of work did since [`Self::save`], after a projection failed
+    /// with `message`, so that it can go on. `false`, with nothing taken back, where the
+    /// failure is the storage's and not about the record being applied, such as a full disk:
+    /// the next record would meet it too.
+    fn undo(
+        &self,
+        cx: &mut Self::Cx,
+        message: &str,
+    ) -> impl Future<Output = Result<bool, ProjectionError>> + Send;
+
     /// The applied offset of a projection on a partition; 0 when none.
     fn applied(
         &self,

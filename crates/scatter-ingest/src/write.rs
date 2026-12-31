@@ -160,9 +160,11 @@ pub struct Parts<'a> {
 }
 
 /// Verifies a client signature against the canonical bytes of the parts about to be
-/// appended, as `actor`'s own key in force at `now` (01 §2.4; 0015 §1): for any record a
-/// client composed, an entity write's or a log event's (0122 A18). The caller then adds
-/// the signature's [`ClientSignature::to_value`] to the attestation as `signature`.
+/// appended, as `actor`'s own key in force at the time the record takes, `now` being the
+/// time asked for ([`IngestStore::time`]; 01 §2.4; 0015 §1): for any record a client
+/// composed, an entity write's or a log event's (0122 A18). The caller holds the partition,
+/// and then adds the signature's [`ClientSignature::to_value`] to the attestation as
+/// `signature`.
 ///
 /// # Errors
 ///
@@ -257,7 +259,8 @@ pub struct Request {
     /// The key must have no record in the partition: what a base in a mirror's range
     /// asserts of the local partition (0006 §8, A45). Checked in the unit of work.
     pub base_absent: bool,
-    /// `appended_at`, µs since the epoch.
+    /// The writer's clock, µs since the epoch: the `appended_at` it asks for
+    /// ([`IngestStore::time`]). What must equal the record's time is taken from the record.
     pub now: u64,
     /// The inline fan-out budget.
     pub budget: Budget,
@@ -367,11 +370,60 @@ pub async fn append_projected<S: IngestStore>(
     Ok((record, inline))
 }
 
-/// The header key of a subject: the entity ID, or a keyed entity's surrogate, minted and
-/// recorded in the instance `log` when it has none yet. The mapping record is projected
-/// inline, so the resolution projection finds the surrogate in the same unit of work. A
+/// The type and key of an entity whose header key is a surrogate: a keyed one's (0009 §7). A
 /// source's entity is in the colon shape but needs no surrogate (0078 §2): its key is
 /// its ID, as `WDQ42`'s is; `registry` is the tenant's table of names that says so.
+fn numbered<'i>(
+    id: &'i EntityId,
+    registry: &Registry,
+) -> Result<Option<(&'i str, &'i str)>, IngestError> {
+    if id.form() != IdForm::Keyed || registry.parse_foreign_id(id.as_str()).is_ok() {
+        return Ok(None);
+    }
+    id.keyed_parts()
+        .map(Some)
+        .ok_or_else(|| IngestError::Store("a keyed ID has a type".into()))
+}
+
+/// The instance's `log`, which holds the surrogate mapping.
+async fn instance_log<S: IngestStore>(store: &S, cx: &mut S::Cx) -> Result<u64, IngestError> {
+    store
+        .partition(cx, "", "log")
+        .await?
+        .ok_or_else(|| IngestError::NoPartition {
+            tenant: String::new(),
+            graph: "log".into(),
+        })
+}
+
+/// Keeps others from numbering a keyed entity until the unit of work ends, where one of
+/// `ids` has no surrogate yet. A unit of work that appends before it comes to the entity
+/// calls this first: its records are all dated by its first append (03 §2.1), and a number
+/// that another recorded in between would be later than what is written under it.
+///
+/// # Errors
+///
+/// When the store fails.
+pub async fn hold_numbers<S: IngestStore>(
+    store: &S,
+    cx: &mut S::Cx,
+    ids: &[&EntityId],
+    registry: &Registry,
+) -> Result<(), IngestError> {
+    for id in ids {
+        if let Some((keyed_type, key)) = numbered(id, registry)?
+            && store.surrogate(cx, keyed_type, key).await?.is_none()
+        {
+            let log = instance_log(store, cx).await?;
+            return store.lock_partition(cx, log).await;
+        }
+    }
+    Ok(())
+}
+
+/// The header key of a subject: the entity ID, or a keyed entity's surrogate, minted and
+/// recorded in the instance `log` when it has none yet. The mapping record is projected
+/// inline, so the resolution projection finds the surrogate in the same unit of work.
 pub async fn key_for<S: IngestStore>(
     store: &S,
     pipeline: &Pipeline<S>,
@@ -381,12 +433,15 @@ pub async fn key_for<S: IngestStore>(
     now: u64,
     registry: &Registry,
 ) -> Result<String, IngestError> {
-    if id.form() != IdForm::Keyed || registry.parse_foreign_id(id.as_str()).is_ok() {
+    let Some((keyed_type, key)) = numbered(id, registry)? else {
         return Ok(id.as_str().to_string());
+    };
+    if let Some(n) = store.surrogate(cx, keyed_type, key).await? {
+        return Ok(format!("{keyed_type}#{n}"));
     }
-    let (keyed_type, key) = id
-        .keyed_parts()
-        .ok_or_else(|| IngestError::Store("a keyed ID has a type".into()))?;
+    // Asked again once nobody else can be numbering it.
+    let log = instance_log(store, cx).await?;
+    store.lock_partition(cx, log).await?;
     if let Some(n) = store.surrogate(cx, keyed_type, key).await? {
         return Ok(format!("{keyed_type}#{n}"));
     }
@@ -394,14 +449,6 @@ pub async fn key_for<S: IngestStore>(
         .next_id(cx, "", &Sequence::Surrogate(keyed_type.to_string()))
         .await?;
     let surrogate = format!("{keyed_type}#{n}");
-    let instance_log =
-        store
-            .partition(cx, "", "log")
-            .await?
-            .ok_or_else(|| IngestError::NoPartition {
-                tenant: String::new(),
-                graph: "log".into(),
-            })?;
     let content = serde_json::json!({"keyed_type": keyed_type, "surrogate": n, "key": key});
     let logid = store.next_id(cx, "", &Sequence::Log).await?;
     let draft = Draft {
@@ -418,7 +465,7 @@ pub async fn key_for<S: IngestStore>(
         )
         .map_err(|e| e.to_string())?,
     };
-    append_projected(store, pipeline, cx, instance_log, draft, Budget::NONE).await?;
+    append_projected(store, pipeline, cx, log, draft, Budget::NONE).await?;
     Ok(surrogate)
 }
 

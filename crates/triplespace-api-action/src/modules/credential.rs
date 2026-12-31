@@ -451,9 +451,9 @@ pub async fn issuer(ctx: &mut Ctx) -> Result<Stored, ApiError> {
     let mut methods = Vec::new();
     for actor in members {
         for key in queries::actors::signing_keys(ctx.db(), tenant, &actor).await? {
-            let in_force = now >= key.valid_from
-                && key.valid_until.is_none_or(|t| now < t)
-                && key.revoked_at.is_none();
+            // A key is in force from its record on, which may be dated after this server's
+            // clock (0013 A136).
+            let in_force = key.valid_until.is_none_or(|t| now < t) && key.revoked_at.is_none();
             if in_force && let Some(m) = method(&registry, &key) {
                 methods.push(m);
             }

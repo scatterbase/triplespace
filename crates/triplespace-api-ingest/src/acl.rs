@@ -19,7 +19,8 @@
 //! a part of the one it read says which that was ([`AclWrite::over`]); [`write()`] takes the
 //! lock of the target's partition, reads again and refuses where another was written since
 //! (0023 A29). One that holds the unit of work already reads under that lock
-//! ([`current_to_write`]).
+//! ([`current_to_write`]). A page's ACL is written under the lock of `pages` as well
+//! ([`lock()`]).
 //!
 //! **A suppression is marked** `suppress: true` in the record's attestation map: the ACL
 //! written, or for a retirement the one retired, restricts to the tenant's suppression
@@ -70,8 +71,9 @@ pub enum AclWriteError {
     /// The target's ACL is no longer the one the new one was made from ([`Over::Read`]).
     #[error("the restrictions of {0} were changed meanwhile")]
     Changed(String),
-    /// A page or another reservation has taken the title to be reserved since the writer
-    /// read that it was free ([`AclWrite::reserve`]; 09 §4.8; 0023 A33).
+    /// A page or another reservation has taken the title to be reserved
+    /// ([`AclWrite::reserve`]; 09 §4.8; 0023 A33), or the one an undeleted page comes back
+    /// to (09 §6.2), since the writer read that it was free.
     #[error("the title was taken meanwhile")]
     TitleTaken,
     /// The store refused.
@@ -184,8 +186,43 @@ async fn partition_of(
         .ok_or_else(|| format!("no `{graph}` partition for `{owner}`"))
 }
 
+/// Takes the locks an ACL of `target` is written under: the partition its records are in,
+/// and for a page the tenant's `pages` after it (03 §9.10). A page's ACL frees its title or
+/// takes it, and so does what is written to `pages`; each is dated by its own unit of work
+/// (03 §2.1), so the two must not run at once, or a page made at the title of one that is
+/// being deleted would be dated before the deletion, and no rebuild could make it.
+///
+/// [`write()`] and [`current_to_write`] take them. A unit of work that appends anything
+/// before it writes the ACL calls this first, since its first append dates all of it.
+///
+/// # Errors
+///
+/// The database's, or a target whose partition does not exist.
+pub async fn lock(
+    store: &PgIngest,
+    cx: &mut PgCx,
+    tenant: &str,
+    target: &Target,
+) -> Result<u64, String> {
+    let partition = partition_of(store, cx, tenant, target).await?;
+    let pages = match target {
+        Target::Page(_) => store
+            .partition(cx, tenant, "pages")
+            .await
+            .map_err(|e| e.to_string())?,
+        _ => None,
+    };
+    for p in [Some(partition), pages].into_iter().flatten() {
+        store
+            .lock_partition(cx, p)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(partition)
+}
+
 /// The target's current ACL, for a writer that makes the new one from it in this unit of
-/// work: under the lock of the partition its records are in, so that no other ACL of the
+/// work: under the locks an ACL is written under ([`lock()`]), so that no other ACL of the
 /// target is written before the unit commits.
 ///
 /// # Errors
@@ -197,11 +234,7 @@ pub async fn current_to_write(
     tenant: &str,
     target: &Target,
 ) -> Result<Option<Acl>, String> {
-    let partition = partition_of(store, cx, tenant, target).await?;
-    store
-        .lock_partition(cx, partition)
-        .await
-        .map_err(|e| e.to_string())?;
+    lock(store, cx, tenant, target).await?;
     current(cx, tenant, target).await
 }
 
@@ -250,13 +283,9 @@ pub async fn write(
             acl.target = w.target.clone();
         }
     }
-    let partition = partition_of(store, cx, tenant, &w.target)
+    let partition = lock(store, cx, tenant, &w.target)
         .await
         .map_err(AclWriteError::Store)?;
-    store
-        .lock_partition(cx, partition)
-        .await
-        .map_err(store_err)?;
     let existing = current(cx, tenant, &w.target)
         .await
         .map_err(AclWriteError::Store)?;
@@ -327,7 +356,14 @@ pub async fn write(
     };
     let (record, _) = append_projected(store, pipeline, cx, partition, draft, Budget::NONE)
         .await
-        .map_err(store_err)?;
+        .map_err(|e| {
+            // The index of live titles, which a page that comes back is in again.
+            if e.to_string().contains("page_title") {
+                AclWriteError::TitleTaken
+            } else {
+                store_err(e)
+            }
+        })?;
     // The reservation holds its title from here, or is not written. The log would otherwise
     // keep one that never held it, which a rebuild may meet before the page that did, by the
     // times of the two records, and could then not make that page (03 §6.1).

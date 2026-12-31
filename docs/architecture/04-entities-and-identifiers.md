@@ -183,13 +183,13 @@ Upstream items can be key-mapped onto any keyed type; the mapping is in [05](05-
 
 ### 3.4 Log keys are surrogates
 
-*Sources: [0009](../decisions/0009-keyed-entity-types-and-domain.md) §7; [0017](../decisions/0017-entity-id-grammar.md) §3; [0048](../decisions/0048-notation.md) §1; [0110](../decisions/0110-remote-pages-and-revisions.md) A8; [0110](../decisions/0110-remote-pages-and-revisions.md) A9.*
+*Sources: [0009](../decisions/0009-keyed-entity-types-and-domain.md) §7, A19; [0017](../decisions/0017-entity-id-grammar.md) §3; [0048](../decisions/0048-notation.md) §1; [0110](../decisions/0110-remote-pages-and-revisions.md) A8; [0110](../decisions/0110-remote-pages-and-revisions.md) A9.*
 
 A domain name can be personal data: a person's own name registered as a domain, for example. A log header key survives erasure ([0006](../decisions/0006-log-integrity-and-erasure.md) §3, §7), so a key must not be the domain name itself. A hash of the name is no better, because domain names can be enumerated from zone files and any hash can be checked against them.
 
 **Each present keyed entity gets a surrogate for log headers.** The rules are:
 
-- The instance mints the surrogates in sequence, one per keyed type, the first time a key is written to. The allocation happens in the appending transaction, under an advisory lock on `(keyed_type, key)`, so two writers meeting a new key cannot mint two surrogates for it; a bulk job reserves a block of surrogates up front, as it reserves ID blocks ([05](05-providers-and-ingest.md) §3.5), so a key-mapped bootstrap of millions of keys is not millions of serialized appends.
+- The instance mints the surrogates in sequence, one per keyed type, the first time a key is written to. The allocation happens in the appending transaction, under the lock of the instance's `log`, where its record goes ([0009](../decisions/0009-keyed-entity-types-and-domain.md) A19; [03](03-storage-caches-and-search.md) §9.10), so two writers meeting a new key cannot mint two surrogates for it, and the second waits for the first to end; a bulk job reserves a block of surrogates up front, as it reserves ID blocks ([05](05-providers-and-ingest.md) §3.5), so a key-mapped bootstrap of millions of keys is not millions of serialized appends.
 - The mapping from surrogate to key is itself a log record, whose body can be erased. It is appended in the same transaction as the first record that uses the surrogate.
 - Change-set payloads refer to the entity by its key. They are in the body, which can be erased.
 - An index projected from the mapping records resolves keys to surrogates when a change set is appended.

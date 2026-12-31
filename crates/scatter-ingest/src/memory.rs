@@ -59,6 +59,8 @@ pub struct State {
     pub work: WorkQueue,
     /// Partitions by ID.
     pub partitions: BTreeMap<u64, Partition>,
+    /// The latest time any record was appended at, in any partition.
+    pub newest: u64,
     /// Sequences' last values.
     pub sequences: BTreeMap<(String, Sequence), u64>,
     /// `(tenant, entity, graph)` → cursor.
@@ -84,6 +86,8 @@ pub struct State {
 pub struct MemoryCx {
     /// The state as this unit sees it.
     pub state: State,
+    /// The state as it stood at the last [`Backend::save`].
+    saved: Option<State>,
 }
 
 impl MemoryCx {
@@ -346,7 +350,21 @@ impl Backend for MemoryIngest {
     async fn begin(&self) -> Result<MemoryCx, ProjectionError> {
         Ok(MemoryCx {
             state: self.state().clone(),
+            saved: None,
         })
+    }
+
+    async fn save(&self, cx: &mut MemoryCx) -> Result<(), ProjectionError> {
+        cx.saved = Some(cx.state.clone());
+        Ok(())
+    }
+
+    /// Every failure is the record's: memory has none of its own.
+    async fn undo(&self, cx: &mut MemoryCx, _message: &str) -> Result<bool, ProjectionError> {
+        if let Some(saved) = &cx.saved {
+            cx.state = saved.clone();
+        }
+        Ok(true)
     }
 
     async fn commit(&self, cx: MemoryCx) -> Result<(), ProjectionError> {
@@ -504,12 +522,18 @@ impl IngestStore for MemoryIngest {
             .ok_or_else(|| store(format!("no partition {partition:#x}")))
     }
 
+    /// The writer's clock, or the newest record's time where that is later.
+    async fn time(&self, cx: &mut MemoryCx, asked: u64) -> Result<u64, IngestError> {
+        Ok(asked.max(cx.state.newest))
+    }
+
     async fn append(
         &self,
         cx: &mut MemoryCx,
         partition: u64,
         draft: Draft,
     ) -> Result<Appended, IngestError> {
+        let at = self.time(cx, draft.appended_at).await?;
         let p = cx
             .state
             .partitions
@@ -517,9 +541,10 @@ impl IngestStore for MemoryIngest {
             .cloned()
             .ok_or_else(|| store(format!("no partition {partition:#x}")))?;
         let offset = p.records.len() as u64;
-        let record = draft.seal(partition, offset);
+        let record = draft.dated(at).seal(partition, offset);
         let leaf = record.leaf();
         index(&mut cx.state, &p, &record)?;
+        cx.state.newest = at;
         cx.state
             .partitions
             .get_mut(&partition)
@@ -528,6 +553,7 @@ impl IngestStore for MemoryIngest {
             .push(record);
         Ok(Appended {
             offset,
+            appended_at: Some(at),
             leaf,
             root: leaf,
         })

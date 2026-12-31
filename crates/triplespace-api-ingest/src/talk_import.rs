@@ -5,14 +5,15 @@
 //! thread writer as an import (14 §1.2).
 //!
 //! The adoption job writes entity and document page revisions, and the import job writes
-//! document pages (`crates/scatter-ingest`); this runs after either, in the same command
-//! or request, because the thread writer lives above the ingester (22 §1.2). A talk page
-//! is converted once: a page whose threads already carry its `imported_from.page` is
-//! skipped, wherever they are homed now, so a re-run converts nothing twice and brings
-//! back nothing that was erased of the first (0126 A67). A thread erased whole no longer
-//! says which page it came from, so a page whose threads all were is one the tenant does
-//! not know. An import converts it as one not seen before (0126 A67); an adoption leaves
-//! it where the thread was an earlier adoption's, and says so (0035 A17).
+//! document pages (`crates/scatter-ingest`); this runs once either has, before the job's
+//! finish record (0104 A8; 0035 A18), as work its host hands the job, because the thread
+//! writer lives above the ingester (22 §1.2). A talk page is converted once: a page whose
+//! threads already carry its `imported_from.page` is skipped, wherever they are homed now,
+//! so a re-run converts nothing twice and brings back nothing that was erased of the first
+//! (0126 A67). A thread erased whole no longer says which page it came from, so a page whose
+//! threads all were is one the tenant does not know. An import converts it as one not seen
+//! before (0126 A67); an adoption leaves it where the thread was an earlier adoption's, and
+//! says so (0035 A17).
 //!
 //! The home of a converted page is its subject's talk page: an actor target for `User
 //! talk:Name` ([`Target::Actor`], 0019 §1), and the subject page's ID for every other talk
@@ -513,19 +514,54 @@ async fn actor_key(
 /// Whether a thread that an earlier run converted was erased whole here, as an adoption asks
 /// for each talk page it does not know. An erased thread names neither its page nor its
 /// job, but its header keeps when it was appended, and an adoption, and an import, appends
-/// every record of a talk page at the time the job started. Where no such job came before,
-/// there is none to look for. Otherwise the tenant's `pages` partition is read once, and again only where an erasure
-/// followed.
+/// every record of a talk page between its start record and the event that closes it. A
+/// thread begun here while such a job ran and erased since counts as the job's, which
+/// leaves out a talk page too many and brings no erased text back. Where no such job came
+/// before, there is none to look for. Otherwise the tenant's `pages` partition is read
+/// once, and again only where an erasure followed.
+///
+/// 0035 §3 (A18).
 #[derive(Debug, Default)]
 struct ErasedThreads {
     any: bool,
-    /// When the tenant's earlier jobs of the kind started, once they were asked for.
-    starts: Option<Vec<u64>>,
+    /// From when to when the tenant's earlier jobs of the kind ran, once they were asked
+    /// for.
+    spans: Option<Vec<(u64, u64)>>,
     /// The records before this offset were looked at.
     through: Option<u64>,
 }
 
 impl ErasedThreads {
+    /// From when to when each earlier job of the kind ran, by its records' own times. A job
+    /// that nothing closed has no end, since it may have died at any of its writes.
+    async fn spans(
+        store: &PgIngest,
+        cx: &mut PgCx,
+        ctx: &TalkContext<'_>,
+    ) -> Result<Vec<(u64, u64)>, TalkError> {
+        let jobs = queries::jobs::conversions(cx, ctx.tenant, ctx.job).await?;
+        if jobs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some(events) = store.partition(cx, ctx.tenant, "log").await? else {
+            return Ok(Vec::new());
+        };
+        let offsets: Vec<u64> = jobs
+            .iter()
+            .flat_map(|j| [Some(j.0), j.1])
+            .flatten()
+            .collect();
+        let times = reads::times_at(cx, events, &offsets).await?;
+        let time = |offset: u64| times.get(&offset).copied();
+        Ok(jobs
+            .into_iter()
+            .map(|(start, end)| {
+                let end = end.and_then(time).unwrap_or(i64::MAX.unsigned_abs());
+                (time(start).unwrap_or(0), end)
+            })
+            .collect())
+    }
+
     /// Whether there is one, `ctx.job` being the run that asks. The caller holds the
     /// partition, so that no erasure lands between the answer and the write it is for.
     async fn any(
@@ -537,12 +573,12 @@ impl ErasedThreads {
         if self.any {
             return Ok(true);
         }
-        let starts = match self.starts.take() {
-            Some(starts) => starts,
-            None => queries::jobs::conversion_starts(cx, ctx.tenant, ctx.job).await?,
+        let spans = match self.spans.take() {
+            Some(spans) => spans,
+            None => Self::spans(store, cx, ctx).await?,
         };
-        let starts = self.starts.insert(starts);
-        if starts.is_empty() {
+        let spans = self.spans.insert(spans);
+        if spans.is_empty() {
             return Ok(false);
         }
         let Some(partition) = store.partition(cx, ctx.tenant, "pages").await? else {
@@ -553,7 +589,7 @@ impl ErasedThreads {
             None => true,
         };
         if erased_since {
-            self.any = reads::erased_at(cx, partition, PAYLOAD_THREAD, starts).await?;
+            self.any = reads::erased_within(cx, partition, PAYLOAD_THREAD, spans).await?;
         }
         self.through = Some(log::size(cx, partition).await?);
         Ok(self.any)
@@ -763,9 +799,9 @@ async fn write_thread(
 }
 
 /// Converts every talk page given, each in its own transaction. Pages are read from the
-/// dump a second time, after the job, so that every subject page and account the threads
-/// need is already there. A page whose write fails is deferred with the error, which is
-/// also written to stderr, and the rest go on.
+/// dump a second time, once the job has written the others, so that every subject page and
+/// account the threads need is already there. A page whose write fails is deferred with the
+/// error, which is also written to stderr, and the rest go on.
 pub async fn convert_all(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,

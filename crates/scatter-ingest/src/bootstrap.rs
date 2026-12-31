@@ -361,7 +361,7 @@ where
     let cx = if writers > 1 && store.concurrent_blocks() {
         // The job's start commits on its own, so that no block waits for it.
         store.commit(cx).await?;
-        let mut writer = Writers::new(store, pipeline, partition, writers);
+        let mut writer = Writers::new(store, pipeline, partition, writers, now);
         let mut block = Vec::with_capacity(batch);
         for prepared in items(prepare) {
             writer.progress().await?;
@@ -643,7 +643,9 @@ type Flight<'a> = Pin<Box<dyn Future<Output = Result<(), IngestError>> + Send + 
 ///
 /// Each block holds the partition beside the others before it is given its offsets (0013
 /// A132), so another writer's records come after every block in flight and before the next,
-/// which goes on from them.
+/// which goes on from them. Its time is settled there too, before it is sealed (0013 A137):
+/// after everything committed before it, the job's start among it, and no earlier than the
+/// blocks in flight, whose times were settled from the same clock and less of the log.
 ///
 /// Two blocks in flight never name the same subject, and a block with anything but a
 /// `put` waits for every earlier block: a block's projections read what earlier blocks
@@ -654,6 +656,8 @@ struct Writers<'a, S: IngestStore> {
     store: &'a S,
     pipeline: &'a Pipeline<S>,
     partition: u64,
+    /// The time the load asks for: when it began.
+    now: u64,
     /// The most blocks in flight at once.
     limit: usize,
     frontier: Frontier,
@@ -681,11 +685,18 @@ where
     S::Cx: Send,
     Pipeline<S>: Sync,
 {
-    fn new(store: &'a S, pipeline: &'a Pipeline<S>, partition: u64, writers: usize) -> Self {
+    fn new(
+        store: &'a S,
+        pipeline: &'a Pipeline<S>,
+        partition: u64,
+        writers: usize,
+        now: u64,
+    ) -> Self {
         Self {
             store,
             pipeline,
             partition,
+            now,
             limit: writers,
             frontier: Frontier::new(),
             next_offset: 0,
@@ -773,21 +784,24 @@ where
     }
 
     /// Begins a block's unit of work, holding the partition beside the blocks in flight, and
-    /// takes up the offsets and the tree where another writer left them. The blocks in
-    /// flight keep moving: a writer that waits for them is one this waits for.
-    async fn begin(&mut self, keys: Vec<String>) -> Result<(S::Cx, Beside), IngestError> {
+    /// takes up the offsets and the tree where another writer left them; with the time its
+    /// records take. The blocks in flight keep moving: a writer that waits for them is one
+    /// this waits for.
+    async fn begin(&mut self, keys: Vec<String>) -> Result<(S::Cx, Beside, u64), IngestError> {
         let (store, partition, end) = (self.store, self.partition, self.next_offset);
-        let (cx, found, frontier) = self
+        let now = self.now;
+        let (cx, found, frontier, at) = self
             .alongside(async move {
                 let mut c = store.begin().await?;
                 store.share_partition(&mut c, partition).await?;
+                let at = store.time(&mut c, now).await?;
                 let found = beside(store, &mut c, partition, end, &keys).await?;
                 let frontier = if found.size > end {
                     Some(store.frontier(&mut c, partition, found.size).await?)
                 } else {
                     None
                 };
-                Ok((c, found, frontier))
+                Ok((c, found, frontier, at))
             })
             .await?;
         if let Some(frontier) = frontier {
@@ -795,7 +809,7 @@ where
             self.next_offset = found.size;
             self.after_others = true;
         }
-        Ok((cx, found))
+        Ok((cx, found, at))
     }
 
     /// Page IDs from the sequence for the block's records whose content carries none
@@ -820,10 +834,11 @@ where
         Ok(pages.into_iter())
     }
 
-    /// Seals a block's records at the next offsets and folds their leaves into the frontier:
-    /// the records, and the tree nodes they complete.
+    /// Seals a block's records at the next offsets, dated `at`, and folds their leaves into
+    /// the frontier: the records, and the tree nodes they complete.
     fn seal(
         &mut self,
+        at: u64,
         block: Vec<Entry>,
         mut pages: impl Iterator<Item = u64>,
     ) -> (Vec<Record>, Vec<(u32, u64, Hash)>) {
@@ -834,7 +849,9 @@ where
                 if draft.page_id.is_none() {
                     draft.page_id = pages.next();
                 }
-                draft.seal_committed(self.partition, offset, commitment)
+                draft
+                    .dated(at)
+                    .seal_committed(self.partition, offset, commitment)
             })
             .collect();
         let mut nodes = Vec::with_capacity(records.len() * 2);
@@ -856,7 +873,7 @@ where
         let alone = waits_for_earlier(&block, &subjects, self.inflight.iter().map(|(_, s)| s));
         self.drain(if alone { 0 } else { self.limit - 1 }).await?;
         let pages = self.reserve_pages(&block).await?;
-        let (mut c, found) = self.begin(subjects.iter().cloned().collect()).await?;
+        let (mut c, found, at) = self.begin(subjects.iter().cloned().collect()).await?;
         let block = tally.kept(block, found);
         let store = self.store;
         if block.is_empty() {
@@ -864,7 +881,7 @@ where
         }
         let partition = self.partition;
         let start = self.next_offset;
-        let (records, nodes) = self.seal(block, pages);
+        let (records, nodes) = self.seal(at, block, pages);
         let end = self.next_offset;
         let index = self.dispatched;
         self.dispatched += 1;
@@ -903,7 +920,7 @@ where
                     return Ok(false);
                 }
                 store
-                    .advance_partition(&mut c, partition, start, end)
+                    .advance_partition(&mut c, partition, start, end, at)
                     .await?;
                 Ok::<_, IngestError>(true)
             }

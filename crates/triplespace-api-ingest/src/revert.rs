@@ -1353,8 +1353,11 @@ async fn undeletion_of<C: GenericClient + Partitions>(
             "no inverse for this deletion's target yet".into(),
         ));
     };
-    // The undeletion is made from the ACL as it stands and written over it.
-    store.lock_partition(cx, r.partition).await?;
+    // The undeletion is made from the ACL as it stands and written over it, and puts a page
+    // back at its title, which nobody takes meanwhile.
+    crate::acl::lock(store, cx, tenant, &target)
+        .await
+        .map_err(store_err)?;
     let Some((latest_offset, _)) = store.latest_for_key(cx, r.partition, &target.key()).await?
     else {
         return Ok(Inverse::Skip("the key has no record".into()));

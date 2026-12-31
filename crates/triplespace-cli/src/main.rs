@@ -163,9 +163,11 @@ enum Command {
     MediawikiDump(mediawiki_dump::MediawikiDump),
     /// Sign every partition's new head and unsigned full segments (0006 §6).
     Checkpoint(log_bundle::Checkpoint),
-    /// Write a bundle of the log (0006 §9.1, §9.2; 0103 §1).
+    /// Write a bundle of the log (0006 §9.1, §9.2; 0103 §1). One of a log that has lost
+    /// records is written to its end, and the command then names them and fails (0103 A24).
     Export(log_bundle::Export),
-    /// Verify a bundle (0006 §9.3).
+    /// Verify a bundle: that nothing in it is changed or lost, and that a backup has
+    /// everything a restore asks of it (0006 §9.3, A82).
     Verify(log_bundle::Verify),
     /// Check the blob store against the log: every file a record names is there, and
     /// with `--depth full` intact (0039 §14).
@@ -182,8 +184,9 @@ enum Command {
         #[command(subcommand)]
         command: logins::LoginsCommand,
     },
-    /// Replay every projection from the log.
-    Rebuild(status::Target),
+    /// Empty the views and replay every projection from the log. Refused, with nothing
+    /// changed, where the log has lost records, unless told to go on (0006 A83).
+    Rebuild(status::Rebuild),
 }
 
 #[derive(Debug, Subcommand)]

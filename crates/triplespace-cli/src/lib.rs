@@ -6,6 +6,7 @@
 pub mod accounts;
 pub mod adopt;
 pub mod adopt_pages;
+pub mod backup;
 pub mod backup_key;
 pub mod blobs;
 pub mod bootstrap;
@@ -27,6 +28,7 @@ pub mod key;
 pub mod lifecycle;
 pub mod log_bundle;
 pub mod logins;
+mod loss;
 pub mod mediawiki_dump;
 pub mod oauth_client;
 pub mod probe;

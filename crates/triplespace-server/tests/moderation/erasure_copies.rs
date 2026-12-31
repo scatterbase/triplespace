@@ -169,18 +169,20 @@ async fn verified_in(bundle: &Path, name: &str) -> Counted {
 
 async fn counted(bundle: &Path, name: Option<&str>) -> Counted {
     let mut out = Counted::default();
-    for (p, r) in log_bundle::verify(&log_bundle::Verify {
+    let check = || log_bundle::Verify {
         bundle: bundle.to_path_buf(),
         level: log_bundle::VerifyLevel::Bodies,
         records: false,
         keys: None,
         blobs: triplespace_cli::blobs::Depth::Presence,
         blob_dir: None,
-    })
-    .await
-    .unwrap()
-    {
+    };
+    // Nor in what a backup holds beside the log, and what is erased or withheld is not
+    // taken for lost (0006 A82).
+    log_bundle::run_verify(check()).await.unwrap();
+    for (p, r) in log_bundle::verify(&check()).await.unwrap() {
         assert!(r.is_clean(), "{}: {:?}", p.origin, r.problems);
+        assert_eq!(r.unjudged, 0, "{}", p.origin);
         // An entity source's heads are not signed, only its full segments (01 §1.2).
         assert!(
             r.checkpoints > 0 || r.size == 0 || p.name.starts_with("source/"),
@@ -360,6 +362,7 @@ async fn a_backup_holds_why(
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        accept_lost: false,
     })
     .await
     .expect("the restore");
