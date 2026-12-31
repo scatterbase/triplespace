@@ -28,7 +28,7 @@ Property IDs differ between Wikibases, so shape detection and the rank rules ref
 
 ### 1.2 Roles bound by other ADRs
 
-*Sources: [0003](../decisions/0003-statement-ui.md) §7; [0048](../decisions/0048-notation.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A4; [0110](../decisions/0110-remote-pages-and-revisions.md) A7; [0114](../decisions/0114-badges.md) §2; [0116](../decisions/0116-inverse-properties.md) §1, §3, §9, §10.*
+*Sources: [0003](../decisions/0003-statement-ui.md) §7; [0048](../decisions/0048-notation.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A4; [0110](../decisions/0110-remote-pages-and-revisions.md) A7; [0114](../decisions/0114-badges.md) §2; [0116](../decisions/0116-inverse-properties.md) §1, §3, §9, §10; [0003](../decisions/0003-statement-ui.md) A28.*
 
 Other ADRs bind further roles the same way:
 
@@ -41,7 +41,8 @@ Other ADRs bind further roles the same way:
 - `key-scheme`, the property that restricts which keys a property of a keyed data type takes: a `wikibase-notation` property's notation schemes, a `wikibase-remote` property's host, site and kind ([0048](../decisions/0048-notation.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A7, in [04](04-entities-and-identifiers.md) §3.9);
 - `revision-of`, the `wikibase-remote` property that says which page a remote revision key belongs to ([0110](../decisions/0110-remote-pages-and-revisions.md) A4, in [04](04-entities-and-identifiers.md) §3.11);
 - `instance-of` and `subclass-of`, the class statements a `class` badge is read from (`WDP31` and `WDP279` on an instance that mirrors Wikidata) ([0114](../decisions/0114-badges.md) §2, in §6.2);
-- `inverse-property`, the property whose statements on a property declare its inverses (Wikidata's P1696); `subproperty-of`, the property that declares the wider property a property narrows (Wikidata's P1647); `transitive-class`, the item that is the class of transitive properties; and `inferred-from` and `inferred-from-statement`, the properties of the reference that names a projected statement's source entity (Wikidata's P3452) and source statement ([0116](../decisions/0116-inverse-properties.md) §1, §3, §9, §10, in §7).
+- `inverse-property`, the property whose statements on a property declare its inverses (Wikidata's P1696); `subproperty-of`, the property that declares the wider property a property narrows (Wikidata's P1647); `transitive-class`, the item that is the class of transitive properties; and `inferred-from` and `inferred-from-statement`, the properties of the reference that names a projected statement's source entity (Wikidata's P3452) and source statement ([0116](../decisions/0116-inverse-properties.md) §1, §3, §9, §10, in §7);
+- `formatter-url`, the property whose value on another property says where its external identifiers link to, with `$1` for the identifier (Wikidata's P1630; [0003](../decisions/0003-statement-ui.md) A28). `wbformatvalue` ([18](18-api.md) §2.3) and a statement's value cell link an `external-id` through it: by the first value of best rank that is an `http` or `https` URL, with the identifier percent-encoded. An identifier whose property has none is plain text. Not built yet.
 
 ### 1.3 Writing a binding
 
@@ -55,7 +56,7 @@ What is built is the tenant's record and the readers that need it. The instance-
 
 ### 1.4 The role map in `siteinfo`
 
-*Sources: [0003](../decisions/0003-statement-ui.md) A22.*
+*Sources: [0003](../decisions/0003-statement-ui.md) A22; [0003](../decisions/0003-statement-ui.md) A28.*
 
 `meta=siteinfo&siprop=triplespace` reports the tenant's role map as `roles`: an object of role names, each with the list of property IDs that play it ([18](18-api.md) §2.2).
 
@@ -64,7 +65,7 @@ What is built is the tenant's record and the readers that need it. The instance-
 ```
 
 - A role's list holds first the properties the tenant's `role` record binds (§1.3), in the record's order, whatever the role is for.
-- For each role of the statement UI (§1.1) it then holds Wikidata's property in its mirrored form, once for each registry provider that copies Wikidata's properties, so `WDP585` plays `time-point` without anyone binding it. A tenant's binding adds to these; it does not replace them.
+- For each role of the statement UI (§1.1), and for `formatter-url` (§1.2), it then holds Wikidata's property in its mirrored form, once for each registry provider that copies Wikidata's properties, so `WDP585` plays `time-point` without anyone binding it. A tenant's binding adds to these; it does not replace them.
 - A role with no property is left out.
 
 The site reads the role map from here and keeps no copy: shape detection ([19](19-site-ui.md) §4.3) takes the statement UI's roles from `roles` and passes over the others. Where an API reports none, as a stock Wikibase or an earlier Triplespace does, no property plays a role, and groups take the shapes that need none (Table, Chips, List). The field arrived with `api_version` 7. A private tenant does not report it to an outsider.
@@ -203,11 +204,11 @@ The lookup never guesses: any case but the first shows a page. The site reads th
 
 ### 3.4 Where resolvers appear
 
-*Sources: [0029](../decisions/0029-resolver-namespaces.md) §4.*
+*Sources: [0029](../decisions/0029-resolver-namespaces.md) §4; [0003](../decisions/0003-statement-ui.md) A28.*
 
 - **Titles and links.** `[[DOI:10.1000/xyz]]` in a document page or a post ([10](10-pages-and-content-models.md), [14](14-discussions.md)) links to the resolver page and renders, where the lookup is unique, with the target entity's label. A `page_link` row records the link with the resolver title as its target, since the target entity may change as data changes.
 - **Search** ([19](19-site-ui.md)). Input that normalizes to a valid key of some resolver gets a "Go to" suggestion beside the keyed-type and ID suggestions the title resolver already offers ([04](04-entities-and-identifiers.md) §2.1), labelled with the resolver: "Go to the item with DOI 10.1000/xyz".
-- **The entity page.** A statement whose property is bound to a resolver shows the external link (the value cell already does this for `external-id` formatter URLs, [19](19-site-ui.md)) and a **permalink** in the resolver form, `DOI:10.1000/xyz`, which is the citable address for "the item with this DOI, whatever its ID".
+- **The entity page.** A statement whose property is bound to a resolver shows the external link (as the value cell will for an `external-id` whose property has a formatter URL, §1.2) and a **permalink** in the resolver form, `DOI:10.1000/xyz`, which is the citable address for "the item with this DOI, whatever its ID".
 - **RDF.** Nothing. A resolver page has no document node and emits no triples; the DOI is already in the main graph as the value of its property, with Wikibase's normalized form (`wdtn:`) carrying the external IRI ([wikibase-compat.md §5.5](../api/wikibase-compat.md)).
 
 ### 3.5 A resolver bound to sitelinks

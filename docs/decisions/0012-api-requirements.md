@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-31 (A107)
+- **Updated:** 2026-12-31 (A109)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -932,3 +932,21 @@ Replaced text: none.
 - **Summary:** both modules read and write as Wikidata does, tested against 180 of its answers captured on 2026-12-31 (`docs/samples/wikidata/values.json`, by `tools/capture_values.py`). Where they differ, it is one of these choices. **Language:** English month names, eras and number separators only, whatever `lang` says, though labels follow it; in a language that writes `1.234,5` a number with a point or a comma is refused, since reading it as English gives another number. **Numbers:** a comma has to group thousands, so `12,5` is malformed where Wikidata reads 125. **Times:** `Sept 1994` is a month, where Wikidata reads the first of September; `1,994` and `00:00` are malformed, where it reads months of the years 994 and 0; `1994 (Gregorian)` and `19. century CE` are read. **`validate`:** a local entity has to exist, and one the caller may not read is answered as one that does not; an entity of another site not held here is valid; no length is checked, since no write checks one; Commons is not asked whether it has a file, which would send it what the caller types; an EDTF text is not checked. **HTML:** a monolingual text's language is its code, since the API has no table of languages' names, and the verbose forms are the plain ones. **External identifiers** are not linked, since no role names the property that holds a formatter URL; that needs a role (06 §1.4) and a decision. The site keeps its own forms for the values it edits. Chapter text: 18 §2.3 (`action-api.toml`); 19 §4.7.
 
 Replaced text: in 19 §4.7, "The site builds each value itself, as it does for a typed one, since the API has no `wbparsevalue`:".
+
+### A108. `errorformat`: errors as messages, with keys in stages
+
+- **Date:** 2026-12-31
+- **Source:** Direct: James, design discussion of 2026-12-31, choosing keys in stages over a key for every error first or formats without keys (SCA-271); the rest drafted by Claude from a capture of Wikidata's answers and confirmed by James, 2026-12-31
+- **Change:** extends §4
+- **Summary:** The Action API takes `errorformat`, `errorlang` and `errorsuselocal`, all six formats at once, and an error becomes a message key with parameters. The errors all modules share and the common Wikibase ones get keys first; any other reports `rawmessage` with its English text until it has one, which is MediaWiki's own key for a text that is no message, so the order in which some 330 errors get keys can be chosen as they are needed. Keys are MediaWiki's and Wikibase's where they have the message. With `formatversion=2`, `bc` gives a module's warnings under `warnings` and the documentation pointer under `docref`, as MediaWiki does; the code gives `*` for both in either version, which building this corrects. Chapter text: 18 §2.6.
+
+Replaced text: none.
+
+### A109. Logged-in requests from other sites, by one list for the farm
+
+- **Date:** 2026-12-31
+- **Source:** Direct: James, design discussion of 2026-12-31 (SCA-271)
+- **Change:** extends §4
+- **Summary:** Requests from other sites may be logged in, and not only anonymous with `origin=*`; the sites that may send them are one list for the whole farm, set by its operator. A list per wiki, and trusting the farm's own wikis by default, were the other choices. A wiki that wants its own tool allowed asks the operator. Chapter text: 18 §1.7.
+
+Replaced text: none.

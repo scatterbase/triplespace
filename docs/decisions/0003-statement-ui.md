@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-13 (A27)
+- **Updated:** 2026-12-31 (A28)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [MediaWiki API contract](../api/mediawiki-compat.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -306,3 +306,12 @@ Replaced text: 19 §4.7.
 - **Source:** 0120 §4
 - **Change:** extends §9
 - **Summary:** The value menu gains **Discuss this value**, which starts a thread anchored to the statement, and a thirteenth component, the Discussion marker, a pill beside a value, group, term or sitelink row counting the threads anchored there and opening them in place. Nothing is drawn where there is no anchored thread. Chapter text: 19 §4.8.
+
+### A28. A role names the property that holds a formatter URL
+
+- **Date:** 2026-12-31
+- **Source:** Direct: James, design discussion of 2026-12-31, that there is such a role; its name, its default and how a value is chosen, drafted by Claude and confirmed by James, 2026-12-31
+- **Change:** extends §7
+- **Summary:** The role `formatter-url` names the property whose value on another property says where its external identifiers link to. An instance that mirrors Wikidata has `WDP1630` play it with nothing bound, as the statement UI's roles have theirs. `wbformatvalue` and the value cell read it, so that an external identifier is a link in both, which it is in neither today. Chapter text: 06 §1.2, §1.4, §3.4.
+
+Replaced text: 06 §3.4, which said that the value cell already linked by formatter URLs.

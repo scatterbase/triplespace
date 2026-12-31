@@ -101,6 +101,15 @@ Every write module returns `permissiondenied` with the missing permission or gra
 
 `wbgetentities` answers under the requested ID (§2.3), and the redirect shape is reserved for true redirects.
 
+### 1.7 Requests from other sites
+
+*Sources: [0012](../decisions/0012-api-requirements.md) §4, A109.*
+
+A page of another site may call the Action API from a reader's browser as MediaWiki lets it (CORS), by naming itself in `origin`. Not built yet.
+
+- **`origin=*` is anonymous.** Any site may send it. The request is answered as one with no account, whatever cookie came with it.
+- **A logged-in request needs its site on the farm's list.** `origin` names the site, has to equal the request's `Origin` header, and has to be one the instance allows. The list is one instance setting, written by whoever runs the farm and shared by every wiki on it, and it starts empty: a listed site can act as any reader who visits it while logged in, so a wiki's own administrators do not extend it.
+
 ## 2. The Action API
 
 *Sources: [0012](../decisions/0012-api-requirements.md) §4; [0008](../decisions/0008-namespaces-and-document-pages.md) §12; [0041](../decisions/0041-content-models.md) §8.*
@@ -315,6 +324,38 @@ The entity a client fetched is the tenant's resolved view of several graphs ([05
 **The response is the recomposed entity.** The write response carries the entity composed again after commit, inline for the written entity so that read-your-writes holds ([03](03-storage-caches-and-search.md) §6), rewritten to the request's form (§1.6), with `lastrevid` as §1.3 defines it. It is the stored entity, not the base plus the change, so the compatibility contract's quirk (a patched `wbeditentity` response missing concurrent additions) does not apply here. The base check, patching and `maxlag` are §1.5.
 
 The three client libraries are the acceptance test of this section: `editEntity` with an echoed entity is a no-op; a run that adds statements to actively edited Wikidata items never fails on `editconflict` because the mirror advanced; and a value change on a mirrored statement fails with a code the libraries show.
+
+### 2.6 The form of errors and warnings: `errorformat`
+
+*Sources: [0012](../decisions/0012-api-requirements.md) §4, A108.*
+
+Every module takes MediaWiki's `errorformat`, `errorlang` and `errorsuselocal`, and answers in MediaWiki's form ([mediawiki-compat.md](../api/mediawiki-compat.md) §2.4), with HTTP status 200, and a failed request's code in `MediaWiki-API-Error`, whatever the format. Not built yet: today every answer is `bc`.
+
+**`bc`, the default, is what clients have always been sent**: one `error` object with `code`, `info` and the error's own fields, and `warnings` keyed by module. It is in English and ignores the other two parameters. A module's warnings are one text under `warnings`, and the pointer to the documentation is `docref`; with `formatversion=1` both are `*`.
+
+**The other five give lists**, `errors` and `warnings`, with `docref` beside them. Each entry has a `code`, the `module` it is about and, where there is more to say, `data`: what `bc` merges into `error`, such as an `editconflict`'s current revision or Wikibase's `messages`. They differ in how an entry says what happened:
+
+| `errorformat` | An entry has | |
+|---|---|---|
+| `plaintext` | `text` | The message with its parameters filled in, as plain text |
+| `wikitext` | `text` | The same, unparsed |
+| `html` | `html` | The message parsed; a parameter is escaped, never parsed |
+| `raw` | `key`, `params` | The message's key and its parameters |
+| `none` | nothing more | The code alone |
+
+With `formatversion=1` the text is under `*` in the first three.
+
+- **`module`** is the module's path as `action=paraminfo` spells it, `query+info`, and `main` for what the request as a whole got wrong. The Wikibase modules give `main` for their errors, as Wikibase does.
+- **An answer that has results and an error keeps both**, as `wbparsevalue`'s does (§2.3): `errors` stands beside `results`, as `error` does in `bc`. The request itself did not fail, so there is no `MediaWiki-API-Error` and no `docref`.
+- **The format is read before anything that can fail**, so that a bad `formatversion`, a `maxlag` refusal or a bad token is answered in the form asked for. An unknown `errorformat` is `badvalue`, in `bc`. What is refused before a wiki is chosen (§1.2) is `bc` too.
+
+**An error is a message: a key and its parameters.** The text in every format is made from them, so there is one source for it. A message that MediaWiki or Wikibase also has keeps the key it has there (`apierror-permissiondenied`, `wikibase-api-no-such-entity`), so that a client which branches on keys, and a wiki that brings its own `MediaWiki:Apierror-…` pages with it, find what they expect; one that only Triplespace has is `ts-apierror-…`. The texts are in the binary's bundle ([19](19-site-ui.md) §5.6).
+
+**Keys come in stages.** First the errors every module shares (a missing parameter, a value not recognized, a missing right, a bad token, `maxlag`, an internal error) and those of the Wikibase modules the client libraries meet. An error that has no key yet reports `rawmessage` with its English text as the only parameter, which is what MediaWiki itself reports for a text that is no message. Giving an error its key later changes `raw` and what can be translated, never its `code`. **The code is the contract**: a client branches on it, and a text may change in any release.
+
+**The language** is `errorlang`, by default `uselang`, which is chosen as everywhere else ([19](19-site-ui.md) §5.6); `content` is the wiki's own. A message with no text in that language falls back as interface messages do, in the end to English. **`errorsuselocal`** takes the text from the wiki's Interface pages where they have one ([10](10-pages-and-content-models.md)), under the rule that `meta=allmessages` follows: an outsider of a private wiki is given the shipped texts.
+
+These are the Action API's parameters; REST has its own form of error.
 
 ## 3. REST under `rest.php/triplespace/v0`
 
