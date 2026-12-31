@@ -727,6 +727,116 @@ async fn a_takedown_during_a_load_is_answered_and_holds() {
     }
 }
 
+/// Takes `Q{q}` of the instance's mirror down, and keeps the takedown open until `over` is
+/// set or a session of the database waits for a lock; `begun` is set once it holds the
+/// partition and has written its hold.
+async fn taken_down_slowly(database: &str, q: u32, begun: &AtomicU32, over: &AtomicU32) {
+    let (store, pipeline, operator) = store_of(database).await;
+    let mut cx = store.begin().await.unwrap();
+    erase_mirror(
+        &store,
+        &pipeline,
+        &mut cx,
+        Registry::default_registry(),
+        "reader",
+        &lb(q),
+        &Asked {
+            parts: None,
+            reason: "legal".into(),
+            authority: "notice:1".into(),
+            comment: None,
+            actor: &operator,
+            now: NOW,
+        },
+    )
+    .await
+    .unwrap();
+    begun.store(1, Ordering::SeqCst);
+    let waiting = "SELECT count(*) FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    while over.load(Ordering::SeqCst) == 0 && rows(database, waiting).await == ["0"] {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    store.commit(cx).await.unwrap();
+}
+
+/// A takedown still being written when a mirror's first load comes to its end (01 §5.4;
+/// 0126 A71) holds in the load's job record: nothing is left to write but what the load
+/// refused, so no block of it waits for the takedown, and its finish does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_takedown_at_the_end_of_a_load_holds_in_its_job_record() {
+    const LATER: u32 = Interrupted::LATER;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    for writers in [1, 4] {
+        let database = created(&format!("tsbootstrap_heldend_{writers}")).await;
+        let (store, pipeline, operator) = store_of(&database).await;
+        let begun: Arc<AtomicU32> = Arc::default();
+        let over: Arc<AtomicU32> = Arc::default();
+        let refused = |q: u32, reason: &str| SyncItem::Rejected {
+            upstream_id: format!("Q{q}"),
+            reason: reason.into(),
+        };
+        // Two whole blocks, then refusals alone until the takedown is written.
+        let mut read = 0;
+        let mut beside = None;
+        let items = {
+            let (database, begun, over) = (database.clone(), Arc::clone(&begun), Arc::clone(&over));
+            let beside = &mut beside;
+            std::iter::from_fn(move || {
+                read += 1;
+                match read {
+                    1..=14 => Some(state(1000 + read)),
+                    15 => Some(refused(LATER, "`site900001.example` is no name")),
+                    _ => {
+                        if beside.is_none() {
+                            let (database, begun, over) =
+                                (database.clone(), Arc::clone(&begun), Arc::clone(&over));
+                            *beside = Some(tokio::spawn(async move {
+                                taken_down_slowly(&database, LATER, &begun, &over).await;
+                            }));
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        assert!(read < Interrupted::MOST, "the takedown is written");
+                        (begun.load(Ordering::SeqCst) == 0).then(|| refused(5, "not a name"))
+                    }
+                }
+            })
+        };
+        let outcome = Box::pin(scatter_ingest::run_bootstrap(
+            &store,
+            &pipeline,
+            JobHeader::mirror("librarybase", "20261001", Mode::Upsert),
+            Attestation::by(&operator),
+            Registry::default_registry(),
+            NOW,
+            7,
+            writers,
+            |prepare| items.map(move |item| prepare.item(item)),
+        ))
+        .await;
+        over.store(1, Ordering::SeqCst);
+        let outcome = outcome.unwrap_or_else(|e| panic!("{writers} at once: the load ends: {e}"));
+        beside.expect("the takedown began").await.unwrap();
+        assert_eq!(
+            (outcome.counts.created, outcome.counts.unchanged),
+            (14, 1),
+            "{writers} at once"
+        );
+        let said = |what: &str| {
+            format!("SELECT count(*) FROM log.record WHERE position('{what}'::bytea IN body) > 0")
+        };
+        assert_eq!(
+            rows(&database, &said("site900001")).await,
+            ["0"],
+            "{writers} at once"
+        );
+        assert_eq!(rows(&database, &said("Q5: not a name")).await, ["1"]);
+    }
+}
+
 /// A takedown made while an ordinary sync runs (01 §5.4; 0126 A76) holds in the sync's job
 /// record too: what the adapter said of the entity in a unit of work before the takedown is
 /// in no record after it, and the other refusal stands.

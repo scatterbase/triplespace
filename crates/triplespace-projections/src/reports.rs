@@ -528,7 +528,8 @@ pub fn category_key(name: &str) -> String {
 
 // --- Per-key recompute ----------------------------------------------------------------
 
-/// The page rows a recompute needs: visible means an anonymous reader may read it.
+/// The page a title has, for a recompute: one that stands, as the build's `alive` has it, a
+/// thread with its home. Visible means an anonymous reader may read it.
 struct PageAt {
     page_id: i64,
     is_redirect: bool,
@@ -544,11 +545,15 @@ async fn page_at<C: PgClient>(
 ) -> Result<Option<PageAt>, String> {
     let row = c
         .query_opt(
-            "SELECT page_id, is_redirect,
-                    NOT (ns = ANY($4) OR page_id = ANY($5)) AS visible
-             FROM view.page
-             WHERE tenant = $1 AND ns = $2 AND title = $3 AND NOT deleted
-               AND latest_offset IS NOT NULL",
+            concat!(
+                "SELECT page_id, is_redirect, ",
+                crate::page_visible!("view.page", "$4", "$5"),
+                " AS visible
+                 FROM view.page
+                 WHERE tenant = $1 AND ns = $2 AND title = $3 AND NOT deleted
+                   AND latest_offset IS NOT NULL AND ",
+                crate::home_stands!("view.page"),
+            ),
             &[&tenant, &ns, &title, &public.namespaces, &public.pages],
         )
         .await
@@ -560,7 +565,8 @@ async fn page_at<C: PgClient>(
     }))
 }
 
-/// Visible pages linking to a title.
+/// Visible pages linking to a title: the pages a build counts, so a thread's links go with
+/// its talk page when that is deleted (21 §2.5; 0047 A47).
 async fn incoming<C: PgClient>(
     c: &C,
     tenant: &str,
@@ -569,11 +575,12 @@ async fn incoming<C: PgClient>(
 ) -> Result<i64, String> {
     let row = c
         .query_one(
-            "SELECT COUNT(DISTINCT l.from_page) FROM view.page_link l
-             JOIN view.page s ON s.tenant = l.tenant AND s.page_id = l.from_page
-             WHERE l.tenant = $1 AND l.target_kind = 6 AND l.target_id = $2
-               AND NOT s.deleted AND s.latest_offset IS NOT NULL
-               AND NOT (s.ns = ANY($3) OR s.page_id = ANY($4))",
+            concat!(
+                "SELECT COUNT(DISTINCT l.from_page) FROM view.page_link l
+                 JOIN view.page s ON s.tenant = l.tenant AND s.page_id = l.from_page
+                 WHERE l.tenant = $1 AND l.target_kind = 6 AND l.target_id = $2 AND ",
+                crate::page_visible!("s", "$3", "$4"),
+            ),
             &[&tenant, &key, &public.namespaces, &public.pages],
         )
         .await
@@ -707,11 +714,12 @@ pub async fn recompute_category<C: PgClient>(
     let key = format!("14:{name}");
     let members: i64 = c
         .query_one(
-            "SELECT COUNT(DISTINCT m.page_id) FROM view.page_category m
-             JOIN view.page s ON s.tenant = m.tenant AND s.page_id = m.page_id
-             WHERE m.tenant = $1 AND m.category = $2
-               AND NOT s.deleted AND s.latest_offset IS NOT NULL
-               AND NOT (s.ns = ANY($3) OR s.page_id = ANY($4))",
+            concat!(
+                "SELECT COUNT(DISTINCT m.page_id) FROM view.page_category m
+                 JOIN view.page s ON s.tenant = m.tenant AND s.page_id = m.page_id
+                 WHERE m.tenant = $1 AND m.category = $2 AND ",
+                crate::page_visible!("s", "$3", "$4"),
+            ),
             &[&tenant, &name, &public.namespaces, &public.pages],
         )
         .await

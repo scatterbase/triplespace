@@ -14,7 +14,7 @@
 //! `edit`, with the model when it changed; the parts the source hid are left out and
 //! named in `withheld`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mwdump::{Page, Revision, sha1_base36};
 use scatter_actors::acl::{ReadDecision, check_on, read_decision};
@@ -368,10 +368,19 @@ pub async fn census<'a, C: Partitions>(
 enum Standing {
     /// They may write there.
     Open,
+    /// They may write there, and not give a page another content model.
+    Modelled,
     /// They may not edit the page, or create one at the title.
     Refused,
     /// A page is there that a confidential restriction keeps from them.
     Absent,
+}
+
+impl Standing {
+    /// Whether they may write there at all.
+    fn writable(self) -> bool {
+        matches!(self, Self::Open | Self::Modelled)
+    }
 }
 
 /// What the importer may not import onto (0008 §9.4, A56), said the same way whatever the
@@ -380,7 +389,10 @@ pub const REFUSED: &str = "you may not edit or create it";
 
 /// How the title stands for `who` (10 §6): an import writes a page as an edit does, so it
 /// needs `edit` on the page's chain, or `edit` and `createpage` on the title's while no
-/// page holds it, and a page they may not read is not theirs to write (09 §5.3).
+/// page holds it, `editinterface` too for a page of the interface, and a page they may not
+/// read is not theirs to write (09 §5.3). Whether they may give the page another content
+/// model, which needs `editcontentmodel` as an edit that does so does, is told apart: only
+/// the job finds whether the file would (0008 A63).
 async fn standing<C: Partitions>(
     db: &C,
     tenant: &str,
@@ -393,7 +405,7 @@ async fn standing<C: Partitions>(
         .await
         .map_err(|e| e.to_string())?
         .and_then(|id| u64::try_from(id).ok());
-    let (chain, scope, needs): (_, _, &[&str]) = if let Some(id) = page {
+    let (chain, scope, mut needs) = if let Some(id) = page {
         let chain = acl_read::page_chain(db, tenant, id).await?;
         if read_decision(who, &chain, at) == ReadDecision::Absent {
             return Ok(Standing::Absent);
@@ -403,7 +415,7 @@ async fn standing<C: Partitions>(
         } else {
             acl_read::page_scope(db, tenant, id).await?
         };
-        (chain, scope, &["edit"])
+        (chain, scope, vec!["edit"])
     } else {
         let reserved = acl_read::reservation(db, tenant, ns, title).await?;
         let chain = acl_read::title_chain(db, tenant, ns, title, reserved).await?;
@@ -412,18 +424,19 @@ async fn standing<C: Partitions>(
         } else {
             acl_read::title_scope(db, tenant, ns, title, reserved).await?
         };
-        (chain, scope, &["edit", "createpage"])
+        (chain, scope, vec!["edit", "createpage"])
     };
-    Ok(
-        if needs
-            .iter()
-            .all(|p| check_on(p, who, &scope, &chain, at).is_ok())
-        {
-            Standing::Open
-        } else {
-            Standing::Refused
-        },
-    )
+    if ns == scatter_titles::INTERFACE {
+        needs.push("editinterface");
+    }
+    let may = |right: &str| check_on(right, who, &scope, &chain, at).is_ok();
+    Ok(if !needs.into_iter().all(may) {
+        Standing::Refused
+    } else if may("editcontentmodel") {
+        Standing::Open
+    } else {
+        Standing::Modelled
+    })
 }
 
 /// How each page of a file stands for `who`, by its place in the file: a document page by
@@ -451,7 +464,7 @@ async fn standings<C: Partitions>(
         let title = local_title(page);
         let mut s = standing(db, tenant, who, ns, &title, at).await?;
         if talk
-            && s == Standing::Open
+            && s.writable()
             && standing(db, tenant, who, ns - 1, &title, at).await? == Standing::Absent
         {
             s = Standing::Absent;
@@ -461,8 +474,18 @@ async fn standings<C: Partitions>(
     Ok(out)
 }
 
-/// A file's pages without those `actor` may not write, and those, by their place in the
-/// file with the reason, for the rejects (0008 §9.4, A56).
+/// What of a file its importer may write (0008 §9.4, A56).
+struct Writable {
+    /// The pages they may write.
+    pages: Vec<Page>,
+    /// Those they may not, by their place in the file with the reason, for the rejects.
+    refused: Vec<(usize, String)>,
+    /// Those of [`Self::pages`] they may not give another content model, by namespace and
+    /// title (A63).
+    keep_model: BTreeSet<(i32, String)>,
+}
+
+/// A file's pages as `actor` may write them.
 async fn writable<C: Partitions + tokio_postgres::GenericClient>(
     db: &C,
     tenant: &str,
@@ -470,19 +493,25 @@ async fn writable<C: Partitions + tokio_postgres::GenericClient>(
     authority: &crate::authority::Authority,
     pages: Vec<Page>,
     now: u64,
-) -> Result<(Vec<Page>, Vec<(usize, String)>), IngestError> {
+) -> Result<Writable, IngestError> {
     // As a Nuke does: an actor with no account on the tenant runs nothing.
     let who = crate::authority::submitter(db, tenant, actor, authority).await?;
     let stand = standings(db, tenant, &who, &pages, now)
         .await
         .map_err(IngestError::Store)?;
     let mut refused: Vec<(usize, String)> = Vec::new();
+    let mut keep_model = BTreeSet::new();
     let pages: Vec<Page> = pages
         .into_iter()
         .zip(stand)
         .enumerate()
         .filter_map(|(i, (page, s))| {
-            if s == Standing::Open {
+            if s.writable() {
+                if s == Standing::Modelled
+                    && let Ok(ns) = i32::try_from(page.header.ns)
+                {
+                    keep_model.insert((ns, local_title(&page)));
+                }
                 Some(page)
             } else {
                 refused.push((i + 1, format!("`{}`: {REFUSED}", page.header.title)));
@@ -490,7 +519,11 @@ async fn writable<C: Partitions + tokio_postgres::GenericClient>(
             }
         })
         .collect();
-    Ok((pages, refused))
+    Ok(Writable {
+        pages,
+        refused,
+        keep_model,
+    })
 }
 
 /// The pages left out for their importer as the job's rejected lines (0008 A58).
@@ -1062,7 +1095,8 @@ pub async fn run_request<C: Partitions + tokio_postgres::GenericClient>(
     progress: &mut (dyn FnMut(Stage) + Send),
 ) -> Result<ImportReport, IngestError> {
     // What the importer may not write is left out and listed (0008 §9.4, A56).
-    let (pages, refused) = writable(db, tenant, actor, authority, pages, now).await?;
+    let theirs = writable(db, tenant, actor, authority, pages, now).await?;
+    let pages = theirs.pages;
     // The source wiki as the file describes it, with what the operator added (0090 A8).
     // Read first: a zone the tz database does not have stops the job before it writes
     // anything, the issuer's accounts included (13 §5.16).
@@ -1127,7 +1161,8 @@ pub async fn run_request<C: Partitions + tokio_postgres::GenericClient>(
             history: !c.current_only,
             summary: request.summary.clone(),
             job_id,
-            left_out: refused_lines(refused),
+            left_out: refused_lines(theirs.refused),
+            keep_model: theirs.keep_model,
         },
         &authors,
         pages.iter().cloned(),

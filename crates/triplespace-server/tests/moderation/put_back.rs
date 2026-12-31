@@ -381,6 +381,79 @@ async fn a_revert_moves_nothing_back_to_a_hidden_title() {
     assert_eq!(titles(&mut anon).await.matches(LIBEL).count(), 2);
 }
 
+/// 0104 §3 (A25, A27); 0126 A77: a job's move left a redirect, and the page stays where it
+/// is because the title it would go back to is hidden. The redirect stays too, and is
+/// listed, so that the old title goes on leading to the page; before, it was deleted and
+/// the move then left. Shown, the redirect goes and the page is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revert_keeps_the_redirect_of_a_move_it_leaves() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice, token, mut anon) = moderated("putbackredirect").await;
+    grant(&app, "Alice", "sysop").await;
+    let bad = format!("Project:A {LIBEL}");
+    save(&mut alice, &token, &bad, "One.").await;
+    let r = alice
+        .api_post(&format!(
+            "action=move&from={}&to=Project:Good&batch=mv&token={}",
+            enc(&bad),
+            enc(&token)
+        ))
+        .await;
+    assert!(r["move"]["to"].is_string(), "{r}");
+    let batch = r["batch"].as_u64().expect("the move's batch");
+    let moved = super::moves::history(&mut alice, "Project:Good").await[1]["revid"]
+        .as_u64()
+        .unwrap();
+    let leads_to = async |c: &mut Client| {
+        let r = c
+            .api(&format!(
+                "action=query&prop=info&redirects=1&titles={}",
+                enc(&bad)
+            ))
+            .await;
+        let page = &r["query"]["pages"][0];
+        (page["missing"] != true).then(|| page["title"].as_str().unwrap().to_string())
+    };
+    let good = leads_to(&mut anon).await;
+    assert!(good.as_ref().is_some_and(|t| t.ends_with(":Good")));
+
+    text_of_revision(&mut alice, &token, "hide", moved).await;
+    let revert = ask_revert(&mut alice, &token, batch).await;
+    run_job(&app).await;
+    let hidden = "the previous title is hidden";
+    let (back, mut left) = reverted(&mut alice, revert).await;
+    left.sort();
+    assert_eq!(
+        (back, left),
+        (
+            0,
+            vec![
+                format!("the move that left it is not taken back: {hidden}"),
+                hidden.to_string(),
+            ]
+        )
+    );
+    assert_eq!(
+        leads_to(&mut anon).await,
+        good,
+        "the old title leads to the page"
+    );
+
+    text_of_revision(&mut alice, &token, "show", moved).await;
+    let revert = ask_revert(&mut alice, &token, batch).await;
+    run_job(&app).await;
+    assert_eq!(reverted(&mut alice, revert).await, (2, Vec::new()));
+    assert!(
+        leads_to(&mut anon)
+            .await
+            .is_some_and(|t| t.ends_with(LIBEL)),
+        "the page is back"
+    );
+}
+
 /// 0104 §3 (A22); 01 §5.3: a revert deletes an entity only where the job's own record
 /// created it. Where what the entity was before the job is erased, the job is not what made
 /// it: it is left as it is, and listed. Where the job's record is the first the wiki wrote

@@ -682,6 +682,13 @@ async fn files_and_site_assets_are_served() {
     });
     let (status, _, body) = owner.raw("PATCH", rest, &[], Some(good)).await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    // 0129 A9: the title written another way names the same file.
+    let respelled = serde_json::json!({
+        "set": {"site.logo": {"title": "file:logo.png", "sha1": sha1}},
+        "token": token,
+    });
+    let (status, _, body) = owner.raw("PATCH", rest, &[], Some(respelled)).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     let info = anon.api("action=query&meta=siteinfo&siprop=general").await;
     let general = &info["query"]["general"];
     assert_eq!(

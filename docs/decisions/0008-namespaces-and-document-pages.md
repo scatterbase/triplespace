@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-30 (A62)
+- **Updated:** 2026-12-30 (A63)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -679,3 +679,12 @@ Replaced text: 10 §1.3.
 - **Summary:** Three calls made while building A61. (1) Where no record fixes a name for Project talk, it is Project's local name followed by ` talk`, the fixed one included; before, a tenant that fixed `Project` for namespace 4 kept `<site name> talk` for namespace 5 unless a second record said otherwise. (2) A move's activity row keeps the two titles under the registry's names, and an answer rewrites their prefixes to the tenant's names as it is read (`logparams`, the row's title, the REST activity feed). Stored that way the row is found by `letitle=` and by a page's history whatever the tenant has since named the namespace; storing the local name would orphan every earlier move when a site is renamed, and a migration would have to run at each rename. (3) `namespace_names` always lists Project and Project talk, so the site takes their names from the server and falls back to the site's name only on a wiki that reports none. Not changed: the census of an import (`existing`) still lists titles under the registry's names (10 §3.5, §1.3, §2.5).
 
 Replaced text: 10 §3.5, 10 §1.3.
+
+### A63. An import asks for `editinterface` and `editcontentmodel` where an edit does
+
+- **Date:** 2026-12-30
+- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-30, 2026-12-30; confirmed by James, 2026-12-30
+- **Change:** amends §9.4; extends A56
+- **Summary:** An import needs `editinterface` for a page of the Interface namespace, one that exists or one it would create, and `editcontentmodel` where it would leave a page that exists under another content model. A56 had an import write a page as an edit by the importer does and named `edit` and `createpage` alone, so a holder of `import` who may not edit the interface could write its messages, and one who may not change a content model could change it, from a file. Whoever has `import` from the groups Triplespace ships has both, so only a wiki that defines a group of its own was open to it. (1) What the interface asks is asked with `edit`, on the page's chain or the title's, and is refused with A56's one reason. (2) The content model is asked of what the page is left with, as a revert asks it (0104 A26), and not of each revision: older revisions of another model that go behind the page's current one do not change what it is, and a page the file creates may come under any model its namespace takes, as an edit may create it. The stricter reading, a right for every record that names another model, would refuse a page's own history where the page has changed its model once. (3) Whether the model would change is known only when the file's revisions are held against the page's, so the job refuses it, under the lock the write takes, and says so in words of its own: the page is one the importer may read and edit, so the reason tells them nothing they could not see. `triplespace import`, the operator's command, is under neither. Chapter text: 10 §6.4; 09 §9.5.
+
+Replaced text: none.

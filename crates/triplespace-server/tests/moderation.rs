@@ -6200,6 +6200,144 @@ async fn an_import_writes_only_what_its_importer_may() {
     assert_eq!(v["query"]["pages"][0]["missing"], true, "{v}");
 }
 
+/// 0008 §9.4 (A63; 10 §6.4; 09 §9.5): an import asks of a page what an edit of it asks
+/// beside `edit`: `editinterface` for a page of the Interface namespace, one that exists
+/// and one that does not, and `editcontentmodel` where it would leave a page that exists
+/// under another content model. Before, an importer with neither wrote both.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn an_import_asks_the_rights_an_edit_asks_beside_edit() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("importasks").await;
+    grant(&app, "Alice", "sysop").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+
+    // Every registered user may change a content model until the wiki takes it from them.
+    let g = alice.rest("GET", "/group/user", None).await;
+    let users: Vec<Value> = g.body["group"]["permissions"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{}", g.body))
+        .iter()
+        .filter(|p| **p != json!("editcontentmodel"))
+        .cloned()
+        .collect();
+    let group = async |alice: &mut Client, name: &str, permissions: Value| {
+        let r = alice
+            .rest(
+                "PUT",
+                &format!("/group/{name}"),
+                Some(json!({"permissions": permissions, "token": at})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{name}: {}", r.body);
+    };
+    group(&mut alice, "user", json!(users)).await;
+    group(&mut alice, "importers", json!(["import", "importupload"])).await;
+    grant(&app, "Bob", "importers").await;
+    let bt = bob.csrf().await;
+
+    for (title, text, model) in [
+        ("Interface:Sidebar", "Ours.", "text"),
+        ("Project:Data", r#"{"a": 1}"#, "json"),
+        ("Project:Plain", "Plain text.", "wikitext"),
+    ] {
+        let r = alice
+            .api_post(&format!(
+                "action=edit&title={}&text={}&contentmodel={model}&token={t}",
+                enc(title),
+                enc(text)
+            ))
+            .await;
+        assert_eq!(r["edit"]["result"], "Success", "{title}: {r}");
+    }
+    let later = "2030-01-01T00:00:00Z";
+    let page = |title: &str, ns: i32| export_page(title, ns, later, "Someone", None, "Planted.");
+    let xml = export_of(&[
+        page("MediaWiki:Sidebar", 8),
+        page("MediaWiki:Tagline", 8),
+        page("Project:Data", 4),
+        page("Project:Plain", 4),
+        page("Project:Free", 4),
+    ]);
+    let shown = async |c: &mut Client, title: &str| {
+        let r = c
+            .api(&format!(
+                "action=query&prop=revisions&rvprop=content|contentmodel&rvslots=main&titles={}",
+                enc(title)
+            ))
+            .await;
+        let slot = &r["query"]["pages"][0]["revisions"][0]["slots"]["main"];
+        (
+            slot["contentmodel"].as_str().map(str::to_string),
+            slot["content"].as_str().map(str::to_string),
+        )
+    };
+    let is = |model: &str, text: &str| (Some(model.to_string()), Some(text.to_string()));
+    let data = shown(&mut alice, "Project:Data").await;
+    assert_eq!(data.0.as_deref(), Some("json"));
+
+    let r = import_file(&mut bob, &bt, false, &xml).await;
+    let reasons: Vec<&str> = r["job"]["rejects"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{r}"))
+        .iter()
+        .map(|x| x["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            "`MediaWiki:Sidebar`: you may not edit or create it",
+            "`MediaWiki:Tagline`: you may not edit or create it",
+            "`Data` (ns 4): you may not change its content model",
+        ],
+        "{r}"
+    );
+    assert_eq!(
+        shown(&mut alice, "Interface:Sidebar").await,
+        is("text", "Ours.")
+    );
+    assert_eq!(shown(&mut alice, "Interface:Tagline").await, (None, None));
+    assert_eq!(shown(&mut alice, "Project:Data").await, data);
+    for title in ["Project:Plain", "Project:Free"] {
+        assert_eq!(
+            shown(&mut alice, title).await,
+            is("wikitext", "Planted."),
+            "{title}"
+        );
+    }
+
+    // Given the rights, the same person imports the rest of the file.
+    group(
+        &mut alice,
+        "importers",
+        json!([
+            "import",
+            "importupload",
+            "editinterface",
+            "editcontentmodel"
+        ]),
+    )
+    .await;
+    let r = import_file(&mut bob, &bt, false, &xml).await;
+    assert_eq!(r["job"]["counts"]["rejected"], 0, "{r}");
+    for title in ["Interface:Sidebar", "Interface:Tagline"] {
+        assert_eq!(
+            shown(&mut alice, title).await,
+            is("text", "Planted."),
+            "{title}"
+        );
+    }
+    assert_eq!(
+        shown(&mut alice, "Project:Data").await,
+        is("wikitext", "Planted.")
+    );
+}
+
 /// 0117 §1, §4, §5 (09 §6.7): the rows a rollback undid are tagged `mw-reverted` in the
 /// views, `markbot` makes them bot edits with the rollback, and only the latest revision
 /// of a page is `top`.

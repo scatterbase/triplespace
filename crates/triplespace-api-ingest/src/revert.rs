@@ -7,8 +7,8 @@
 //! previous text as an `edit` for a page revision, with the content model it was written
 //! under where the page has another now, by a person who may change it (A26); a move back
 //! for a page move, where the title it left is free and nobody has moved it again, the
-//! redirect the move left being displaced under `delete-redirect` (A19) by a person who
-//! may move the page back (A25); an undeletion for a deletion of a page or an entity, by
+//! redirect the move left being displaced under `delete-redirect` (A19) where the page can
+//! be moved back (A25, A27); an undeletion for a deletion of a page or an entity, by
 //! a holder of `undelete` who reads what was deleted, where the page's title is still
 //! free (A18). A record someone has changed since, whose key has a newer record that
 //! neither the reverted job nor this revert wrote, is skipped and listed, as is a record
@@ -287,6 +287,9 @@ pub(crate) async fn hide_part(
         .unwrap_or_else(|| groups.0.clone());
     let mut acl = Acl::read(target.clone(), ReadKind::Moderation, &group, None);
     acl.parts = parts;
+    let enclosing = crate::acl::enclosing(&*cx, tenant, who, &target)
+        .await
+        .map_err(store_err)?;
     let wrote = write_acl(
         store,
         pipeline,
@@ -301,7 +304,7 @@ pub(crate) async fn hide_part(
             reason: reason.to_string(),
             suppress_group: groups.1.clone(),
             reserve: None,
-            enclosing: Vec::new(),
+            enclosing,
             job: Some(job),
         },
         now,
@@ -359,6 +362,9 @@ pub(crate) async fn delete_target(
     );
     acl.read_kind = Some(ReadKind::Moderation);
     acl.talk = talk && matches!(target, Target::Page(_));
+    let enclosing = crate::acl::enclosing(&*cx, tenant, who, &target)
+        .await
+        .map_err(store_err)?;
     let wrote = write_acl(
         store,
         pipeline,
@@ -373,7 +379,7 @@ pub(crate) async fn delete_target(
             reason: reason.to_string(),
             suppress_group: groups.1.clone(),
             reserve: None,
-            enclosing: Vec::new(),
+            enclosing,
             job: Some(job),
         },
         now,
@@ -651,29 +657,34 @@ pub async fn run_revert<C: GenericClient + Partitions>(
                     .await
                     .map(|_| 1)
             }
-            Inverse::Undelete(target, acl) => write_acl(
-                store,
-                pipeline,
-                &mut cx,
-                tenant,
-                actor,
-                &who,
-                AclWrite {
-                    target,
-                    acl: acl.map(|a| *a),
-                    // Made from the ACL read under the partition's lock.
-                    over: Over::Any,
-                    reason: comment.clone(),
-                    suppress_group: groups.1.clone(),
-                    reserve: None,
-                    enclosing: Vec::new(),
-                    job: Some(job.id),
-                },
-                now(),
-            )
-            .await
-            .map(|_| 1)
-            .map_err(|e| store_err(e.to_string())),
+            Inverse::Undelete(target, acl) => {
+                match crate::acl::enclosing(&cx, tenant, &who, &target).await {
+                    Ok(enclosing) => write_acl(
+                        store,
+                        pipeline,
+                        &mut cx,
+                        tenant,
+                        actor,
+                        &who,
+                        AclWrite {
+                            target,
+                            acl: acl.map(|a| *a),
+                            // Made from the ACL read under the partition's lock.
+                            over: Over::Any,
+                            reason: comment.clone(),
+                            suppress_group: groups.1.clone(),
+                            reserve: None,
+                            enclosing,
+                            job: Some(job.id),
+                        },
+                        now(),
+                    )
+                    .await
+                    .map(|_| 1)
+                    .map_err(|e| store_err(e.to_string())),
+                    Err(e) => Err(store_err(e)),
+                }
+            }
             Inverse::HidePost => {
                 let hid = hide_post(
                     store,
@@ -962,29 +973,27 @@ async fn inverse_of<C: GenericClient + Partitions>(
                     } else {
                         None
                     };
-                    // It goes so that the page can come back. Where the person may not move
-                    // the page it stays, or the title it left would lead nowhere (A25).
-                    if let Some(moved) = moved
-                        && let Some((ns, title)) = queries::pages::name_of(
-                            client,
-                            tenant,
-                            i64::try_from(page_id).map_err(store_err)?,
-                        )
-                        .await
-                        .map_err(store_err)?
-                        && let Some(why) = crate::authority::lacks_to_move(
-                            client,
-                            tenant,
-                            who,
-                            moved,
-                            (ns, &title),
-                            now,
-                        )
-                        .await?
-                    {
-                        return Ok(Inverse::Skip(format!(
-                            "taking back the move that left it {why}"
-                        )));
+                    // It goes so that the page can come back. Where the page stays where it
+                    // is, so does the redirect, or the title it left would lead nowhere
+                    // (A25, A27).
+                    if let Some((moved, at)) = moved {
+                        // The deletion is written to the tenant's `log`, as a hiding is, and
+                        // takes that partition before the move's row, as a hiding does.
+                        if let Some(log) = store.partition(cx, tenant, "log").await? {
+                            store.lock_partition(cx, log).await?;
+                        }
+                        let back =
+                            way_back(client, cx, tenant, who, r.partition, moved, at, now).await?;
+                        if let Err(stays) = back {
+                            return Ok(Inverse::Skip(match stays {
+                                Stays::Lacks(why) => {
+                                    format!("taking back the move that left it {why}")
+                                }
+                                Stays::Untold(why) => {
+                                    format!("the move that left it is not taken back: {why}")
+                                }
+                            }));
+                        }
                     }
                     Ok(Inverse::Delete(Target::Page(page_id), moved.is_some()))
                 }
@@ -1031,35 +1040,16 @@ async fn inverse_of<C: GenericClient + Partitions>(
                     // As a text is (0126 A67, A77): the move hidden, the log keeps both
                     // its titles, and the inverse would be a new move that names them.
                     store.lock_partition(cx, r.partition).await?;
-                    let before = page_before(cx, r.partition, &key, r.offset).await?;
-                    let Some((ns, title)) = before.title else {
-                        return Ok(Inverse::Skip("the previous title could not be read".into()));
+                    let back =
+                        way_back(client, cx, tenant, who, r.partition, page_id, r.offset, now)
+                            .await?;
+                    let (ns, title) = match back {
+                        Ok(to) => to,
+                        Err(Stays::Lacks(why)) => {
+                            return Ok(Inverse::Skip(format!("taking it back {why}")));
+                        }
+                        Err(Stays::Untold(why)) => return Ok(Inverse::Skip(why.into())),
                     };
-                    let mut tell = vec![i64::try_from(r.offset).map_err(store_err)?];
-                    if let Some(offset) = before.moved_at {
-                        tell.push(i64::try_from(offset).map_err(store_err)?);
-                    }
-                    let partition = scatter_log_postgres::ids::partition_to_db(r.partition);
-                    if queries::entities::content_hidden(cx, tenant, partition, &tell)
-                        .await
-                        .map_err(store_err)?
-                    {
-                        return Ok(Inverse::Skip("the previous title is hidden".into()));
-                    }
-                    // The right before the title, which the redirect the move left holds still
-                    // where the person may not move the page (A25).
-                    if let Some(why) = crate::authority::lacks_to_move(
-                        client,
-                        tenant,
-                        who,
-                        page_id,
-                        (ns, &title),
-                        now,
-                    )
-                    .await?
-                    {
-                        return Ok(Inverse::Skip(format!("taking it back {why}")));
-                    }
                     if title_taken(client, tenant, ns, &title, page_id).await? {
                         return Ok(Inverse::Skip("the title it was moved from is taken".into()));
                     }
@@ -1072,6 +1062,54 @@ async fn inverse_of<C: GenericClient + Partitions>(
             r.graph
         ))),
     }
+}
+
+/// Why a page stays where one of its moves put it.
+enum Stays {
+    /// The person lacks what the move back asks; the text follows what the act is.
+    Lacks(String),
+    /// Where it was cannot be told, or is not to be.
+    Untold(&'static str),
+}
+
+/// Where a move back takes a page: the title it had before the move at `offset`, or why it
+/// stays. Asked for the move itself, and before it for the redirect the move left, which a
+/// revert comes to first and which goes only where the page then comes back (0104 A25, A27).
+/// Whether another page has taken the title is left to the move: the redirect holds it.
+#[allow(clippy::too_many_arguments)]
+async fn way_back<C: GenericClient + Partitions>(
+    client: &C,
+    cx: &mut triplespace_projections::PgCx,
+    tenant: &str,
+    who: &scatter_actors::evaluate::Effective,
+    partition: u64,
+    page_id: u64,
+    offset: u64,
+    now: u64,
+) -> Result<Result<(i32, String), Stays>, IngestError> {
+    let before = page_before(cx, partition, &page_id.to_string(), offset).await?;
+    let Some((ns, title)) = before.title else {
+        return Ok(Err(Stays::Untold("the previous title could not be read")));
+    };
+    let mut tell = vec![i64::try_from(offset).map_err(store_err)?];
+    if let Some(offset) = before.moved_at {
+        tell.push(i64::try_from(offset).map_err(store_err)?);
+    }
+    let partition = scatter_log_postgres::ids::partition_to_db(partition);
+    if queries::entities::content_hidden(cx, tenant, partition, &tell)
+        .await
+        .map_err(store_err)?
+    {
+        return Ok(Err(Stays::Untold("the previous title is hidden")));
+    }
+    // The right before the title, which the redirect the move left holds still where the
+    // person may not move the page (A25).
+    let lacks =
+        crate::authority::lacks_to_move(client, tenant, who, page_id, (ns, &title), now).await?;
+    Ok(match lacks {
+        Some(why) => Err(Stays::Lacks(why)),
+        None => Ok((ns, title)),
+    })
 }
 
 /// Whether the key's newest record is one that neither the reverted job nor this revert
@@ -1121,9 +1159,10 @@ async fn moved_since(
     Ok(false)
 }
 
-/// The page that moved, where the page asked about is the redirect a move of the reverted
-/// job left, still points at it, and that move is one the revert takes back: nobody has
-/// moved the page again. The caller has found the redirect to have its one revision only.
+/// The page that moved and the offset of its move, where the page asked about is the
+/// redirect a move of the reverted job left, still points at it, and that move is one the
+/// revert takes back: nobody has moved the page again. The caller has found the redirect to
+/// have its one revision only.
 async fn moves_redirect<C: GenericClient>(
     client: &C,
     cx: &triplespace_projections::PgCx,
@@ -1132,7 +1171,7 @@ async fn moves_redirect<C: GenericClient>(
     redirect: u64,
     reverts: u64,
     revert_job: u64,
-) -> Result<Option<u64>, IngestError> {
+) -> Result<Option<(u64, u64)>, IngestError> {
     let Some(target) = queries::pages::redirect_target(
         client,
         tenant,
@@ -1162,7 +1201,7 @@ async fn moves_redirect<C: GenericClient>(
             && left == redirect
         {
             let again = moved_since(cx, partition, o, &key, reverts, revert_job).await?;
-            return Ok((!again).then_some(moved));
+            return Ok((!again).then_some((moved, o)));
         }
     }
     Ok(None)

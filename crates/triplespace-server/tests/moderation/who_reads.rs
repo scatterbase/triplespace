@@ -1532,3 +1532,160 @@ async fn a_restriction_of_deletion_holds_against_a_job() {
     assert_eq!(page_of(&mut anon, "Project:Made").await, None);
     assert!(page_of(&mut anon, "Project:Doomed").await.is_some());
 }
+
+/// 09 §3.4, §9.5 (0104 A27): a right held through a scoped group holds for a job on what the
+/// group's `within` encloses, as it does for the same act made by itself: a revert deletes,
+/// undeletes and hides there, and a Nuke deletes, and neither does outside it. Before, the
+/// record's writer asked for the right everywhere, and refused it on the enclosed target
+/// too; for an entity, `action=delete` was refused so as well.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_scoped_right_holds_for_a_job_where_it_holds_for_the_act() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice, token, mut anon) = moderated("whoscoped").await;
+    grant(&app, "Alice", "sysop").await;
+    let t = enc(&token);
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let bobs = bob.csrf().await;
+    // Project pages with their talk, and items: not templates.
+    for (name, def) in [
+        (
+            "sweepers",
+            json!({"permissions": ["ts-revertjob", "nuke"], "token": token}),
+        ),
+        (
+            "keepers",
+            json!({
+                "permissions": ["delete", "undelete", "deleterevision", "deletedhistory"],
+                "within": ["namespace:4", "namespace:5", "namespace:120"],
+                "token": token,
+            }),
+        ),
+    ] {
+        let r = alice
+            .rest("PUT", &format!("/group/{name}"), Some(def))
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{name}: {}", r.body);
+        grant(&app, "Carol", name).await;
+    }
+    let carols = carol.csrf().await;
+    let stands = async |c: &mut Client, title: &str| {
+        let r = c
+            .api(&format!("action=query&prop=info&titles={}", enc(title)))
+            .await;
+        let page = &r["query"]["pages"][0];
+        page["missing"] != true && page["pageid"].is_u64()
+    };
+
+    // The acts by themselves: a page and an item inside, a page outside.
+    save(&mut alice, &token, "Project:Hand", "By hand.").await;
+    save(&mut alice, &token, "Template:Hand", "By hand.").await;
+    let by_hand = item(&mut alice, "By hand", &t).await;
+    for (title, refused) in [
+        ("Project:Hand".to_string(), false),
+        (format!("Item:{by_hand}"), false),
+        ("Template:Hand".to_string(), true),
+    ] {
+        let r = carol
+            .api_post(&format!(
+                "action=delete&title={}&token={}",
+                enc(&title),
+                enc(&carols)
+            ))
+            .await;
+        assert_eq!(r.get("error").is_some(), refused, "{title}: {r}");
+    }
+
+    // A batch that creates a page and an item inside and a page outside, posts in a thread
+    // and deletes a page.
+    save(&mut alice, &token, "Project:Doomed", "Doomed.").await;
+    save(&mut alice, &token, "Project:Talked", "Talked.").await;
+    let talked = alice
+        .api("action=query&prop=info&titles=Project:Talked")
+        .await["query"]["pages"][0]["pageid"]
+        .as_u64()
+        .expect("a page");
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": talked}, "subject": "On it",
+                "text": "First.", "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().expect("a thread");
+    let opening = r.body["revid"].as_u64().expect("its first post");
+    let mut batch = None;
+    for act in [
+        "action=edit&title=Project:Made&text=Made.".to_string(),
+        "action=edit&title=Template:Made&text=Made.".to_string(),
+        format!(
+            "action=wbeditentity&new=item&data={}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Made"}}}"#)
+        ),
+        "action=delete&title=Project:Doomed".to_string(),
+    ] {
+        let r = alice
+            .api_post(&format!("{act}&batch=sweep&token={t}"))
+            .await;
+        assert!(r.get("error").is_none(), "{act}: {r}");
+        batch = batch.or(r["batch"].as_u64());
+    }
+    let r = alice
+        .rest(
+            "POST",
+            &format!("/thread/{thread}/post"),
+            Some(
+                json!({"inReplyTo": opening, "text": "Second.", "batch": "sweep",
+                "token": token}),
+            ),
+        )
+        .await;
+    assert!(r.status.is_success(), "{}", r.body);
+    let batch = batch.expect("the batch's job");
+    close(&mut alice, &token, batch).await;
+    let revert = ask_revert(&mut carol, &carols, batch).await;
+    run_job(&app).await;
+    assert_eq!(
+        reverted(&mut alice, revert).await,
+        (
+            4,
+            vec!["taking it back needs the \"delete\" right".to_string()]
+        )
+    );
+    assert!(!stands(&mut anon, "Project:Made").await);
+    assert!(stands(&mut anon, "Template:Made").await);
+    assert!(stands(&mut anon, "Project:Doomed").await);
+
+    // A Nuke of Bob's pages.
+    for title in ["Project:Bobs", "Template:Bobs"] {
+        save(&mut bob, &bobs, title, "Spam.").await;
+    }
+    let r = carol
+        .rest(
+            "POST",
+            "/nuke",
+            Some(json!({"target": "Bob", "token": carols})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let job = r.body["job"].as_u64().expect("a job");
+    run_job(&app).await;
+    let r = alice.rest("GET", &format!("/jobs/{job}"), None).await;
+    let n = &r.body["counts"]["nuke"];
+    assert_eq!(n["deleted"], 1, "{}", r.body);
+    assert_eq!(
+        n["left"][0]["reason"], "deleting it needs the \"delete\" right",
+        "{}",
+        r.body
+    );
+    assert!(!stands(&mut anon, "Project:Bobs").await);
+    assert!(stands(&mut anon, "Template:Bobs").await);
+}
