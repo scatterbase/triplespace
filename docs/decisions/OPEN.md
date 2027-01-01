@@ -100,6 +100,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A135](0013-postgres-storage.md#a135-the-mark-of-a-restore-is-the-restores-to-take-away) | 2026-12-30 | The mark of a restore is the restore's to take away |
 | [0013 A137](0013-postgres-storage.md#a137-the-database-settles-one-time-for-each-transaction-after-the-newest-record-and-not-past-its-own-clock) | 2026-12-31 | The database settles one time for each transaction, after the newest record and not past its own clock |
 | [0013 A138](0013-postgres-storage.md#a138-a-partition-is-made-beside-those-that-read-the-log-and-write-to-it) | 2026-12-31 | A partition is made beside those that read the log and write to it |
+| [0013 A139](0013-postgres-storage.md#a139-every-private-partition-is-hidden-not-the-accounts-alone) | 2027-01-01 | Every private partition is hidden, not the accounts alone |
 | [0014 A36](0014-caches-and-search.md#a36-every-public-answer-carries-its-tenants-tag-and-the-pages-it-lists) | 2026-12-08 | Every public answer carries its tenant's tag, and the pages it lists |
 | [0014 A38](0014-caches-and-search.md#a38-how-l0-learns-of-a-change) | 2026-12-08 | How L0 learns of a change |
 | [0014 A39](0014-caches-and-search.md#a39-the-l0-epoch) | 2026-12-08 | The L0 epoch |

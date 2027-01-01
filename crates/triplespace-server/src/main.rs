@@ -834,7 +834,7 @@ async fn pools(args: &Args) -> Result<triplespace_db::pool::Pools> {
 
 /// Says, for each pool, whether its login is held to its role (0013 §4, A99): a public
 /// pool that can read `private`, as the owner can, means the database does not enforce
-/// the privacy of `private` and the accounts partition, and the server says so.
+/// the privacy of `private` and the private partitions, and the server says so.
 async fn report_privacy(pools: &triplespace_db::pool::Pools) {
     use triplespace_db::grants::role;
     let parts = [

@@ -112,11 +112,11 @@ pub async fn note(
 }
 
 /// The server's sweep (03 §6.2; 0083 A9, A11): composes every partition whose composed
-/// projections are behind its head, with the store `store_for` gives for the partition's
-/// name, then deletes the rows of partitions that have passed their record. A partition
-/// stopped at a record is tried once its backoff has passed, and one that fails again
-/// stops none of the others: the store notes it, and the partitions are taken in order.
-/// Returns the records composed.
+/// projections are behind its head, with the store `store_for` gives for the partition,
+/// whose role must be one that reads it (0013 A139), then deletes the rows of partitions
+/// that have passed their record. A partition stopped at a record is tried once its backoff
+/// has passed, and one that fails again stops none of the others: the store notes it, and
+/// the partitions are taken in order. Returns the records composed.
 ///
 /// # Errors
 ///
@@ -124,7 +124,7 @@ pub async fn note(
 /// failure is noted, not returned.
 pub async fn compose_behind<'a>(
     client: &tokio_postgres::Client,
-    store_for: impl Fn(&str) -> &'a PgIngest,
+    store_for: impl Fn(&Registered) -> &'a PgIngest,
 ) -> Result<usize, tokio_postgres::Error> {
     // Those whose composition stopped wait to be tried again.
     let waiting: BTreeSet<i64> = client
@@ -141,7 +141,7 @@ pub async fn compose_behind<'a>(
         if waiting.contains(&partition_to_db(r.partition)) {
             continue;
         }
-        if let Ok(n) = store_for(&r.name).compose(r.partition).await {
+        if let Ok(n) = store_for(&r).compose(r.partition).await {
             composed += n;
         }
     }
@@ -218,8 +218,8 @@ pub async fn caught_up<C: Partitions>(
 /// compose all that waited. One that this cannot compose is left as it is: a write to it
 /// meets the same record and fails by it, and what writes elsewhere has nothing to do with
 /// it. So is one whose first record behind cannot be read. It may be compacted; or it is
-/// not this role's to read, as the accounts' are not a public role's (0013 §4, A98), and a
-/// composition would take it for compacted and pass over it.
+/// not this role's to read, as a private partition's are not a public role's (0013 §4,
+/// A98), and a composition would take it for compacted and pass over it.
 ///
 /// # Errors
 ///

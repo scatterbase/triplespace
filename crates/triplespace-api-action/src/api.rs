@@ -470,7 +470,7 @@ fn accept_language(headers: &HeaderMap) -> Option<String> {
 }
 
 /// The connection an action runs on: the accounts service's pool for an action of
-/// [`ACCOUNTS_ACTIONS`], which reads and writes `private`, and the accounts partition, in the
+/// [`ACCOUNTS_ACTIONS`], which reads and writes `private`, and the private partitions, in the
 /// same transaction as its records (0013 §4, A99); the public API's `client` otherwise.
 async fn connection_for(app: &App, params: &Params, client: Conn) -> Result<Conn, ApiError> {
     if ACCOUNTS_ACTIONS.contains(&params.get("action").unwrap_or_default()) {

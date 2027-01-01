@@ -444,7 +444,7 @@ mod tests {
         assert_eq!(names[5], "scatter-log-postgres/0006_newest_at");
         assert_eq!(names[6], "scatter-log-postgres/0007_partition_attached");
         assert_eq!(names[7], "triplespace-db/0001_ops");
-        assert!(names.last().unwrap().ends_with("0104_sitelink_tenants"));
+        assert!(names.last().unwrap().ends_with("0105_private_partitions"));
         assert_eq!(checksum("").len(), 64);
         assert_ne!(checksum("a"), checksum("b"));
     }

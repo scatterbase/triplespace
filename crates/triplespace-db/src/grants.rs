@@ -5,10 +5,11 @@
 //! or restored with `--no-privileges`, is made whole by `triplespace migrate` (08 §6.7).
 //!
 //! A log partition's child table is created when the partition is, so its grant is given
-//! then, by [`grant_partition`], and again by every [`ensure`]. The accounts partition is
-//! hidden from every role but the accounts role: its child table by its grant, and its rows
-//! in the parent `log.record` by row-level security ([`POLICIES`]), since Postgres checks
-//! privileges only on the table a query names.
+//! then, by [`grant_partition`], and again by every [`ensure`]. A private partition, whose
+//! `export` is [`PRIVATE_EXPORT`], is hidden from every role but the accounts role: its
+//! child table by its grant, and its rows in the parent `log.record` by row-level security
+//! ([`POLICIES`]), since Postgres checks privileges only on the table a query names. The
+//! tenants' `accounts` and the instance's `logins` are private (0013 A139).
 
 use tokio_postgres::GenericClient;
 
@@ -54,8 +55,9 @@ pub const DROP_TENANT_STORAGE: &str = "log.drop_tenant_storage";
 /// The SQLSTATE a frozen tenant's record table refuses an insert with.
 pub const FROZEN_SQLSTATE: &str = "TSFRZ";
 
-/// The name of the partition hidden from every role but [`role::ACCOUNTS`].
-pub const ACCOUNTS_PARTITION: &str = "accounts";
+/// The `export` of a partition hidden from every role but [`role::ACCOUNTS`], as
+/// `log.partition` holds it (0013 A139).
+pub const PRIVATE_EXPORT: &str = "private";
 
 /// Every grant the migrations give, in their order: `0004_roles`'s after its role
 /// creation, then each later migration's. Every statement is idempotent. A migration that
@@ -109,11 +111,12 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA log REVOKE USAGE, UPDATE ON SEQUENCES FROM ts
 ALTER DEFAULT PRIVILEGES IN SCHEMA log REVOKE UPDATE, DELETE ON TABLES FROM ts_server, ts_accounts;
 ";
 
-/// The row-level security of `log.record` that `0034_record_policies` gives, each policy
-/// created only where it is missing: a restore onto a server without the roles a policy
-/// names leaves it out, and the table, its security enabled, then shows the public roles
-/// nothing. Creating a policy locks `log.record`, so one that exists is left alone. A
-/// migration that adds or changes a policy adds it here too:
+/// The row-level security of `log.record` that `0034_record_policies` and
+/// `0105_private_partitions` give, each policy created only where it is missing: a restore
+/// onto a server without the roles a policy names leaves it out, and the table, its
+/// security enabled, then shows the public roles nothing. Creating a policy locks
+/// `log.record`, so one that exists is left alone, and a migration that changes one gives it
+/// a new name. A migration that adds or changes a policy adds it here too:
 /// `every_migration_grant_is_ensured` fails until it does.
 pub const POLICIES: &str = "
 ALTER TABLE log.record ENABLE ROW LEVEL SECURITY;
@@ -121,8 +124,8 @@ DO $$ BEGIN
 IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'log.record'::regclass AND polname = 'ts_accounts_reads_all') THEN
 CREATE POLICY ts_accounts_reads_all ON log.record TO ts_accounts USING (true) WITH CHECK (true);
 END IF;
-IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'log.record'::regclass AND polname = 'ts_public_skips_accounts') THEN
-CREATE POLICY ts_public_skips_accounts ON log.record TO ts_server, ts_notify, ts_federation, ts_verify USING (partition NOT IN (SELECT p.partition FROM log.partition p WHERE p.name = 'accounts')) WITH CHECK (partition NOT IN (SELECT p.partition FROM log.partition p WHERE p.name = 'accounts'));
+IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'log.record'::regclass AND polname = 'ts_public_skips_private') THEN
+CREATE POLICY ts_public_skips_private ON log.record TO ts_server, ts_notify, ts_federation, ts_verify USING (partition NOT IN (SELECT p.partition FROM log.partition p WHERE p.export = 'private')) WITH CHECK (partition NOT IN (SELECT p.partition FROM log.partition p WHERE p.export = 'private'));
 END IF;
 END $$;
 ";
@@ -187,32 +190,32 @@ pub async fn ensure<C: GenericClient>(client: &C) -> Result<Ensured, tokio_postg
     client.batch_execute(POLICIES).await?;
     let rows = client
         .query(
-            "SELECT partition, name FROM log.partition ORDER BY partition",
+            "SELECT partition, export FROM log.partition ORDER BY partition",
             &[],
         )
         .await?;
     for row in &rows {
         let partition = partition_from_db(row.get::<_, i64>(0));
-        let name: String = row.get(1);
-        grant_partition(client, partition, name == ACCOUNTS_PARTITION).await?;
+        let export: String = row.get(1);
+        grant_partition(client, partition, export == PRIVATE_EXPORT).await?;
         out.partitions += 1;
     }
     Ok(out)
 }
 
-/// Grants a partition's record table to the roles that may see it. An `accounts`
-/// partition is granted to the accounts role alone and revoked from the others. A role
-/// that writes the log may add rows to this table, as a bulk append does; what it updates
-/// or deletes, to erase or to compact, it reaches through `log.record` (0013 A126). The
+/// Grants a partition's record table to the roles that may see it. A private partition
+/// ([`PRIVATE_EXPORT`]) is granted to the accounts role alone and revoked from the others.
+/// A role that writes the log may add rows to this table, as a bulk append does; what it
+/// updates or deletes, to erase or to compact, it reaches through `log.record` (0013 A126). The
 /// public API's role may vacuum either (`MAINTAIN`), which shows it no row: the erasure
 /// worker connects as it (01 §5.2; 0013 A121).
 pub async fn grant_partition<C: GenericClient>(
     client: &C,
     partition: u64,
-    is_accounts: bool,
+    private: bool,
 ) -> Result<(), tokio_postgres::Error> {
     let table = record_table(partition);
-    let sql = if is_accounts {
+    let sql = if private {
         format!(
             "REVOKE ALL ON {table} FROM {}, {}, {}, {};
              GRANT SELECT, INSERT ON {table} TO {};
@@ -248,9 +251,16 @@ mod tests {
         s.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
+    /// The statements of migrations that a later one took back, and the one that did.
+    /// `0105_private_partitions` put `ts_public_skips_private` in this policy's place.
+    const REPLACED: [&str; 2] = [
+        "CREATE POLICY ts_public_skips_accounts ON log.record ",
+        "DROP POLICY IF EXISTS ts_public_skips_accounts ON log.record",
+    ];
+
     /// Every `GRANT`, `ALTER DEFAULT PRIVILEGES`, `CREATE POLICY` and row-level security
     /// statement in a migration is in [`GRANTS`] or [`POLICIES`], so that a restored
-    /// database regains it (0013 §4).
+    /// database regains it (0013 §4), but for those of [`REPLACED`].
     #[test]
     fn every_migration_grant_is_ensured() {
         let ensured = normalized(&format!("{GRANTS}{POLICIES}"));
@@ -274,6 +284,9 @@ mod tests {
                     || upper.contains("ROW LEVEL SECURITY")
                 {
                     seen += 1;
+                    if REPLACED.iter().any(|r| stmt.starts_with(r)) {
+                        continue;
+                    }
                     assert!(
                         ensured.contains(&format!("{stmt};")),
                         "{crate_name}/{}: `{stmt}` is not in grants::GRANTS",
@@ -285,10 +298,19 @@ mod tests {
         assert!(seen >= 22, "found only {seen} grant statements");
     }
 
-    /// The policies hide the partition [`ensure`] and [`grant_partition`]'s callers call
-    /// the accounts partition.
+    /// The policies hide the partitions [`ensure`] and [`grant_partition`]'s callers call
+    /// private, and the accounts and the logins are among them (0013 A139).
     #[test]
-    fn the_policies_name_the_accounts_partition() {
-        assert!(POLICIES.contains(&format!("p.name = '{ACCOUNTS_PARTITION}'")));
+    fn the_policies_hide_the_private_partitions() {
+        assert!(POLICIES.contains(&format!("p.export = '{PRIVATE_EXPORT}'")));
+        assert_eq!(
+            scatter_log::registry::Export::Private.as_str(),
+            PRIVATE_EXPORT
+        );
+        let registry = scatter_log::registry::GraphRegistry::embedded();
+        for name in ["accounts", "logins"] {
+            let (graph, _) = registry.lookup(name).expect("a registered graph");
+            assert_eq!(graph.export.as_str(), PRIVATE_EXPORT, "{name}");
+        }
     }
 }
