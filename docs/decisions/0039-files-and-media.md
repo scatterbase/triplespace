@@ -390,7 +390,7 @@ Replaced text: 12 §5.3, that a new tenant given the slug stops the sweep by nam
 ### A30. A restore is refused where it would leave a backup's files behind unasked
 
 - **Date:** 2027-01-01
-- **Source:** Direct: James, ticket SCA-750, 2027-01-01, choosing among options put to him; that `--without-blobs` wins over `--blob-dir` is Claude's, while building it, 2027-01-01, unconfirmed
+- **Source:** Direct: James, ticket SCA-750, 2027-01-01, choosing among options put to him; that `--without-blobs` wins over `--blob-dir` is Claude's, while building it, 2027-01-01; confirmed by James, 2027-01-01
 - **Change:** amends §14 (A25)
 - **Summary:** `triplespace restore` refuses a backup that carries files' bytes unless it is given `--blob-dir` or `--without-blobs`, before the database is touched. A25 (7) had it warn and succeed, the one place a backup's files could be left behind without a failure. Not chosen: keeping the warning, which a script does not read, and taking the server's default directory, which would write to a place nobody named. The flag is the files' `--without-private`, and `restore-blobs` copies them later. Given both, `--without-blobs` wins and nothing is copied, since the directory may come from `TRIPLESPACE_BLOB_DIR`, which the server's environment sets; refusing the pair would leave such an operator no way to pass the flag. A backup that lists its files without their bytes, one that has none, and one whose `blobs/` is gone (0103 A24) are restored as before. Chapter text: 12 §9; 01 §8.2.
 
