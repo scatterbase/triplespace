@@ -249,6 +249,9 @@ vocabulary! {
         DESCRIPTION = "description";
         /// A sitelink's page (wikibase-compat.md §5.2).
         ARTICLE = "Article";
+        /// A document page of the wiki's own.
+        WEB_PAGE = "WebPage";
+        URL = "url";
         IN_LANGUAGE = "inLanguage";
         IS_PART_OF = "isPartOf";
         SOFTWARE_VERSION = "softwareVersion";

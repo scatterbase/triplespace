@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use scatter_providers::Registry;
 use scatter_wikibase_changeset::{Operation, SitelinkPatch};
-use scatter_wikibase_model::entity::{Entity, Sitelink};
+use scatter_wikibase_model::entity::Sitelink;
 use scatter_wikibase_model::id::Subject;
 use scatter_wikibase_model::sites::{SiteRegistry, host_and_path};
 
@@ -80,6 +80,90 @@ fn subject(op: &Operation) -> Option<String> {
     }
 }
 
+/// Gives `settle` the links an operation gives its entity, a whole state's and then the
+/// others, and puts what it answers in their place.
+fn relink(
+    op: &mut Operation,
+    settle: &mut dyn FnMut(Vec<Sitelink>) -> Result<Vec<Sitelink>, String>,
+) -> Result<(), String> {
+    let (entity, sitelinks) = match op {
+        Operation::Create { entity, .. } | Operation::CreateOrAdd { entity, .. } => {
+            (Some(entity), None)
+        }
+        Operation::Add {
+            sitelinks, entity, ..
+        } => (entity.as_mut(), Some(sitelinks)),
+        _ => (None, None),
+    };
+    if let Some(entity) = entity {
+        let links = std::mem::take(&mut entity.sitelinks);
+        entity.sitelinks = settle(links.into_values().collect())?
+            .into_iter()
+            .map(|l| (l.site.clone(), l))
+            .collect();
+    }
+    if let Some(sitelinks) = sitelinks {
+        let links = sitelinks.iter().map(|(s, p)| patched(s, p)).collect();
+        *sitelinks = settle(links)?
+            .into_iter()
+            .map(|l| {
+                (
+                    l.site,
+                    SitelinkPatch {
+                        title: l.title,
+                        badges: l.badges,
+                        url: l.url,
+                    },
+                )
+            })
+            .collect();
+    }
+    Ok(())
+}
+
+/// Puts a job's links to the tenant's own pages in the form they are stored in, each by the
+/// page's permanent address (06 §4.6), asking the store of all of them at once. An operation
+/// with a link that can be to no page becomes its refusal.
+// 0038 §6 (A20)
+pub(crate) async fn to_own_pages<S: IngestStore>(
+    store: &S,
+    cx: &mut S::Cx,
+    tenant: &str,
+    ops: &mut [(usize, Result<Operation, String>)],
+) -> Result<(), IngestError> {
+    let mut links: Vec<Sitelink> = Vec::new();
+    for op in ops.iter_mut().filter_map(|(_, op)| op.as_mut().ok()) {
+        let mut note = |l: Vec<Sitelink>| {
+            links.extend(l.iter().cloned());
+            Ok(l)
+        };
+        relink(op, &mut note).map_err(IngestError::Adapter)?;
+    }
+    if links.is_empty() {
+        return Ok(());
+    }
+    let mut stored = store.own_pages(cx, tenant, links).await?.into_iter();
+    for (_, slot) in ops {
+        let Ok(op) = slot else { continue };
+        let mut wrong = None;
+        let mut take = |l: Vec<Sitelink>| {
+            let mut out = Vec::with_capacity(l.len());
+            for link in stored.by_ref().take(l.len()) {
+                match link {
+                    Ok(link) => out.push(link),
+                    Err(e) => wrong = Some(e),
+                }
+            }
+            Ok(out)
+        };
+        relink(op, &mut take).map_err(IngestError::Adapter)?;
+        if let Some(e) = wrong {
+            *slot = Err(format!("{e} (ts-sitelink-no-page)"));
+        }
+    }
+    Ok(())
+}
+
 /// Puts a job's links under the sites they are stored by (06 §4.3): a host with an alias
 /// under the alias, and any other in its A-label form. So `en.wikipedia.org` and `enwiki`
 /// are one site to what is applied, as they are to a reader. `sites` has the tenant's own
@@ -89,7 +173,7 @@ fn subject(op: &Operation) -> Option<String> {
 ///
 /// The host, where the operation gives its entity two links to it.
 pub(crate) fn one_per_host(op: &mut Operation, sites: &SiteRegistry) -> Result<(), String> {
-    let settle = |links: Vec<Sitelink>| -> Result<Vec<Sitelink>, String> {
+    let mut settle = |links: Vec<Sitelink>| -> Result<Vec<Sitelink>, String> {
         let mut hosts = BTreeSet::new();
         let mut out = Vec::with_capacity(links.len());
         for link in links {
@@ -105,48 +189,14 @@ pub(crate) fn one_per_host(op: &mut Operation, sites: &SiteRegistry) -> Result<(
         }
         Ok(out)
     };
-    let whole = |entity: &mut Entity| -> Result<(), String> {
-        let links = std::mem::take(&mut entity.sitelinks);
-        entity.sitelinks = settle(links.into_values().collect())?
-            .into_iter()
-            .map(|l| (l.site.clone(), l))
-            .collect();
-        Ok(())
-    };
-    match op {
-        Operation::Create { entity, .. } | Operation::CreateOrAdd { entity, .. } => {
-            whole(entity)?;
-        }
-        Operation::Add {
-            sitelinks, entity, ..
-        } => {
-            if let Some(entity) = entity {
-                whole(entity)?;
-            }
-            let links = sitelinks.iter().map(|(s, p)| patched(s, p)).collect();
-            *sitelinks = settle(links)?
-                .into_iter()
-                .map(|l| {
-                    (
-                        l.site,
-                        SitelinkPatch {
-                            title: l.title,
-                            badges: l.badges,
-                            url: l.url,
-                        },
-                    )
-                })
-                .collect();
-        }
-        Operation::Remove { sitelinks, .. } => {
-            let known = SiteRegistry::default_registry();
-            for site in sitelinks {
-                if let Some(host) = sites.site_host(site) {
-                    *site = known.by_host(&host).map_or(host, |alias| alias.id.clone());
-                }
+    relink(op, &mut settle)?;
+    if let Operation::Remove { sitelinks, .. } = op {
+        let known = SiteRegistry::default_registry();
+        for site in sitelinks {
+            if let Some(host) = sites.site_host(site) {
+                *site = known.by_host(&host).map_or(host, |alias| alias.id.clone());
             }
         }
-        _ => {}
     }
     Ok(())
 }

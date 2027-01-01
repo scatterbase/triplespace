@@ -743,6 +743,16 @@ pub trait IngestStore: Backend {
         tenant: &str,
     ) -> impl Future<Output = Result<SiteRegistry, IngestError>> + Send;
 
+    /// Each of `links` as the tenant stores it, in their order: one to a page of its own by
+    /// the page's permanent address, and any other as it is; or why it cannot be one (06
+    /// §4.6).
+    fn own_pages(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        links: Vec<Sitelink>,
+    ) -> impl Future<Output = Result<Vec<Result<Sitelink, String>>, IngestError>> + Send;
+
     /// The members of the cluster an entity is in on a tenant, itself included; none where
     /// it is in none.
     fn cluster_of(

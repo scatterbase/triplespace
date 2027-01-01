@@ -515,6 +515,7 @@ mod tests {
             Correction::Rank(Rank::Preferred),
         )]);
         let current = Current {
+            pages: BTreeMap::new(),
             resolved: resolve(&contributions, &corrections).unwrap(),
             contributions,
             corrections,
@@ -561,6 +562,7 @@ mod tests {
             .entity
         };
         let current = |contributions: Vec<Contribution>| Current {
+            pages: BTreeMap::new(),
             resolved: resolve(&contributions, &BTreeMap::new()).unwrap(),
             contributions,
             corrections: BTreeMap::new(),
@@ -667,6 +669,7 @@ mod tests {
             upstream_id: None,
         }];
         let current = Current {
+            pages: BTreeMap::new(),
             resolved: resolve(&contributions, &BTreeMap::new()).unwrap(),
             contributions,
             corrections: BTreeMap::new(),

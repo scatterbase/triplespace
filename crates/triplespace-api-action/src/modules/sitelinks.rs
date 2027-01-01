@@ -5,8 +5,9 @@
 //! A site is an alias's ID (`enwiki`), with a title, or a host (`museum.example`), with a
 //! path; either form is stored as [`SiteRegistry::sitelink_at`] writes it. An alias may be
 //! the tenant's own (§4.3): what a caller names is read with it, and the entity a write
-//! starts from and leaves is without it, as it is stored. What is not here: links to the
-//! tenant's own pages by page ID (§4.6), which are not built.
+//! starts from and leaves is without it, as it is stored. A link to one of the tenant's own
+//! pages is stored by the page's permanent address (§4.6;
+//! [`triplespace_projections::own_pages`]), whatever it was written by.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use scatter_wikibase_resolve::{Contribution, same_page};
 use serde_json::{Map, Value, json};
 use triplespace_projections::common::Partitions as _;
 use triplespace_projections::link_hosts::{HostMode, LinkRules, RefusedBy, host_of, host_of_key};
+use triplespace_projections::own_pages::{Own, place_one, resolve};
 use triplespace_projections::sitelinks::{Holder, MAX_KEY, holders};
 
 use super::write::{
@@ -40,6 +42,9 @@ const NOT_IN_A_TITLE: &[char] = &['#', '<', '>', '[', ']', '{', '}', '|', '\n'];
 pub(super) struct Reading {
     schemes: Vec<String>,
     rules: Arc<LinkRules>,
+    /// The links of an edit to the tenant's own pages, by the URL each was written with: as
+    /// each is stored, or why it cannot be.
+    own: BTreeMap<ValueKey, Result<Sitelink, String>>,
 }
 
 impl Default for Reading {
@@ -48,6 +53,7 @@ impl Default for Reading {
         Self {
             schemes: DEFAULT_SCHEMES.iter().map(ToString::to_string).collect(),
             rules: Arc::default(),
+            own: BTreeMap::new(),
         }
     }
 }
@@ -58,7 +64,61 @@ impl Reading {
         Ok(Self {
             schemes: schemes(ctx).await?,
             rules: rules(ctx).await?,
+            own: BTreeMap::new(),
         })
+    }
+
+    /// The reading of the `sitelinks` of `wbeditentity`'s `data`, which finds the pages of
+    /// the tenant's own among them, so that [`merge`] asks nothing.
+    pub(super) async fn of_data(ctx: &Ctx, data: &Value) -> Result<Self, ApiError> {
+        let mut reading = Self::of(ctx).await?;
+        let links: Vec<Sitelink> = entries(data)
+            .iter()
+            .filter_map(|e| read(e.site, e.title.filter(|t| !t.is_empty()), e.url, &reading).ok())
+            .collect();
+        let keys: Vec<_> = links
+            .iter()
+            .map(|l| reading.sites().sitelink_key(l))
+            .collect();
+        let stored = resolve(&ctx.client, &ctx.tenant.slug, &reading.rules, links)
+            .await
+            .map_err(ApiError::internal)?;
+        reading.own = keys
+            .into_iter()
+            .zip(stored)
+            .filter_map(|(k, l)| Some((k?, l)))
+            .collect();
+        Ok(reading)
+    }
+
+    /// A link that was read, as it is stored: one of the edit's to a page of the tenant's own
+    /// by the page's address.
+    fn stored(&self, link: Sitelink) -> Result<Sitelink, ApiError> {
+        let own = self
+            .sites()
+            .sitelink_key(&link)
+            .and_then(|k| self.own.get(&k));
+        own.cloned().unwrap_or(Ok(link)).map_err(|e| no_page(&e))
+    }
+
+    /// The link a site and title, or a URL, name ([`read`]), as it is stored: one to a page
+    /// of the tenant's own by the page's permanent address (06 §4.6).
+    async fn link(
+        &self,
+        ctx: &Ctx,
+        site: Option<&str>,
+        title: Option<&str>,
+        url: Option<&str>,
+    ) -> Result<Sitelink, ApiError> {
+        let link = read(site, title, url, self)?;
+        let found = resolve(
+            &ctx.client,
+            &ctx.tenant.slug,
+            &self.rules,
+            vec![link.clone()],
+        );
+        let stored = found.await.map_err(ApiError::internal)?.pop();
+        stored.unwrap_or(Ok(link)).map_err(|e| no_page(&e))
     }
 
     fn sites(&self) -> &SiteRegistry {
@@ -131,6 +191,12 @@ fn refused(url: &str, e: &UrlError, schemes: &[String]) -> ApiError {
     }
 }
 
+/// The refusal of a link to the tenant's own host that is to no page an item can link to.
+// 0038 §6 (A20)
+fn no_page(why: &str) -> ApiError {
+    ApiError::new("ts-sitelink-no-page", why)
+}
+
 fn unknown_site(site: &str) -> ApiError {
     ApiError::says(
         "not-recognized-site",
@@ -179,6 +245,12 @@ fn read(
                         url: None,
                     })
                 }
+                // The tenant's own articles are where its server has them.
+                None if let Some(own) = own_host(&reading.rules, &host)
+                    && !title.starts_with('/') =>
+                {
+                    at(&own.url(title))?
+                }
                 _ => at(&format!(
                     "https://{host}/{}",
                     title.strip_prefix('/').unwrap_or(title)
@@ -223,6 +295,11 @@ fn read(
     Ok(link)
 }
 
+/// Where the tenant's own pages are, if `host` is its own.
+fn own_host<'a>(rules: &'a LinkRules, host: &str) -> Option<&'a Own> {
+    rules.own.as_ref().filter(|o| o.hosts(host))
+}
+
 /// A link as it is served: with its `url`, whether or not it is stored with one (06 §4.3).
 #[must_use]
 pub fn served(link: &Sitelink) -> Sitelink {
@@ -239,6 +316,44 @@ pub fn shown(link: &Sitelink, sites: &SiteRegistry) -> Sitelink {
     sites.aliased(link).unwrap_or_else(|| served(link))
 }
 
+/// [`shown`], for a link as it is stored, which one of the tenant's own pages is by its
+/// address (06 §4.6): under the title the page has now, or the address where the page is
+/// deleted or not everyone may read it.
+async fn told(ctx: &Ctx, rules: &LinkRules, link: &Sitelink) -> Result<Sitelink, ApiError> {
+    let now = place_one(&ctx.client, &ctx.tenant.slug, rules, link)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(shown(now.as_ref().unwrap_or(link), &rules.sites))
+}
+
+/// An entry of the `sitelinks` of `wbeditentity`'s `data`, and the page it names.
+struct Entry<'a> {
+    given: &'a Value,
+    site: Option<&'a str>,
+    title: Option<&'a str>,
+    url: Option<&'a str>,
+}
+
+fn entries(data: &Value) -> Vec<Entry<'_>> {
+    let of: Vec<(Option<&str>, &Value)> = match data {
+        Value::Array(a) => a.iter().map(|v| (None, v)).collect(),
+        Value::Object(o) => o.iter().map(|(k, v)| (Some(k.as_str()), v)).collect(),
+        _ => Vec::new(),
+    };
+    of.into_iter()
+        .map(|(key, entry)| {
+            let text = |k: &str| entry.get(k).and_then(Value::as_str);
+            let url = text("url");
+            Entry {
+                given: entry,
+                site: text("site").or(if url.is_some() { None } else { key }),
+                title: text("title"),
+                url,
+            }
+        })
+        .collect()
+}
+
 /// Merges the `sitelinks` of `wbeditentity`'s `data` into the entity's links: one link per
 /// host, each entry replacing, changing or removing the one it has. An entry without
 /// `badges` keeps those of the link it changes, and one without a title its title.
@@ -248,16 +363,14 @@ pub(super) fn merge(
     reading: &Reading,
 ) -> Result<(), ApiError> {
     let sites = reading.sites();
-    let entries: Vec<(Option<&str>, &Value)> = match data {
-        Value::Array(a) => a.iter().map(|v| (None, v)).collect(),
-        Value::Object(o) => o.iter().map(|(k, v)| (Some(k.as_str()), v)).collect(),
-        _ => Vec::new(),
-    };
     let mut named: BTreeSet<String> = BTreeSet::new();
-    for (key, entry) in entries {
-        let text = |k: &str| entry.get(k).and_then(Value::as_str);
-        let (title, url) = (text("title"), text("url"));
-        let site = text("site").or(if url.is_some() { None } else { key });
+    for Entry {
+        given: entry,
+        site,
+        title,
+        url,
+    } in entries(data)
+    {
         let remove = entry.get("remove").is_some() || title == Some("");
         // A mirror's site ID that nothing here knows stands as it is, and can be let go.
         if let Some(site) = site
@@ -309,7 +422,7 @@ pub(super) fn merge(
             }
             (None, None, None) => return Err(no_such_sitelink(&read_site)),
             (old, _, _) => {
-                let link = read(site, title, url, reading)?;
+                let link = reading.stored(read(site, title, url, reading)?)?;
                 // The page the item is linked to already, by another name for its site: the
                 // link stands as it is stored, and stays the mirror's where it is one.
                 match old {
@@ -489,7 +602,7 @@ pub(super) async fn settle(
         if let Some(host) = host_of(&rules.sites, link)
             && let Some(by) = rules.lists.refuses(&host)
         {
-            let link = shown(link, &rules.sites);
+            let link = told(ctx, &rules, link).await?;
             return Err(denied(&link, &host, by, rules.lists.mode()));
         }
     }
@@ -517,7 +630,8 @@ pub(super) async fn settle(
         let Some(link) = moved.get(&key) else {
             continue;
         };
-        return Err(conflict(&shown(link, &rules.sites), other.shown.as_deref()));
+        let link = told(ctx, &rules, link).await?;
+        return Err(conflict(&link, other.shown.as_deref()));
     }
     Ok(())
 }
@@ -571,7 +685,10 @@ pub(super) async fn refusal(ctx: &Ctx, taken: &Taken) -> Result<ApiError, ApiErr
             .and_then(|h| h.shown),
         None => None,
     };
-    Ok(conflict(&shown(&taken.link, &rules.sites), by.as_deref()))
+    Ok(conflict(
+        &told(ctx, &rules, &taken.link).await?,
+        by.as_deref(),
+    ))
 }
 
 /// [`holders`], for this request's caller.
@@ -674,6 +791,12 @@ impl Asked {
             return ValueKey::url(&alias.url_for_title(&self.title), DEFAULT_SCHEMES)
                 .into_iter()
                 .collect();
+        }
+        if let Some(own) = own_host(&self.rules, &host)
+            && !self.title.starts_with('/')
+        {
+            let key = ValueKey::url(&own.url(&self.title), DEFAULT_SCHEMES);
+            return key.into_iter().collect();
         }
         let path = self.title.strip_prefix('/').unwrap_or(&self.title);
         DEFAULT_SCHEMES
@@ -823,7 +946,10 @@ pub(super) async fn wbsetsitelink(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespo
     // What the page is, or `None` to remove the link or change its badges alone.
     let page = match (title, url) {
         (None | Some(""), None) => None,
-        (title, url) => Some(read(site, title.filter(|t| !t.is_empty()), url, &reading)?),
+        (title, url) => {
+            let title = title.filter(|t| !t.is_empty());
+            Some(reading.link(ctx, site, title, url).await?)
+        }
     };
     let host = page
         .as_ref()
@@ -843,7 +969,7 @@ pub(super) async fn wbsetsitelink(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespo
         },
     };
     let named = site.unwrap_or(&host);
-    let written = write_one(ctx, meta, sites, &subject, (&host, named), change).await?;
+    let written = write_one(ctx, meta, &reading.rules, &subject, (&host, named), change).await?;
     let mut links = Map::new();
     if let Some(link) = &written.link {
         links.insert(link.site.clone(), json!(link));
@@ -895,11 +1021,12 @@ pub struct Written {
 async fn write_one(
     ctx: &Ctx,
     meta: &EditMeta,
-    sites: &SiteRegistry,
+    rules: &LinkRules,
     subject: &Subject,
     (host, named): (&str, &str),
     change: Change,
 ) -> Result<Written, ApiError> {
+    let sites = &rules.sites;
     if subject.base.entity_type != EntityType::Item {
         return Err(not_item(subject.id.as_str()));
     }
@@ -935,6 +1062,10 @@ async fn write_one(
             put(sites, &mut after, host, link);
         }
     }
+    let was = match &old {
+        Some(old) => Some(told(ctx, rules, old).await?),
+        None => None,
+    };
     let (lastrevid, now) = save_with(ctx, subject, &after, meta, Vec::new()).await?;
     let stands = now
         .as_ref()
@@ -943,7 +1074,7 @@ async fn write_one(
         id: subject.id.clone(),
         lastrevid,
         link: stands.map(served),
-        was: old.map(|o| shown(&o, sites)),
+        was,
     })
 }
 
@@ -985,7 +1116,7 @@ pub async fn put_link(
         .map(|b| b.iter().map(|b| super::entities::parse_id(b)).collect())
         .transpose()?;
     check_badges(ctx, said.as_deref().unwrap_or_default()).await?;
-    let page = read(Some(site), title, url, &reading)?;
+    let page = reading.link(ctx, Some(site), title, url).await?;
     let subject = existing(ctx, super::entities::parse_id(id)?).await?;
     let change = Change::Set {
         page: Some(page),
@@ -994,7 +1125,7 @@ pub async fn put_link(
     Box::pin(write_one(
         ctx,
         &meta,
-        sites,
+        &reading.rules,
         &subject,
         (&host, site),
         change,
@@ -1022,7 +1153,7 @@ pub async fn remove_link(ctx: &Ctx, id: &str, site: &str) -> Result<Written, Api
     Box::pin(write_one(
         ctx,
         &meta,
-        sites,
+        &rules,
         &subject,
         (&host, site),
         Change::Remove,
@@ -1065,14 +1196,14 @@ pub async fn item_at(ctx: &Ctx, url: &str) -> Result<(String, Option<String>), A
 pub(super) async fn wblinktitles(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
     let reading = Reading::of(ctx).await?;
     let sites = reading.sites();
-    let page = |site: &str, title: &str| -> Result<(Asked, Sitelink), ApiError> {
+    let page = async |site: &str, title: &str| -> Result<(Asked, Sitelink), ApiError> {
         let (s, t) = (ctx.params.required(site)?, ctx.params.required(title)?);
         let asked = Asked::new(&reading.rules, site, s, t)?.normalized();
-        let link = read(Some(s), Some(t), None, &reading)?;
+        let link = reading.link(ctx, Some(s), Some(t), None).await?;
         Ok((asked, link))
     };
-    let (from, from_link) = page("fromsite", "fromtitle")?;
-    let (to, to_link) = page("tosite", "totitle")?;
+    let (from, from_link) = page("fromsite", "fromtitle").await?;
+    let (to, to_link) = page("tosite", "totitle").await?;
     if from_link.site == to_link.site {
         return Err(ApiError::new(
             "param-illegal",
@@ -1109,7 +1240,7 @@ pub(super) async fn wblinktitles(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespon
             .site_host(&link.site)
             .ok_or_else(|| unknown_site(&link.site))?;
         if let Some(old) = on_host(sites, &after.sitelinks, &host) {
-            let old = shown(old, sites);
+            let old = told(ctx, &reading.rules, old).await?;
             // The item has another page of that site: linking the two would unlink it.
             return Err(ApiError::new(
                 "sitelink-conflict",
@@ -1123,7 +1254,7 @@ pub(super) async fn wblinktitles(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespon
                 json!({"entity": subject.id.as_str(), "site": old.site, "title": old.title}),
             ));
         }
-        let given = shown(&link, sites);
+        let given = told(ctx, &reading.rules, &link).await?;
         links.insert(given.site.clone(), json!(given));
         put(sites, &mut after, &host, link);
     }

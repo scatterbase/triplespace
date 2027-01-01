@@ -962,7 +962,7 @@ pub async fn deleted_under<C: PgClient>(
 /// # Errors
 ///
 /// The database's.
-pub async fn redirect_target<C: tokio_postgres::GenericClient>(
+pub async fn redirect_target<C: PgClient>(
     client: &C,
     tenant: &str,
     page_id: i64,

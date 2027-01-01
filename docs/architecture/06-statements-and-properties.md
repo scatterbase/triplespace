@@ -237,7 +237,7 @@ A sitelink has a **URL**, a set of **badges** (item IDs, as in Wikibase) and an 
 
 Nothing else is folded: `/Foo` and `/Foo/` are different URLs, as they are to the server that serves them.
 
-**A link to the tenant's own pages is stored by page ID,** not URL (§4.6). The normalizer is the `url` data type's key in the normalizer table of [04](04-entities-and-identifiers.md) §4.7, and the `url` data type used by statements gets it too.
+**A link to the tenant's own pages is stored by the page's permanent address,** which holds its page ID and not its title (§4.6). The normalizer is the `url` data type's key in the normalizer table of [04](04-entities-and-identifiers.md) §4.7, and the `url` data type used by statements gets it too.
 
 **Badges** are item IDs, stored as written and compared by cluster like any entity value ([04](04-entities-and-identifiers.md) §4.7). Which items may be badges are the `stored` badges of the badge registry and of the tenant's `badges.local` (§6.3), as `$wgWBRepoSettings['badgeItems']` lists them on a Wikibase. A local write that names any other item is refused with Wikibase's `not-badge`; a mirrored sitelink keeps the badges upstream gave it, and one that neither list names is drawn as a plain link to its item.
 
@@ -348,17 +348,25 @@ Mirrored sitelinks arrive as site IDs. The provider's adapter resolves them to U
 
 *Sources: [0038](../decisions/0038-page-metadata-and-categories.md) §6; [0026](../decisions/0026-sitelinks.md) §1; [0026](../decisions/0026-sitelinks.md) §2.*
 
-Nothing of this section is built: a link to the tenant's own host is a URL like any other (§4.1). **A sitelink to the tenant's own host targets a page.** A tenant is served at one or more hosts ([08](08-tenants-and-instances.md) §1.1, §6.1). A sitelink in the local graph whose host is one of them is stored by **page ID**, not by URL. It is written as any sitelink is written, by site ID and title or by URL (§4.3), and the title is resolved to a page ID at write time. A title with no page is refused with `ts-sitelink-no-page`, as Wikibase refuses a link to a missing page. The URL and title in the canonical JSON are derived from the page's current title, so **a move does not break the link** and no record is written when a page moves.
+**A sitelink to the tenant's own host targets a page.** In the local graph it is stored as the page's **permanent address**, `{base}/page/{page ID}`, which is the page's node in RDF too ([02](02-graphs-rdf-and-query.md) §5.4), and never as its title ([0038](../decisions/0038-page-metadata-and-categories.md) A20). The address is a URL like any other, so the log, `view.sitelink` and the rules of §4.2 hold it as they hold every link. The URL and title in the canonical JSON are the page's current ones, put in when the entity is read, so **a move does not break the link** and no record is written when a page moves. What is served says the title; a source graph, a revision and a diff say the address, as what is stored.
 
-**Targets** are document pages in any document namespace. Threads and talk pages cannot be sitelinked, and nor can a title whose primary is a page repository's page, which is refused with `ts-sitelink-foreign`, because a foreign page's ID changes when it is forked ([0052](../decisions/0052-page-repositories-and-title-inheritance.md) §6, in [13](13-mirrored-pages.md)).
+**It is written as any sitelink is written,** by site and title or by URL (§4.3). On the tenant's host, a title is the title of a page here, and these URLs name one: the address itself, `/wiki/{title}`, `/w/index.php` with `title` or `curid`, and the article path of the tenant's own alias. A section named with the page is dropped: the link is to the page ([0038](../decisions/0038-page-metadata-and-categories.md) A21). A title that is a redirect to another page here is that page, so a page's former title still names it; an address is of the page itself, redirect or not.
 
-**The invariants of §4.2 give a one-to-one pairing.** For the per-host rule, all of a tenant's own hosts count as one host, so an item has at most one link to the tenant's pages; and a page ID belongs to at most one item, as a URL does. So a paired page leads to one item and the item back to one page, with no disambiguation.
+**A link that can be to no page is refused** with `ts-sitelink-no-page`, as Wikibase refuses a link to a missing page: a title or an ID nothing has, a page that is deleted or that not everyone may read, a page that is no target, or a URL of the host that is no page's address. The words are the same whichever it is, so that a refusal tells nobody of a hidden page. A bulk job's line is a reject with the same reason.
 
-**The tenant's own site alias.** A tenant registers a site alias for its own host (§4.3) with a site ID of its choosing. Then `wbgetentities&sites={site ID}&titles=Douglas Adams`, `wbsetsitelink`, `Special:ItemByTitle` and the sitelink resolver (§3.5) all reach the item from the page's title. **The title becomes a way to reach the item**, with no new mechanism.
+**Targets** are document pages in any document namespace. Threads, talk pages and entities' pages cannot be sitelinked, and nor can a title whose primary is a page repository's page, which is refused with `ts-sitelink-foreign`, because a foreign page's ID changes when it is forked ([0052](../decisions/0052-page-repositories-and-title-inheritance.md) §6, in [13](13-mirrored-pages.md)). That last refusal waits for page repositories, which are not built.
 
-**Mirrored sitelinks to the tenant's host** are URLs in their mirror graph. The sitelink projection resolves such a URL to a page by title when it can, and the reconciliation of §4.5 (local wins per host) decides between it and a local link.
+**The tenant's own host is that of its registered base.** A tenant may be served at more than one host ([08](08-tenants-and-instances.md) §1.1, §6.1), and for the per-host rule of §4.2 all of them are to count as one; the others are not known to be its own until the records that name them are built, and a link to one is a URL like any other.
 
-**A deleted page's sitelink leaves the resolved view** while the page is deleted, as a link to a refused host is not shown (§4.4), and comes back when the deletion is retired. The record in the local graph is untouched.
+**The invariants of §4.2 give a one-to-one pairing.** An item has at most one link to the tenant's pages, and a page ID belongs to at most one item, as a URL does. So a paired page leads to one item and the item back to one page, with no disambiguation.
+
+**The tenant's own site alias.** A tenant registers a site alias for its own host (§4.3) with a site ID of its choosing. Then `wbgetentities&sites={site ID}&titles=Douglas Adams`, `wbsetsitelink`, `Special:ItemByTitle` and the sitelink resolver (§3.5) all reach the item from the page's title. **The title becomes a way to reach the item**, with no new mechanism. With no alias, the host does as the site ID.
+
+**Mirrored sitelinks to the tenant's host** are URLs in their mirror graph, and stay so. Such a URL is the same page as an address where its title is that page's, and the lookup, the check of a write and the rule of §4.5 that a local link wins each ask for both. When the page moves, the mirrored links to its former title and to its new one are decided again by the worker. Badges are not merged between the two forms: the page shown is the local link's, with its own.
+
+**A page's sitelink leaves the resolved view** while the page is deleted, as a link to a refused host is not shown (§4.4), and comes back when the deletion is retired. So does one whose page not everyone who reads the wiki may read, and for every reader, since an entity's answer is one for all of them. The record in the local graph is untouched, and an edit of something else keeps it.
+
+**Links written before this was built** are stored by URL and stay so until the link is written again.
 
 ## 5. Pages that carry statements
 

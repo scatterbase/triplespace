@@ -203,13 +203,19 @@ pub(crate) async fn public<C: Partitions>(
 ) -> Result<bool, String> {
     let held = crate::acl_read::Held::read(client, tenant, id.as_str()).await?;
     let chain = crate::acl_read::entity_chain(client, tenant, id.as_str(), &held).await?;
+    Ok(open(&chain))
+}
+
+/// Whether `chain` keeps nobody from reading what it is the chain of, the tenant's own
+/// restriction aside.
+pub(crate) fn open(chain: &[scatter_actors::acl::Acl]) -> bool {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX));
-    let entity_level = chain
+    let below = chain
         .iter()
         .filter(|a| !matches!(a.target, scatter_actors::acl::Target::Tenant(_)));
-    Ok(scatter_actors::acl::visibility(entity_level, scatter_actors::Timestamp(now)).is_public())
+    scatter_actors::acl::visibility(below, scatter_actors::Timestamp(now)).is_public()
 }
 
 /// What `source`'s local statements project on `tenant`, written: its rows of

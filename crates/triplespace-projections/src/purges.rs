@@ -27,6 +27,9 @@ pub enum Reason {
     /// A setting that decides what every answer of a wiki says, as the hosts its items may
     /// link to do (06 §4.4; 0026 A18).
     Setting,
+    /// A page moved, which the entities that link to it name by its title (06 §4.6; 0038
+    /// A20).
+    Move,
 }
 
 impl Reason {
@@ -39,6 +42,7 @@ impl Reason {
             Self::Purge => "purge",
             Self::Withdraw => "withdraw",
             Self::Setting => "setting",
+            Self::Move => "move",
         }
     }
 }

@@ -1179,7 +1179,7 @@ async fn moved_since(
 /// redirect a move of the reverted job left, still points at it, and that move is one the
 /// revert takes back: nobody has moved the page again. The caller has found the redirect to
 /// have its one revision only.
-async fn moves_redirect<C: GenericClient>(
+async fn moves_redirect<C: scatter_log_postgres::PgClient>(
     client: &C,
     cx: &triplespace_projections::PgCx,
     tenant: &str,

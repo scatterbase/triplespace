@@ -128,6 +128,10 @@ impl Holder {
 /// hides is there with nothing `shown`, since a write must not give its page to another: a
 /// reader is told of none. A key nothing holds is not in the answer.
 ///
+/// A page of the tenant's own is one page by its address and by its title (06 §4.6): what
+/// holds it by either holds each, and a title's own page comes before the one it redirects
+/// to.
+///
 /// # Errors
 ///
 /// The database's.
@@ -142,7 +146,12 @@ pub async fn holders<C: Partitions>(
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let asked: Vec<&str> = keys.iter().map(ValueKey::as_str).collect();
+    let same = same_pages(client, tenant, keys).await?;
+    let asked: Vec<&str> = keys
+        .iter()
+        .chain(same.values().flatten())
+        .map(ValueKey::as_str)
+        .collect();
     let rows = client
         .query(
             &format!(
@@ -185,7 +194,23 @@ pub async fn holders<C: Partitions>(
         found.entry(key).or_default().push(holder);
     }
     let mut out = BTreeMap::new();
-    for (key, mut held) in found {
+    let asked: BTreeSet<&ValueKey> = keys.iter().collect();
+    for key in asked {
+        // How near the URL a link names is to the one asked for.
+        let mut near: BTreeMap<String, usize> = BTreeMap::new();
+        let mut held: Vec<Holder> = Vec::new();
+        let others = same.get(key).into_iter().flatten();
+        for (n, k) in std::iter::once(key).chain(others).enumerate() {
+            for h in found.get(k).into_iter().flatten() {
+                if !held.contains(h) {
+                    near.entry(h.entity_id.clone()).or_insert(n);
+                    held.push(h.clone());
+                }
+            }
+        }
+        if held.is_empty() {
+            continue;
+        }
         if held.len() > 1 {
             let first = EntityId::parse(&held[0].entity_id).map_err(|e| e.to_string())?;
             let graphs = order.graph_order(client, tenant, &first).await?;
@@ -193,14 +218,29 @@ pub async fn holders<C: Partitions>(
                 (
                     !h.local(),
                     graphs.rank(&h.graph),
+                    near.get(&h.entity_id).copied(),
                     h.entity_id.len(),
                     h.entity_id.clone(),
                 )
             });
         }
-        out.insert(key, held);
+        out.insert(key.clone(), held);
     }
     Ok(out)
+}
+
+/// [`crate::own_pages::same_pages`] on `tenant`, which asks for nothing where no key is on
+/// the tenant's host and on the shared view, which has none.
+async fn same_pages<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    keys: &[ValueKey],
+) -> Result<BTreeMap<ValueKey, Vec<ValueKey>>, String> {
+    if tenant.is_empty() || keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rules = client.link_rules(tenant).await?;
+    Box::pin(crate::own_pages::same_pages(client, tenant, &rules, keys)).await
 }
 
 /// Takes out of `entity`, the resolved state of `contributions` on `tenant`, each link whose
@@ -251,7 +291,13 @@ pub async fn drop_lost<C: Partitions>(
     if may_lose.is_empty() {
         return Ok(());
     }
-    let asked: Vec<&str> = may_lose.iter().map(|(_, k, _)| k.as_str()).collect();
+    let keys: Vec<ValueKey> = may_lose.iter().map(|(_, k, _)| k.clone()).collect();
+    let same = same_pages(client, tenant, &keys).await?;
+    let asked: Vec<&str> = keys
+        .iter()
+        .chain(same.values().flatten())
+        .map(ValueKey::as_str)
+        .collect();
     let others: BTreeSet<(String, String)> = client
         .query(
             "SELECT s.url_key, s.graph FROM view.sitelink s
@@ -263,7 +309,15 @@ pub async fn drop_lost<C: Partitions>(
         .iter()
         .map(|r| (r.get(0), r.get(1)))
         .collect();
-    may_lose.retain(|(_, key, graph)| others.iter().any(|(k, g)| k == key.as_str() && g != graph));
+    may_lose.retain(|(_, key, graph)| {
+        let is = |k: &str| {
+            k == key.as_str()
+                || same
+                    .get(key)
+                    .is_some_and(|s| s.iter().any(|x| x.as_str() == k))
+        };
+        others.iter().any(|(k, g)| is(k) && g != graph)
+    });
     if may_lose.is_empty() {
         return Ok(());
     }
@@ -429,6 +483,12 @@ pub async fn linked<C: Partitions>(
                 .iter()
                 .filter_map(|b| EntityId::parse(b).ok())
                 .collect();
+            // One of the tenant's own pages is under the title it has now, and is left out
+            // while it is deleted or hidden (06 §4.6).
+            let Some(link) = crate::own_pages::place_one(client, tenant, &rules, &link).await?
+            else {
+                continue;
+            };
             let row = Linked {
                 entity_id: r.get(1),
                 entity_type: r.get(2),
@@ -590,6 +650,22 @@ pub(crate) async fn contested(
     let mut by_key: BTreeMap<&str, Vec<&Held>> = BTreeMap::new();
     for row in changed {
         by_key.entry(row.1.as_str()).or_default().push(row);
+    }
+    // A page of the tenant's own, which its items name by its address, is a mirror's by its
+    // title (06 §4.6).
+    let stored: Vec<ValueKey> = by_key
+        .keys()
+        .filter_map(|k| crate::resolvers::stored_key(k))
+        .collect();
+    let same = same_pages(cx, tenant, &stored).await?;
+    for (key, others) in &same {
+        let rows = by_key.get(key.as_str()).cloned().unwrap_or_default();
+        for other in others {
+            by_key
+                .entry(other.as_str())
+                .or_default()
+                .extend(rows.iter().copied());
+        }
     }
     let keys: Vec<&str> = by_key.keys().copied().collect();
     let shared = tenant.is_empty();

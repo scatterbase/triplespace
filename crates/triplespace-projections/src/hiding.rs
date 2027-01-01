@@ -182,6 +182,17 @@ pub async fn dispatch(cx: &PgCx, step: Step, hiding: &Hiding<'_>) -> Result<Show
     for (_, run) in due(step) {
         run(cx, hiding, &mut shown).await?;
     }
+    // The items that link to a page among them show its title, or no longer do (06 §4.6).
+    // 0038 §6 (A20)
+    for id in Box::pin(crate::own_pages::showing(
+        cx,
+        hiding.tenant,
+        &shown.subjects,
+    ))
+    .await?
+    {
+        shown.entity(id);
+    }
     // The page each entity among them is filed under and the talk pages that list a
     // thread among them show what they show, under tags of their own (03 §10.5; 0127
     // A13, A7): those of what a handler reports with those of the target, as an erasure

@@ -46,11 +46,13 @@ use scatter_providers::Registry;
 use scatter_vocab::wikibase;
 use scatter_wikibase_ids::TriplespaceIris;
 use scatter_wikibase_ids::rdf::upstream_nodes;
+use scatter_wikibase_model::entity::Sitelink;
 use scatter_wikibase_model::sites::{SiteRegistry, host_and_path};
 use scatter_wikibase_model::{EntityId, Hasher, PageInfo};
 use scatter_wikibase_rdf::{
-    Delta, GraphDelta, IriScheme, Namespaces, Produce, Renderer, canonical_lines, diff, page_title,
-    retract_about, retract_request, retract_subject, update_request,
+    Delta, GraphDelta, IriScheme, Namespaces, Produce, Renderer, SiteFacts, Sites as _,
+    canonical_lines, diff, page_title, retract_about, retract_request, retract_subject,
+    update_request,
 };
 use triplespace_projections::acl_read;
 use triplespace_projections::backend::PgCx;
@@ -58,6 +60,7 @@ use triplespace_projections::common::Partitions;
 use triplespace_projections::entities::EntityProjection;
 use triplespace_projections::entity_sources::registry_for;
 use triplespace_projections::link_hosts::{self, HostLists};
+use triplespace_projections::own_pages::{self, Own};
 use triplespace_projections::rdf_work::{CONSUMER, Change};
 use triplespace_projections::read::{self, add_derived_terms, iso8601};
 
@@ -153,9 +156,9 @@ fn take_refused(delta: &mut Delta, lists: &HostLists) {
 /// (06 §4.3). What the stream stores is under the embedded aliases, as the links are, so a
 /// page on a host only the tenant has an alias for is there by its path, which the page's
 /// IRI gives the title for. A line's reading depends on the line alone, so what is deleted
-/// is what was inserted.
+/// is what was inserted. One of the tenant's own pages has its title there already.
 // 0026 §2 (A21)
-fn under_aliases(delta: &mut Delta, sites: &SiteRegistry) {
+fn under_aliases(delta: &mut Delta, sites: &SiteRegistry, pages: Option<&Own>) {
     if sites.sites().is_empty() {
         return;
     }
@@ -168,6 +171,9 @@ fn under_aliases(delta: &mut Delta, sites: &SiteRegistry) {
             let Some((page, NAME, None)) = terms(l).filter(|_| l.ends_with("\" .")) else {
                 return true;
             };
+            if pages.is_some_and(|p| p.is_address(page)) {
+                return true;
+            }
             let Some(site) = own(host_and_path(page).0) else {
                 return true;
             };
@@ -436,6 +442,10 @@ async fn render<C: Partitions + PgClient>(
     let Some(mut current) = read::held(cx, &ctx.order, &ctx.tenant, id).await? else {
         return Ok(shown);
     };
+    // The tenant's own pages are named as its dump names them, whose aliases say their
+    // language: a change of those begins the stream again.
+    let links = cx.link_rules(&ctx.tenant).await?;
+    let pages = own_pages::place(cx, &ctx.tenant, &links, &mut current.resolved.entity).await?;
     read::permitted(cx, "", &mut current.resolved.entity).await?;
     shown.exists = true;
     let serving = current.contributions.first().map(|c| c.graph.clone());
@@ -471,9 +481,21 @@ async fn render<C: Partitions + PgClient>(
         ..PageInfo::default()
     };
     let upstream = upstream_nodes(&ctx.registry, &current.upstream_statements(&ctx.registry));
-    let triples = Renderer::new(&iris, &hasher, Produce::DUMP_FILE)
+    let own = own_pages::nodes(&mut entity, &pages);
+    let sites = |l: &Sitelink| -> Option<SiteFacts> {
+        if own.iter().any(|(node, _)| l.url.as_ref() == Some(node)) {
+            links.sites.facts(l)
+        } else {
+            SiteRegistry::default_registry().facts(l)
+        }
+    };
+    let mut triples = Renderer::new(&iris, &hasher, Produce::DUMP_FILE)
         .with_upstream(&upstream)
+        .with_sites(&sites)
         .entity(&entity, Some(&page));
+    for (node, url) in &own {
+        triples.extend(crate::document_page(node, url));
+    }
     shown.graphs.insert("resolved", lines(&triples));
 
     if let Some(local) = current.local() {
@@ -1644,7 +1666,7 @@ pub async fn events<C: PgClient>(
         // A source graph is given as it is (06 §4.4).
         if r.get::<_, &str>(2) == "resolved" {
             take_refused(&mut delta, &links.lists);
-            under_aliases(&mut delta, &links.sites);
+            under_aliases(&mut delta, &links.sites, links.own.as_ref());
         }
         let retracted = side(8);
         if out.last().is_none_or(|ev| ev.txn != txn) {
@@ -1771,7 +1793,7 @@ mod tests {
         delta
             .inserted
             .push(line("https://bar.example/wiki/B_c", NAME, "\"/wiki/B_c\""));
-        under_aliases(&mut delta, &sites);
+        under_aliases(&mut delta, &sites, None);
         let titled = [
             line(page, IN_LANGUAGE, "\"fr\""),
             line(page, NAME, "\"Café bar\"@fr"),

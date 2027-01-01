@@ -81,6 +81,9 @@ pub struct Current {
     /// What it was before an erasure, where one took it or a member of its cluster from
     /// a mirror or a source.
     pub former: crate::acl_read::Former,
+    /// The tenant's own pages it links to, by the URL each link is given (06 §4.6): none
+    /// where its links are as they are stored ([`held`]).
+    pub pages: crate::own_pages::Linked,
 }
 
 impl Current {
@@ -247,14 +250,15 @@ pub async fn current<C: Partitions>(
 ) -> Result<Option<Current>, String> {
     let mut found = held(client, order, tenant, id).await?;
     if let Some(c) = &mut found {
-        permitted(client, tenant, &mut c.resolved.entity).await?;
+        c.pages = permitted(client, tenant, &mut c.resolved.entity).await?;
     }
     Ok(found)
 }
 
 /// Takes out of `entity`, read on `tenant`, the links to a host the tenant's lists refuse
-/// (06 §4.4), and puts the others under the tenant's own site aliases (06 §4.3): the last
-/// step of every read of an entity, after whatever cache it came from.
+/// (06 §4.4), gives those to the tenant's own pages the titles they have now (06 §4.6), and
+/// puts the others under the tenant's own site aliases (06 §4.3): the last step of every read
+/// of an entity, after whatever cache it came from. Answers the tenant's pages it links to.
 ///
 /// # Errors
 ///
@@ -264,11 +268,14 @@ pub async fn permitted<C: Partitions>(
     client: &C,
     tenant: &str,
     entity: &mut scatter_wikibase_model::entity::Entity,
-) -> Result<(), String> {
-    if !entity.sitelinks.is_empty() {
-        client.link_rules(tenant).await?.apply(entity);
+) -> Result<crate::own_pages::Linked, String> {
+    if entity.sitelinks.is_empty() {
+        return Ok(crate::own_pages::Linked::new());
     }
-    Ok(())
+    let rules = client.link_rules(tenant).await?;
+    let pages = crate::own_pages::place(client, tenant, &rules, entity).await?;
+    rules.apply(entity);
+    Ok(pages)
 }
 
 /// [`current`], as an edit starts from: with the local graph's own links to a host the lists
@@ -376,6 +383,7 @@ pub async fn held<C: Partitions>(
         corrections,
         cluster,
         former,
+        pages: crate::own_pages::Linked::new(),
     }))
 }
 
