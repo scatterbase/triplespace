@@ -4234,6 +4234,213 @@ async fn thread_listings_answer_to_the_talk_page() {
     assert_eq!(r.body["code"], "protectedpage", "{}", r.body);
 }
 
+/// Every thread write that names `target`, sent by someone who may not write there, each
+/// with what else is wrong with it: the whole answer to each, by the write's name. The
+/// target's page ID, which the sender gave, is taken out of the text.
+async fn answers_about(
+    who: &mut Client,
+    own: u64,
+    base: &Value,
+    target: &Value,
+) -> Vec<(String, StatusCode, String)> {
+    let token = who.csrf().await;
+    let home = json!({"kind": "actor", "name": "Bob"});
+    let create = json!({"subject": "Hello", "target": target, "text": "Hi", "token": token});
+    let with = |mut body: Value, more: Value| {
+        for (k, v) in more.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        body
+    };
+    let mut asked = vec![
+        ("create".to_string(), "/thread".to_string(), create.clone()),
+        (
+            "create, pinned, of an unknown status".into(),
+            "/thread".into(),
+            with(create.clone(), json!({"status": "no-such", "pinned": true})),
+        ),
+        (
+            "create, also listed there".into(),
+            "/thread".into(),
+            with(create, json!({"target": home, "also": [target]})),
+        ),
+    ];
+    for op in ["move", "attach", "detach", "pin", "unpin"] {
+        let path = format!("/thread/{own}/{op}");
+        let body = json!({"target": target, "token": token});
+        let based = with(body.clone(), json!({"base": base}));
+        let stale = with(body.clone(), json!({"base": 999_999}));
+        asked.push((op.into(), path.clone(), based));
+        asked.push((format!("{op}, without a base"), path.clone(), body));
+        asked.push((format!("{op}, on a base there is not"), path, stale));
+    }
+    let id = target["id"].as_u64().map(|id| id.to_string());
+    let mut out = Vec::new();
+    for (what, path, body) in asked {
+        // `also` names an actor by its key alone.
+        if what.contains("also") && target.get("name").is_some() {
+            continue;
+        }
+        let r = who.rest("POST", &path, Some(body)).await;
+        let mut text = r.body.to_string();
+        if let Some(id) = &id {
+            text = text.replace(id, "ID");
+        }
+        out.push((what, r.status, text));
+    }
+    out
+}
+
+/// 09 §5.3, §5.5; 0019 §9 (A46): a thread write that names a target its writer may not read
+/// is answered as one that names a target that is not there, in every byte and whatever
+/// else is wrong with the write: a user talk page confidential to a group, before it
+/// exists and after; an account whose name is hidden; a confidential page; and a page whose
+/// talk page is confidential. A member of the group writes there.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_hidden_thread_target_is_answered_as_a_missing_one() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("hiddentargets").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let _carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    grant(&app, "Alice", "board").await;
+    grant(&app, "Alice", "suppress").await;
+    let at = alice.csrf().await;
+    let bt = bob.csrf().await;
+    let db = direct(&database).await;
+    let named = |n: &str| json!({"kind": "actor", "name": n});
+    let keyed = |k: &str| json!({"kind": "actor", "id": k});
+    let on_page = |id: u64| json!({"kind": "page", "id": id});
+    let hello = |target: &Value, token: &str| json!({"subject": "Hello", "target": target, "text": "Hi", "token": token});
+    let mut keys = Vec::new();
+    for name in ["Alice", "Carol"] {
+        let key = triplespace_projections::queries::actors::key_of_account(
+            &db,
+            TENANT,
+            &triplespace_projections::queries::actors::UserName::normalize(name),
+        )
+        .await
+        .unwrap()
+        .expect("an account's key");
+        keys.push(key);
+    }
+    let restricted = || json!({"restrictions": {"read": {"group": "board"}}, "token": at});
+
+    // Bob's own thread, which he moves and attaches.
+    let r = bob
+        .rest("POST", "/thread", Some(hello(&named("Bob"), &bt)))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let own = r.body["thread"].as_u64().unwrap();
+    let base = r.body["base"].clone();
+    let missing_page = answers_about(&mut bob, own, &base, &on_page(987_654)).await;
+    let missing_name = answers_about(&mut bob, own, &base, &named("Nobody")).await;
+    let missing_key = answers_about(&mut bob, own, &base, &keyed("actor:987654")).await;
+    for (what, status, text) in missing_page.iter().chain(&missing_name).chain(&missing_key) {
+        assert_eq!(*status, StatusCode::NOT_FOUND, "{what}: {text}");
+        assert!(text.contains("\"ts-no-target\""), "{what}: {text}");
+    }
+    // Every account that is not there is answered in the same words, however it is named.
+    assert_eq!(
+        missing_name
+            .iter()
+            .map(|a| &a.2)
+            .collect::<std::collections::BTreeSet<_>>(),
+        missing_key
+            .iter()
+            .map(|a| &a.2)
+            .collect::<std::collections::BTreeSet<_>>(),
+    );
+
+    // A user talk page no thread has made yet, in a namespace confidential to the board.
+    let r = alice
+        .rest("PUT", "/acl/namespace/3", Some(restricted()))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let got = answers_about(&mut bob, own, &base, &named("Alice")).await;
+    // Bob's own thread is homed in that namespace, and so is missing for him too.
+    assert_eq!(got[..2], missing_name[..2], "before the talk page exists");
+    let r = alice
+        .rest("DELETE", "/acl/namespace/3", Some(json!({"token": at})))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // The user talk page confidential by itself.
+    let r = alice
+        .rest("POST", "/thread", Some(hello(&named("Alice"), &at)))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let home_of = async |alice: &mut Client, thread: &Value| {
+        alice
+            .rest("GET", &format!("/thread/{thread}"), None)
+            .await
+            .body["home"]["talk_page_id"]
+            .as_u64()
+            .expect("the thread's home")
+    };
+    let talk = home_of(&mut alice, &r.body["thread"]).await;
+    let r = alice
+        .rest("PUT", &format!("/acl/page/{talk}"), Some(restricted()))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let got = answers_about(&mut bob, own, &base, &named("Alice")).await;
+    assert_eq!(got, missing_name, "a confidential user talk page, by name");
+    let got = answers_about(&mut bob, own, &base, &keyed(&keys[0])).await;
+    assert_eq!(got, missing_key, "a confidential user talk page, by key");
+    let r = alice
+        .rest("POST", "/thread", Some(hello(&named("Alice"), &at)))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "a member: {}", r.body);
+
+    // An account whose name is hidden.
+    let r = alice
+        .api_post(&format!(
+            "action=block&user=Carol&hidename=1&expiry=infinite&reason=test&token={}",
+            enc(&at)
+        ))
+        .await;
+    assert_eq!(r["block"]["hidename"], true, "{r}");
+    let got = answers_about(&mut bob, own, &base, &named("Carol")).await;
+    assert_eq!(got, missing_name, "a hidden name");
+    let got = answers_about(&mut bob, own, &base, &keyed(&keys[1])).await;
+    assert_eq!(got, missing_key, "a hidden name's key");
+
+    // A confidential page, and a public page whose talk page is confidential.
+    let mut pages = Vec::new();
+    for title in ["Project:Vault", "Project:Hush"] {
+        let r = alice
+            .api_post(&format!(
+                "action=edit&title={title}&text=Here.&token={}",
+                enc(&at)
+            ))
+            .await;
+        pages.push(r["edit"]["pageid"].as_u64().unwrap());
+    }
+    let (vault, hush) = (pages[0], pages[1]);
+    let r = alice
+        .rest("POST", "/thread", Some(hello(&on_page(hush), &at)))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let hush_talk = home_of(&mut alice, &r.body["thread"]).await;
+    for page in [vault, hush_talk] {
+        let r = alice
+            .rest("PUT", &format!("/acl/page/{page}"), Some(restricted()))
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+    for (what, page) in [("confidential", vault), ("of a confidential talk", hush)] {
+        let got = answers_about(&mut bob, own, &base, &on_page(page)).await;
+        assert_eq!(got, missing_page, "a page {what}");
+        let r = alice
+            .rest("POST", "/thread", Some(hello(&on_page(page), &at)))
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "a member: {}", r.body);
+    }
+}
+
 /// A new page takes the model its namespace's title rules give it (10 §1.2; 0043 §2): a
 /// template's `.css` subpage is a stylesheet, and its other pages are wikitext.
 #[tokio::test]

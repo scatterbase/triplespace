@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-18 (A45)
+- **Updated:** 2027-01-01 (A46)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -487,5 +487,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; confirmed by James, 2026-12-19
 - **Change:** extends §4
 - **Summary:** An erasure that takes any part of a thread's records, a post's text among them, bumps the generation of every talk page that lists the thread or ever did (`view.thread_attachment` and `view.talk_page_thread`, A44) and queues the talk page's `page:` tag, as it does the thread's own page: a talk page's answers draw the posts of the threads it lists, and until now only a thread erased whole set its talk pages back and tagged them, so an erased post's text stayed on the cached talk pages until they expired. Both tables are read, so that a talk page the thread has left, whose cached answer may still show it, is purged too. 14 §1.5; 03 §9.6.
+
+Replaced text: none.
+
+### A46. A hidden target is refused as a missing one, first and in the same words
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building SCA-676, 2027-01-01; unconfirmed
+- **Change:** extends §9
+- **Summary:** A thread write that names a target its writer may not read, and one that names a target that is not there, get one answer: `ts-no-target`, 404, with the same message, for `create` and its `also`, `move`, `attach`, `detach`, `pin` and `unpin`. Two calls. (1) An account that is not there is answered in the same words whether it was named or given by its key, and the words no longer repeat the name. (2) Whether the target is there is asked with whether the writer may read it, before the writer's rights, the base offset and the record's own fields. Until now the two had different messages, and a missing target was refused after those checks and a hidden one before them, so trying page IDs in turn showed which were confidential, and the key of an account whose name is hidden showed that it was one. A `detach`, `pin` or `unpin` that names a page that is not there is now `ts-no-target`, where it was `ts-bad-attachment` or `ts-bad-pin`. What is not hidden is that a public page or a listed account has a confidential talk page, since a writer is refused there and not elsewhere. Chapter text: 14 §3.6.
 
 Replaced text: none.

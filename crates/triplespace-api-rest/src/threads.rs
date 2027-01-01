@@ -33,7 +33,8 @@
 //! text or author a `record` ACL hides carries `texthidden` or `userhidden`, and the part
 //! itself only for the group the ACL names; erased text is `texthidden` and `erased`.
 //! Writes need what reads need, for the thread and every page they name, and no record
-//! is accepted on a deleted thread.
+//! is accepted on a deleted thread. A target the writer may not read and one that is not
+//! there are refused alike, before anything else is said of the record (0019 A46).
 //!
 //! **Writes follow the ACLs too** (09 §2; 0019 §12, A27): `edit` on the thread's chain for
 //! `create`, a post or an edit, `move` for the rest; and `edit` on the page each
@@ -60,7 +61,7 @@ use triplespace_api_action::http_cache::{self, Class, Keep, TenantWide};
 use triplespace_api_action::tenant::Tenant;
 use triplespace_api_action::thread_view::target_json;
 use triplespace_api_action::watching::{Auto, after_write_with};
-use triplespace_api_ingest::threads::{PostSigner, ThreadError, ThreadWrite, write};
+use triplespace_api_ingest::threads::{PostSigner, ThreadError, ThreadWrite, target_exists, write};
 use triplespace_projections::acl_read::{
     Hidden, current, listing_chain, listing_scope, page_chain, page_scope, removed, thread_chain,
 };
@@ -148,38 +149,43 @@ async fn thread_gate_on(
     }
 }
 
-/// Whether the viewer may read a page a record names; a page they may not read is one
-/// that does not exist.
-async fn page_gate(
-    app: &App,
-    tenant: &str,
-    who: &Effective,
-    page: u64,
-    at: Timestamp,
-) -> Result<(), Response> {
-    let client = triplespace_api_action::lease::get(app.pool())
-        .await
-        .map_err(|e| internal(&e))?;
-    let chain = page_chain(&*client, tenant, page)
-        .await
-        .map_err(|e| internal(&e))?;
-    match read_decision(who, &chain, at) {
-        ReadDecision::Readable if !removed(&chain, at) => Ok(()),
-        _ => Err(error(
+/// The refusal of a target that is not there, which is also the refusal of one the writer
+/// may not read: every route that names a target answers with this and nothing else, so
+/// that the answer does not say which of the two it was (09 §5.3, §5.5).
+fn no_target(target: &Target) -> Response {
+    match target {
+        Target::Page(page) => error(
             StatusCode::NOT_FOUND,
             "ts-no-target",
             format!("page {page} does not exist"),
-        )),
+        ),
+        Target::Actor(_) => no_account(),
     }
 }
 
-/// Whether the viewer may read the page a target lists its threads on: the target's talk
-/// page, which a thread created or moved there is homed on, or the title that talk page
-/// will take (09 §4.4). A target whose talk page is confidential to a group the writer is
-/// outside does not exist for the writer, as the page itself does not (09 §5.5): without
-/// this a holder of `edit` could start a thread on a talk page it may not read, since a
-/// `read` restriction is not one on `edit`.
-async fn listing_gate(
+/// [`no_target`] of an actor, whether it was named by its key or by its account: a name
+/// that is hidden names no account.
+fn no_account() -> Response {
+    error(
+        StatusCode::NOT_FOUND,
+        "ts-no-target",
+        "the target names no account here",
+    )
+}
+
+/// Whether a target is there and the writer may read it: the page itself, and the page the
+/// target lists its threads on, which a thread created or moved there is homed on (its
+/// talk page, an actor's user talk page, or the title that page will take; 09 §4.4).
+/// A target whose talk page is confidential to a group the writer is outside does not
+/// exist for the writer, as the page itself does not (09 §5.5): without this a holder of
+/// `edit` could start a thread on a talk page it may not read, since a `read` restriction
+/// is not one on `edit`.
+///
+/// Whether the target is there is asked here too, and not left to the writer, which asks
+/// it after the base offset and the record's own fields: a target that is not there would
+/// then be refused for one of those, and one that is hidden never would
+/// (implements 0019 A46).
+async fn target_gate(
     app: &App,
     tenant: &str,
     who: &Effective,
@@ -189,18 +195,26 @@ async fn listing_gate(
     let client = triplespace_api_action::lease::get(app.pool())
         .await
         .map_err(|e| internal(&e))?;
+    if !target_exists(&*client, tenant, target, at.0)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Err(no_target(target));
+    }
+    if let Target::Page(page) = target {
+        let chain = page_chain(&*client, tenant, *page)
+            .await
+            .map_err(|e| internal(&e))?;
+        if !matches!(read_decision(who, &chain, at), ReadDecision::Readable) || removed(&chain, at)
+        {
+            return Err(no_target(target));
+        }
+    }
     let chain = listing_chain(&*client, tenant, target)
         .await
         .map_err(|e| internal(&e))?;
     match read_decision(who, &chain, at) {
-        ReadDecision::Absent => Err(error(
-            StatusCode::NOT_FOUND,
-            "ts-no-target",
-            match target {
-                Target::Page(page) => format!("page {page} does not exist"),
-                Target::Actor(_) => "the target does not exist".to_string(),
-            },
-        )),
+        ReadDecision::Absent => Err(no_target(target)),
         _ => Ok(()),
     }
 }
@@ -321,6 +335,8 @@ fn refusal(e: &Invalid) -> (StatusCode, &'static str) {
 
 fn refused(e: &ThreadError) -> Response {
     match e {
+        // A target that went between the gate and the write.
+        ThreadError::Invalid(Invalid::NoTarget(t)) => no_target(t),
         ThreadError::Invalid(i) => {
             let (status, code) = refusal(i);
             error(status, code, i.to_string())
@@ -555,12 +571,7 @@ async fn save(
         return r;
     }
     for target in targets(&op) {
-        if let Target::Page(page) = target
-            && let Err(r) = page_gate(app, &tenant.slug, who, *page, at).await
-        {
-            return r;
-        }
-        if let Err(r) = listing_gate(app, &tenant.slug, who, target, at).await {
+        if let Err(r) = target_gate(app, &tenant.slug, who, target, at).await {
             return r;
         }
     }
@@ -767,11 +778,7 @@ async fn actor_by_name(
             target.insert("id".into(), Value::String(k));
             Ok(())
         }
-        None => Err(error(
-            StatusCode::NOT_FOUND,
-            "ts-no-target",
-            format!("no account here is named \"{name}\""),
-        )),
+        None => Err(no_account()),
     }
 }
 

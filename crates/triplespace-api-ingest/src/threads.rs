@@ -34,6 +34,7 @@ use scatter_threads::{
 };
 use triplespace_projections::PgCx;
 use triplespace_projections::acl_read::{page_chain, removed, thread_chain};
+use triplespace_projections::common::Partitions;
 use triplespace_projections::queries;
 use triplespace_projections::threads::{own_talk_page, read_record, target_columns};
 
@@ -172,30 +173,44 @@ async fn talk_of(cx: &PgCx, tenant: &str, target: &Target) -> Result<Option<u64>
     Ok(page.and_then(|p| u64::try_from(p).ok()))
 }
 
+/// Whether a target can take a thread (14 §1.3): a page that stands and is not deleted,
+/// since a deleted page takes no threads (0023 §4), or an actor the tenant knows. It says
+/// nothing of who may read the target, which the caller decides.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn target_exists<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    target: &Target,
+    now: u64,
+) -> Result<bool, String> {
+    match target {
+        Target::Page(id) if *id >= PROVIDER_RANGED => Ok(true),
+        Target::Page(page) => {
+            // No page has an ID the column cannot hold.
+            let Ok(id) = i64::try_from(*page) else {
+                return Ok(false);
+            };
+            // A document page, or a local entity's page.
+            let stands = queries::threads::target_page_stands(client, tenant, id)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(stands && !removed(&page_chain(client, tenant, *page).await?, Timestamp(now)))
+        }
+        Target::Actor(key) => queries::actors::known(client, tenant, key)
+            .await
+            .map_err(|e| e.to_string()),
+    }
+}
+
 async fn facts(cx: &PgCx, tenant: &str, op: &ThreadOp, now: u64) -> Result<Facts, ThreadError> {
     let mut f = Facts::default();
     for t in targets(op) {
-        let exists = match t {
-            Target::Page(id) if *id >= PROVIDER_RANGED => true,
-            Target::Page(page) => {
-                let id = i64::try_from(*page).map_err(store_err)?;
-                // A document page, or a local entity's page (14 §1.3).
-                let stands = queries::threads::target_page_stands(cx, tenant, id)
-                    .await
-                    .map_err(store_err)?;
-                // A deleted page takes no threads (0023 §4).
-                stands
-                    && !removed(
-                        &page_chain(cx, tenant, *page)
-                            .await
-                            .map_err(ThreadError::Store)?,
-                        Timestamp(now),
-                    )
-            }
-            Target::Actor(key) => queries::actors::known(cx, tenant, key)
-                .await
-                .map_err(store_err)?,
-        };
+        let exists = target_exists(cx, tenant, t, now)
+            .await
+            .map_err(ThreadError::Store)?;
         f.exists.insert(t.clone(), exists);
         let pinned = match talk_of(cx, tenant, t).await? {
             Some(talk) => {
