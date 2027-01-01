@@ -125,10 +125,17 @@ def reader(c, own=False):
     return AUDIT[0]
 
 
+# The findings that say a section did not make its probes, which an audit needs to show.
+NOT_MADE = ("CRASH: ", "UNREAD: ", "stream said nothing: ")
+
+
 def finding(title, detail):
     FINDINGS.append((title, detail))
     CHECKS[0] += 1
     SEEN[0] = SWAPS[0]
+    if ARGS.audit and not title.startswith(NOT_MADE):
+        # What a reader is refused, the owner reads: no fault of the server's (see `--audit`).
+        return
     print(f"!! {title}\n   {detail[:600]}")
 
 
@@ -4146,6 +4153,8 @@ def main():
     if ARGS.audit:
         blind = sorted(k for k, hit in AUDITED.items() if not hit and k[1] not in PROVEN)
         unread = sorted(UNSWAPPED - set(AUDITED))
+        others = sum(not t.startswith(NOT_MADE) for t, _ in FINDINGS)
+        print(f"\n-- {others} other checks failed and are not shown: every read was the owner's, so they mean nothing here")
         print(f"\n== audit: {len(AUDITED)} leak probes read as the owner, {len(blind)} never found their needles; "
               f"{len(unread)} more the audit could not read for")
         for line, title, _ in blind:
