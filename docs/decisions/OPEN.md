@@ -67,6 +67,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A111](0012-api-requirements.md#a111-what-building-requests-from-other-sites-settled) | 2026-12-31 | What building requests from other sites settled |
 | [0012 A112](0012-api-requirements.md#a112-get-labels-gives-formatter-urls) | 2027-01-01 | `GET /labels` gives formatter URLs |
 | [0012 A113](0012-api-requirements.md#a113-what-building-assert-and-assertuser-settled) | 2027-01-01 | What building `assert` and `assertuser` settled |
+| [0012 A114](0012-api-requirements.md#a114-wbformatvalue-names-a-monolingual-texts-language) | 2027-01-01 | `wbformatvalue` names a monolingual text's language |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |

@@ -601,8 +601,8 @@ sources = "[0026](../decisions/0026-sitelinks.md) §7; [0029](../decisions/0029-
 [[module]]
 kind = "wikibase"
 modules = ["wbformatvalue"]
-changes = "As in Wikibase, held to a capture of Wikidata's answers (`docs/samples/wikidata/values.json`), in English forms: the language asked for (`options`' `lang`, else `uselang`, else `en`) chooses labels and not months or number separators. A monolingual text's language is given by its code. The verbose forms of `generate` are the plain HTML. An external identifier is a link where `property` has a formatter URL ([06](06-statements-and-properties.md) §1.2), and its text where only `datatype` is given. An entity the caller may not read is one that is not there"
-sources = "[0012](../decisions/0012-api-requirements.md) §4, A107; [0003](../decisions/0003-statement-ui.md) A28"
+changes = "As in Wikibase, held to a capture of Wikidata's answers (`docs/samples/wikidata/values.json`), in English forms: the language asked for (`options`' `lang`, else `uselang`, else `en`) chooses labels and not months or number separators. A monolingual text's language is given by its English name (`languages.toml`), or by its code where that has none. The verbose forms of `generate` are the plain HTML. An external identifier is a link where `property` has a formatter URL ([06](06-statements-and-properties.md) §1.2), and its text where only `datatype` is given. An entity the caller may not read is one that is not there"
+sources = "[0012](../decisions/0012-api-requirements.md) §4, A107, A114; [0003](../decisions/0003-statement-ui.md) A28"
 
 [[module]]
 kind = "wikibase"

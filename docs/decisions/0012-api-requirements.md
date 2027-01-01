@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2027-01-01 (A113)
+- **Updated:** 2027-01-01 (A114)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -986,3 +986,12 @@ Replaced text: 18 §2.3, `wbformatvalue`, which said that an external identifier
 - **Summary:** Every module of the Action API takes MediaWiki's `assert` and `assertuser`, which the compatibility contract listed and the code ignored, and they are checked before the module is chosen, as MediaWiki checks them. `assert=bot` asks for the `bot` right as it is in force, so it fails for a blocked bot, whose block takes that right away here and does not in MediaWiki, and for a key whose grants leave the right out, as in MediaWiki. `assertuser` compares names in their normal form, and never holds of a request without an account: MediaWiki's takes an address too only where it is the caller's, and Triplespace names no address to a caller. An answer to an asserting request is private in every cache, so that one which held of nobody is not kept for a reader who is logged in. The messages are MediaWiki's, without the markup of the one for `bot`. Chapter text: 18 §1.8.
 
 Replaced text: none.
+
+### A114. `wbformatvalue` names a monolingual text's language
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building language names in `wbformatvalue`, 2027-01-01; unconfirmed
+- **Change:** amends §4
+- **Summary:** In HTML, a monolingual text is followed by its language's English name, "(German)", as Wikidata writes it, and by its code only where no name is known. The names are data: a table in `docs/registry/languages.toml` of every code listed there, written by `tools/language_names.py` from Wikidata's own answer. They are English whatever language is asked for, as the months and numbers of the same module are (A107), where Wikidata names the language in the language asked for: a table for each language would be some hundreds of times the size, and can be added later without changing an answer in English. The codes only a monolingual text may have, `mis` and `und`, moved from the source to the same file. The `lang` attribute is the code as it is stored, where Wikidata writes the standard tag (`en-GB`, and another tag for a code of MediaWiki's own such as `simple`). The site's own pages still show the code. Chapter text: 18 §2.3 (`action-api.toml`).
+
+Replaced text: in 18 §2.3, "A monolingual text's language is given by its code."
