@@ -133,9 +133,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         return Err(ApiError::one_of(&["titles", "pageids"]));
     }
     if titles.len() + pageids.len() > MAX_TARGETS {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "toomanyvalues",
-            format!("At most {MAX_TARGETS} pages can be purged in one request."),
+            "ts-apierror-purge-too-many",
+            &[&MAX_TARGETS],
         ));
     }
     // Counted before any target is looked at, so a refusal says nothing about them.

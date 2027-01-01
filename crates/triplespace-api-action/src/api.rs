@@ -221,29 +221,27 @@ async fn multipart_into(
     let request = axum::http::Request::builder()
         .header(header::CONTENT_TYPE, content_type)
         .body(axum::body::Body::from(body))
-        .map_err(|e| ApiError::new("badupload", e.to_string()))?;
+        .map_err(|e| ApiError::says("badupload", "ts-apierror-badupload", &[&e]))?;
     let mut multipart = Multipart::from_request(request, &())
         .await
-        .map_err(|e| ApiError::new("badupload", e.body_text()))?;
+        .map_err(|e| ApiError::says("badupload", "ts-apierror-badupload", &[&e.body_text()]))?;
     while let Some(field) = multipart
         .next_field()
         .await
-        .map_err(|e| ApiError::new("badupload", e.body_text()))?
+        .map_err(|e| ApiError::says("badupload", "ts-apierror-badupload", &[&e.body_text()]))?
     {
         let Some(name) = field.name().map(str::to_string) else {
             continue;
         };
         if field.file_name().is_some() {
-            let bytes = field
-                .bytes()
-                .await
-                .map_err(|e| ApiError::new("badupload", e.body_text()))?;
+            let bytes = field.bytes().await.map_err(|e| {
+                ApiError::says("badupload", "ts-apierror-badupload", &[&e.body_text()])
+            })?;
             params.add_part(&name, None, Some(bytes.to_vec()));
         } else {
-            let text = field
-                .text()
-                .await
-                .map_err(|e| ApiError::new("badupload", e.body_text()))?;
+            let text = field.text().await.map_err(|e| {
+                ApiError::says("badupload", "ts-apierror-badupload", &[&e.body_text()])
+            })?;
             params.add_part(&name, Some(text), None);
         }
     }

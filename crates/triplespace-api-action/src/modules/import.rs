@@ -75,30 +75,31 @@ async fn fetch(ctx: &Ctx, url: &str, max_bytes: usize) -> Result<Vec<u8>, ApiErr
         .build()
         .map_err(ApiError::internal)?;
     let response = client.get(url).send().await.map_err(|e| {
-        ApiError::new(
+        ApiError::says(
             "import-fetch-failed",
-            format!("The export could not be fetched from {url}: {e}"),
+            "ts-apierror-import-fetch",
+            &[&url, &e],
         )
     })?;
     if !response.status().is_success() {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "import-fetch-failed",
-            format!(
-                "The export could not be fetched from {url}: HTTP {}",
-                response.status()
-            ),
+            "ts-apierror-import-fetch",
+            &[&url, &format!("HTTP {}", response.status())],
         ));
     }
     let bytes = response.bytes().await.map_err(|e| {
-        ApiError::new(
+        ApiError::says(
             "import-fetch-failed",
-            format!("The export could not be read from {url}: {e}"),
+            "ts-apierror-import-read",
+            &[&url, &e],
         )
     })?;
     if bytes.len() > max_bytes {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "import-too-large",
-            format!("The export is larger than {max_bytes} bytes (import.max_upload)."),
+            "ts-apierror-import-too-large-fetched",
+            &[&max_bytes],
         ));
     }
     Ok(bytes.to_vec())
@@ -106,12 +107,8 @@ async fn fetch(ctx: &Ctx, url: &str, max_bytes: usize) -> Result<Vec<u8>, ApiErr
 
 /// The file's pages, and the site its `<siteinfo>` describes (0090 §5).
 fn read(bytes: &[u8]) -> Result<(Vec<Page>, triplespace_api_ingest::talk_import::Wiki), ApiError> {
-    triplespace_api_ingest::talk_import::read_export(bytes).map_err(|e| {
-        ApiError::new(
-            "import-unreadable",
-            format!("The file is not a MediaWiki XML export: {e}"),
-        )
-    })
+    triplespace_api_ingest::talk_import::read_export(bytes)
+        .map_err(|e| ApiError::says("import-unreadable", "ts-apierror-import-unreadable", &[&e]))
 }
 
 /// `action=import`.
@@ -156,9 +153,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let (bytes, source, prefix, issuer) = if let Some(xml) = ctx.params.file("xml") {
         ctx.caller.require("importupload")?;
         if xml.len() > max_bytes {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "import-too-large",
-                format!("The file is larger than {max_bytes} bytes (import.max_upload)."),
+                "ts-apierror-import-too-large",
+                &[&max_bytes],
             ));
         }
         let prefix = ctx
@@ -184,9 +182,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             return Err(ApiError::missing_param("interwikipage"));
         }
         let Some(site) = SiteRegistry::default_registry().by_id(&alias) else {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "import-unknownsource",
-                format!("`{alias}` is not a site alias this wiki knows."),
+                "ts-apierror-import-unknownsource",
+                &[&alias],
             ));
         };
         let url = export_url(site, &title, history, templates);
@@ -198,9 +197,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             issuer,
         )
     } else {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "import-nosource",
-            "Pass an `xml` file or `interwikisource` with `interwikipage`.",
+            "ts-apierror-import-nosource",
+            &[],
         ));
     };
     let (pages, talk_site) = read(&bytes)?;

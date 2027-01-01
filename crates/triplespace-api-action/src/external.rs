@@ -948,9 +948,10 @@ pub async fn no_registry_userpage(
         tenant: &ctx.tenant,
     };
     if registry(scope).await? {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-registry-userpage",
-            "User pages on a credential registry are drawn from the account's links and credentials; they cannot be created, edited or moved.",
+            "ts-apierror-registry-userpage",
+            &[],
         ));
     }
     Ok(())

@@ -26,11 +26,12 @@ fn refused(e: GroupWriteError) -> ApiError {
         GroupWriteError::Invalid(GroupRegistryError::UnknownPermission { permission, .. }) => {
             ApiError::bad_value("permissions", &permission)
         }
-        GroupWriteError::Invalid(e) => ApiError::new("ts-invalid-group", e.to_string()),
-        GroupWriteError::NothingToRetire(n) => ApiError::new(
-            "ts-no-group-record",
-            format!("Group `{n}` has no record of its own to retire."),
-        ),
+        GroupWriteError::Invalid(e) => {
+            ApiError::says("ts-invalid-group", "ts-apierror-invalid-group", &[&e])
+        }
+        GroupWriteError::NothingToRetire(n) => {
+            ApiError::says("ts-no-group-record", "ts-apierror-no-group-record", &[&n])
+        }
         GroupWriteError::Store(m) => ApiError::internal(m),
     }
 }
@@ -44,9 +45,10 @@ fn check_name(name: &str) -> Result<(), ApiError> {
     if ok {
         Ok(())
     } else {
-        Err(ApiError::new(
+        Err(ApiError::says(
             "ts-invalid-group",
-            "A group name is 1–64 lower-case letters, digits, `-` and `_`.",
+            "ts-apierror-invalid-group-name",
+            &[],
         ))
     }
 }
@@ -73,9 +75,10 @@ pub async fn read(ctx: &Ctx, name: &str) -> Result<Value, ApiError> {
                 json!({"group": {"kind": "group", "name": name, "permissions": []}, "source": "members", "members": members}),
             );
         }
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-no-group",
-            format!("There is no group `{name}`."),
+            "ts-apierror-unknown-group",
+            &[&name],
         ));
     };
     let mut config = g.to_config();
@@ -102,7 +105,7 @@ pub async fn write(ctx: &Ctx, name: &str, body: &Map<String, Value>) -> Result<V
     config.insert("kind".into(), json!("group"));
     config.insert("name".into(), json!(name));
     let group = Group::from_config(name, &Value::Object(config), &registry)
-        .map_err(|e| ApiError::new("ts-invalid-group", e.to_string()))?;
+        .map_err(|e| ApiError::says("ts-invalid-group", "ts-apierror-invalid-group", &[&e]))?;
     let written = group.to_config();
     save(ctx, name, Some(group), body).await?;
     let read = read(ctx, name).await;

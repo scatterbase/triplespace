@@ -70,6 +70,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A114](0012-api-requirements.md#a114-wbformatvalue-names-a-monolingual-texts-language) | 2027-01-01 | `wbformatvalue` names a monolingual text's language |
 | [0012 A115](0012-api-requirements.md#a115-keys-for-the-errors-mediawiki-also-has) | 2027-01-01 | Keys for the errors MediaWiki also has |
 | [0012 A116](0012-api-requirements.md#a116-keys-for-the-errors-wikibase-also-has) | 2027-01-01 | Keys for the errors Wikibase also has |
+| [0012 A117](0012-api-requirements.md#a117-keys-for-triplespaces-own-errors-and-no-error-without-one) | 2027-01-01 | Keys for Triplespace's own errors, and no error without one |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |

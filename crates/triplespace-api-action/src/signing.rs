@@ -32,10 +32,7 @@ pub const PARAM: &str = "ts-signature";
 /// `ts-bad-signature`, with the reason.
 #[must_use]
 pub fn bad(reason: impl std::fmt::Display) -> ApiError {
-    ApiError::new(
-        "ts-bad-signature",
-        format!("The signature was not accepted: {reason}."),
-    )
+    ApiError::says("ts-bad-signature", "ts-apierror-bad-signature", &[&reason])
 }
 
 /// One signature from its JSON.
@@ -92,10 +89,10 @@ pub async fn for_records(ctx: &Ctx, records: usize) -> Result<Vec<ClientSignatur
     let signatures = submitted(ctx)?;
     if signatures.is_empty() {
         if ctx.caller.identity.kind == Some(ActorKind::Bot) && required(ctx).await? {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-signature-required",
-                "This wiki requires subsidiary accounts to sign their writes: give \
-                 `ts-signature`, made with a signing key registered for this account.",
+                "ts-apierror-signature-required",
+                &[],
             ));
         }
         return Ok(signatures);

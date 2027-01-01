@@ -41,7 +41,7 @@ use triplespace_projections::queries;
 
 /// The refusal for a target that does not exist, or that the caller may not read.
 fn no_target(key: &str) -> ApiError {
-    ApiError::new("ts-no-target", format!("There is no ACL target {key}."))
+    ApiError::says("ts-no-target", "ts-apierror-no-target", &[&key])
 }
 
 /// A target as the route names it: `{kind}/{id}`.
@@ -66,16 +66,18 @@ pub fn target_of(kind: &str, id: &str) -> Result<Target, ApiError> {
         "entity" => {
             let parsed = crate::modules::entities::parse_id(id)?;
             if parsed.form() == scatter_wikibase_ids::IdForm::Foreign {
-                return Err(ApiError::new(
+                return Err(ApiError::says(
                     "ts-not-supported",
-                    "A mirrored entity is restricted by its provider, not here.",
+                    "ts-apierror-mirrored-not-restricted",
+                    &[],
                 ));
             }
             Ok(Target::Entity(parsed.as_str().to_string()))
         }
-        "statement" | "property" | "graph" | "record" | "actor" | "blob" => Err(ApiError::new(
+        "statement" | "property" | "graph" | "record" | "actor" | "blob" => Err(ApiError::says(
             "ts-not-supported",
-            format!("ACLs on `{kind}` targets are not served by this route yet."),
+            "ts-apierror-acl-kind-not-served",
+            &[&kind],
         )),
         other => Err(ApiError::bad_value("kind", other)),
     }
@@ -227,9 +229,10 @@ pub(crate) async fn known_groups(ctx: &Ctx, names: &[String]) -> Result<(), ApiE
     let configured = queries::actors::groups_among(ctx.db(), &ctx.tenant.slug, names).await?;
     for n in names {
         if registry.by_name(n).is_none() && !configured.contains(n) {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-unknown-group",
-                format!("There is no group `{n}`."),
+                "ts-apierror-unknown-group",
+                &[&n],
             ));
         }
     }
@@ -240,9 +243,10 @@ pub(crate) async fn known_groups(ctx: &Ctx, names: &[String]) -> Result<(), ApiE
 fn restrictions_of(body: &Map<String, Value>) -> Result<BTreeMap<String, Restriction>, ApiError> {
     let registry = GroupRegistry::default_registry();
     let Some(Value::Object(r)) = body.get("restrictions") else {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "badbody",
-            "`restrictions` is an object: {permission: {group, expiry}}.",
+            "ts-apierror-restrictions-not-object",
+            &[],
         ));
     };
     let mut out = BTreeMap::new();
@@ -254,7 +258,13 @@ fn restrictions_of(body: &Map<String, Value>) -> Result<BTreeMap<String, Restric
             .get("group")
             .and_then(Value::as_str)
             .filter(|g| !g.is_empty())
-            .ok_or_else(|| ApiError::new("badbody", format!("`{permission}` needs a `group`.")))?;
+            .ok_or_else(|| {
+                ApiError::says(
+                    "badbody",
+                    "ts-apierror-restriction-needs-group",
+                    &[&permission],
+                )
+            })?;
         let expires = match v.get("expiry").and_then(Value::as_str) {
             Some(text) => expiry(text)?,
             None => None,
@@ -296,9 +306,10 @@ pub async fn write(
     check_chain(ctx, &target, &chain).await?;
     let restrictions = restrictions_of(body)?;
     if restrictions.is_empty() {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "badbody",
-            "`restrictions` is empty; DELETE retires an ACL.",
+            "ts-apierror-restrictions-empty",
+            &[],
         ));
     }
     let names: Vec<String> = restrictions
@@ -311,16 +322,21 @@ pub async fn write(
         .as_ref()
         .is_some_and(|a| a.read_kind == Some(ReadKind::Moderation))
     {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-deleted",
-            "The target is deleted; undelete it before changing its ACL.",
+            "ts-apierror-acl-target-deleted-change",
+            &[],
         ));
     }
     let read = over(existing.as_ref());
     let mut acl = existing.unwrap_or_else(|| Acl::protect(target.clone(), &[], "", None));
     if let Some(name) = body.get("name").and_then(Value::as_str) {
         if !matches!(target, Target::Set(_)) {
-            return Err(ApiError::new("badbody", "Only a set has a `name`."));
+            return Err(ApiError::says(
+                "badbody",
+                "ts-apierror-only-sets-have-names",
+                &[],
+            ));
         }
         acl.name = Some(name.to_string());
     }
@@ -332,7 +348,11 @@ pub async fn write(
     match body.get("talk").and_then(Value::as_bool) {
         Some(t) => {
             if t && !matches!(target, Target::Page(_)) {
-                return Err(ApiError::new("badbody", "Only a page has a talk page."));
+                return Err(ApiError::says(
+                    "badbody",
+                    "ts-apierror-only-pages-have-talk",
+                    &[],
+                ));
             }
             acl.talk = t && acl.read_kind == Some(ReadKind::Confidential);
         }
@@ -340,7 +360,7 @@ pub async fn write(
         None => {}
     }
     acl.validate()
-        .map_err(|e| ApiError::new("badbody", e.to_string()))?;
+        .map_err(|e| ApiError::says("badbody", "ts-apierror-invalid-acl", &[&e]))?;
     let reason = body
         .get("reason")
         .and_then(Value::as_str)
@@ -375,15 +395,17 @@ pub async fn retire(ctx: &Ctx, target: Target, reason: &str) -> Result<Value, Ap
     let existing = current(ctx, &target).await?;
     match &existing {
         None => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-no-acl",
-                format!("{} has no ACL.", target.key()),
+                "ts-apierror-no-acl",
+                &[&target.key()],
             ));
         }
         Some(a) if a.read_kind == Some(ReadKind::Moderation) => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-deleted",
-                "The target is deleted; undelete it instead.",
+                "ts-apierror-acl-target-deleted",
+                &[],
             ));
         }
         Some(_) => {}
@@ -478,9 +500,10 @@ async fn members_of(
         return Ok(Vec::new());
     };
     let Value::Array(list) = list else {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "badbody",
-            "`members` is a list of {kind, id}.",
+            "ts-apierror-members-not-list",
+            &[],
         ));
     };
     let mut out = Vec::with_capacity(list.len());
@@ -508,9 +531,10 @@ pub async fn create_set(ctx: &Ctx, body: &Map<String, Value>) -> Result<Value, A
     check_chain(ctx, &Target::Set(0), &tenant_chain).await?;
     let restrictions = restrictions_of(body)?;
     if restrictions.is_empty() {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "badbody",
-            "A set restricts something: `restrictions` is empty.",
+            "ts-apierror-set-restricts-nothing",
+            &[],
         ));
     }
     let names: Vec<String> = restrictions
@@ -530,7 +554,7 @@ pub async fn create_set(ctx: &Ctx, body: &Map<String, Value>) -> Result<Value, A
     acl.name = body.get("name").and_then(Value::as_str).map(str::to_owned);
     acl.members = members;
     acl.validate()
-        .map_err(|e| ApiError::new("badbody", e.to_string()))?;
+        .map_err(|e| ApiError::says("badbody", "ts-apierror-invalid-acl", &[&e]))?;
     let reason = body
         .get("reason")
         .and_then(Value::as_str)
@@ -577,13 +601,18 @@ async fn change_member(
     let present = acl.members.contains(&member);
     match (add, present) {
         (true, true) => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-already-member",
-                "The set already holds it.",
+                "ts-apierror-already-member",
+                &[],
             ));
         }
         (false, false) => {
-            return Err(ApiError::new("ts-no-target", "The set does not hold it."));
+            return Err(ApiError::says(
+                "ts-no-target",
+                "ts-apierror-not-member",
+                &[],
+            ));
         }
         (true, false) => acl.members.push(member),
         (false, true) => acl.members.retain(|m| *m != member),
@@ -615,7 +644,13 @@ pub async fn add_member(ctx: &Ctx, set: u64, body: &Map<String, Value>) -> Resul
     let id = match body.get("id") {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Number(n)) => n.to_string(),
-        _ => return Err(ApiError::new("badbody", "`kind` and `id` name the member.")),
+        _ => {
+            return Err(ApiError::says(
+                "badbody",
+                "ts-apierror-member-incomplete",
+                &[],
+            ));
+        }
     };
     let member = resolve_member(ctx, kind, &id).await?;
     let reason = body

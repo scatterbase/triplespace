@@ -57,11 +57,10 @@ pub async fn join(ctx: &Ctx, cx: &mut PgCx) -> Result<Option<u64>, ApiError> {
     )
     .await
     .map_err(|e| match e {
-        BatchError::Rejected { job } => ApiError::new(
-            "ts-batch-rejected",
-            format!("This batch was rejected as job {job}; writes naming it are refused."),
-        )
-        .with("job", json!(job)),
+        BatchError::Rejected { job } => {
+            ApiError::says("ts-batch-rejected", "ts-apierror-batch-rejected", &[&job])
+                .with("job", json!(job))
+        }
         BatchError::Ingest(e) => ApiError::internal(e),
     })?;
     ctx.batch.store(attached.job, Ordering::Relaxed);

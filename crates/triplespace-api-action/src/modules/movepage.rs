@@ -54,9 +54,10 @@ use crate::response::{ApiError, ApiResponse};
 
 /// MediaWiki's refusal for a title whose namespace disallows moves.
 fn immobile(title: &str) -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "immobilenamespace",
-        format!("The page \"{title}\" cannot be moved: its namespace does not allow it."),
+        "ts-apierror-immobilenamespace",
+        &[&title],
     )
 }
 
@@ -198,17 +199,17 @@ async fn check(
         .filter(|n| site.holds_pages(ns) && !n.is_entity_namespace())
         .ok_or_else(|| immobile(&to))?;
     if !dest.allows_model(&page.model) {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-model-not-allowed",
-            format!(
-                "The {} namespace does not hold {} pages.",
-                if dest.canonical.is_empty() {
+            "ts-apierror-model-not-allowed",
+            &[
+                &if dest.canonical.is_empty() {
                     "main"
                 } else {
                     &dest.canonical
                 },
-                page.model
-            ),
+                &page.model,
+            ],
         ));
     }
     if page.ns == ns && page.title == title {
@@ -298,7 +299,8 @@ async fn check(
         redirect: None,
         displaced: None,
     };
-    validate(&op, None).map_err(|e| ApiError::new("invalidtitle", e.to_string()))?;
+    validate(&op, None)
+        .map_err(|e| ApiError::says("invalidtitle", "ts-apierror-invalidtitle", &[&e]))?;
     Ok(Step {
         page,
         ns,
@@ -497,7 +499,9 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             if let Err(e) = out {
                 let _ = store.rollback(cx).await;
                 return Err(match e {
-                    AclWriteError::Changed(_) => ApiError::new("editconflict", e.to_string()),
+                    AclWriteError::Changed(_) => {
+                        ApiError::says("editconflict", "ts-apierror-move-conflict", &[&e])
+                    }
                     _ => ApiError::failed_save(&e),
                 });
             }

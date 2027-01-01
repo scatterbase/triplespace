@@ -20,8 +20,8 @@ pub struct ApiError {
     /// Extra fields beside `code` and `info` (an `editconflict` carries the current
     /// revision, 0012 §4).
     pub extra: Map<String, Value>,
-    /// The message `info` is the text of; none where the error has no key yet (18 §2.6).
-    keyed: Option<Box<Message>>,
+    /// The message `info` is the text of (18 §2.6).
+    message: Box<Message>,
 }
 
 // An `ApiError` is returned by value throughout, so it stays well under the size at which
@@ -29,17 +29,6 @@ pub struct ApiError {
 const _: () = assert!(std::mem::size_of::<ApiError>() <= 96);
 
 impl ApiError {
-    /// A new error whose text is no message yet: its key is `rawmessage`. One that a client
-    /// or a translation would want a key for is made with [`ApiError::says`].
-    pub fn new(code: impl Into<String>, info: impl Into<String>) -> Self {
-        Self {
-            code: code.into(),
-            info: info.into(),
-            extra: Map::new(),
-            keyed: None,
-        }
-    }
-
     /// A new error that says a message of the build's bundle, `i18n/en.json`, with its
     /// parameters as plain text (18 §2.6).
     pub fn says(
@@ -60,7 +49,7 @@ impl ApiError {
             code: code.into(),
             info: message.english(),
             extra: Map::new(),
-            keyed: Some(Box::new(message)),
+            message: Box::new(message),
         }
     }
 
@@ -90,11 +79,8 @@ impl ApiError {
 
     /// The message it says.
     #[must_use]
-    pub fn message(&self) -> Message {
-        self.keyed
-            .as_deref()
-            .cloned()
-            .unwrap_or_else(|| Message::raw(&self.info))
+    pub fn message(&self) -> &Message {
+        &self.message
     }
 
     /// With an extra field.

@@ -177,24 +177,23 @@ fn site_title(sites: &SiteRegistry, site: &Site, title: &str) -> String {
 
 fn refused(url: &str, e: &UrlError, schemes: &[String]) -> ApiError {
     match e {
-        UrlError::Scheme(s) => ApiError::new(
+        UrlError::Scheme(s) => ApiError::says(
             "ts-sitelink-scheme",
-            format!(
-                "A sitelink here may not be a \"{s}\" URL, only one of: {}.",
-                schemes.join(", ")
-            ),
+            "ts-apierror-sitelink-scheme",
+            &[&s, &schemes.join(", ")],
         ),
-        e => ApiError::new(
-            "param-illegal",
-            format!("\"{url}\" cannot be a sitelink: {e}."),
-        ),
+        e => ApiError::says("param-illegal", "ts-apierror-sitelink-url", &[&url, &e]),
     }
 }
 
 /// The refusal of a link to the tenant's own host that is to no page an item can link to.
 // 0038 §6 (A20)
 fn no_page(why: &str) -> ApiError {
-    ApiError::new("ts-sitelink-no-page", why)
+    ApiError::says(
+        "ts-sitelink-no-page",
+        "ts-apierror-sitelink-no-page",
+        &[&why],
+    )
 }
 
 fn unknown_site(site: &str) -> ApiError {
@@ -288,9 +287,10 @@ fn read(
         .sitelink_key(&link)
         .is_none_or(|k| k.as_str().len() > MAX_KEY)
     {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "param-illegal",
-            format!("A sitelink's URL may have at most {MAX_KEY} bytes."),
+            "ts-apierror-sitelink-too-long",
+            &[&MAX_KEY],
         ));
     }
     Ok(link)
@@ -531,14 +531,7 @@ async fn refuse_foreign_badges(
         return Ok(());
     };
     let badges: BTreeSet<&str> = missing.iter().map(|(_, b)| b.as_str()).collect();
-    Err(ApiError::new(
-        "ts-foreign-sitelink",
-        format!(
-            "The badge {badge} of the sitelink to {host} comes from {} on {} and cannot be \
-             removed here.",
-            from.graph, from.entity.id
-        ),
-    )
+    Err(ApiError::says("ts-foreign-sitelink", "ts-apierror-foreign-badge", &[&badge, &host, &from.graph, &from.entity.id])
     .with(
         "foreign",
         json!({"graph": from.graph, "entity": from.entity.id.as_str(), "host": host, "badges": badges}),
@@ -641,16 +634,12 @@ pub(super) async fn settle(
 /// The refusal of a link to a host that a list does not permit (06 §4.4), naming the list.
 // 0026 §3 (A18)
 fn denied(link: &Sitelink, host: &str, by: RefusedBy, mode: HostMode) -> ApiError {
-    let why = match (by, mode) {
-        (RefusedBy::Farm, _) => format!("No wiki of this farm may link to {host}."),
-        (RefusedBy::Wiki, HostMode::Allow) => {
-            format!("This wiki does not permit sitelinks to {host}.")
-        }
-        (RefusedBy::Wiki, HostMode::Deny) => {
-            format!("This wiki permits sitelinks to listed hosts only, and {host} is not one.")
-        }
+    let key = match (by, mode) {
+        (RefusedBy::Farm, _) => "ts-apierror-sitelink-denied-farm",
+        (RefusedBy::Wiki, HostMode::Allow) => "ts-apierror-sitelink-denied-wiki",
+        (RefusedBy::Wiki, HostMode::Deny) => "ts-apierror-sitelink-denied-unlisted",
     };
-    ApiError::new("ts-sitelink-denied", why).with(
+    ApiError::says("ts-sitelink-denied", key, &[&host]).with(
         "denied",
         json!({"host": host, "site": link.site, "title": link.title, "list": by.setting()}),
     )
@@ -909,13 +898,10 @@ fn foreign_link(sites: &SiteRegistry, subject: &Subject, host: &str) -> Option<A
         .iter()
         .find(|c| on_host(sites, &c.entity.sitelinks, host).is_some())?;
     Some(
-        ApiError::new(
+        ApiError::says(
             "ts-foreign-sitelink",
-            format!(
-                "The sitelink to {host} comes from {} on {} and cannot be removed here. \
-                 It can be replaced with another page of {host}.",
-                from.graph, from.entity.id
-            ),
+            "ts-apierror-foreign-sitelink",
+            &[&host, &from.graph, &from.entity.id],
         )
         .with(
             "foreign",

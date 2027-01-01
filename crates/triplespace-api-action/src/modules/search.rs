@@ -48,12 +48,10 @@ pub const TIMEOUT_CODE: &str = "ts-search-timeout";
 /// The error a search that ran for [`TIMEOUT`] answers with.
 #[must_use]
 pub fn timed_out() -> ApiError {
-    ApiError::new(
+    ApiError::says(
         TIMEOUT_CODE,
-        format!(
-            "The search ran for {} s and was stopped; a longer search text matches fewer terms",
-            TIMEOUT.as_secs()
-        ),
+        "ts-apierror-search-timeout",
+        &[&TIMEOUT.as_secs()],
     )
 }
 

@@ -59,9 +59,10 @@ pub struct Page {
 /// `ts-report-unavailable` for a name this build serves no report under.
 pub fn named(name: &str) -> Result<&'static Report, ApiError> {
     reports::by_name(name).ok_or_else(|| {
-        ApiError::new(
+        ApiError::says(
             "ts-report-unavailable",
-            format!("No report called \"{name}\" is served by this instance."),
+            "ts-apierror-report-unavailable",
+            &[&name],
         )
     })
 }

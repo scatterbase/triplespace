@@ -315,7 +315,7 @@ pub async fn readable_current(
 /// the caller may not read, and one whose current bytes are hidden or erased, is
 /// `ts-no-file`, as a title no file has is.
 pub async fn file_view(ctx: &mut Ctx, title: &str) -> Result<Value, ApiError> {
-    let missing = || ApiError::new("ts-no-file", "There is no file with this title.");
+    let missing = || ApiError::says("ts-no-file", "ts-apierror-no-file", &[]);
     let (t, v) = readable_current(ctx, title).await?.ok_or_else(missing)?;
     let sha256 = v.sha256.clone().ok_or_else(missing)?;
     let names = names(ctx, std::slice::from_ref(&v)).await?;

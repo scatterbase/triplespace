@@ -57,7 +57,7 @@ impl From<UploadError> for ApiError {
     fn from(e: UploadError) -> Self {
         match &e {
             UploadError::Blob(_) | UploadError::Db(_) => ApiError::internal(e),
-            _ => ApiError::new(e.code(), e.to_string()),
+            _ => ApiError::says(e.code(), "ts-apierror-upload-refused", &[&e]),
         }
     }
 }
@@ -126,12 +126,7 @@ pub fn files(ctx: &Ctx) -> Result<Files, ApiError> {
     ctx.app
         .blobs()
         .map(|b| Files::new(b.clone()))
-        .ok_or_else(|| {
-            ApiError::new(
-                "ts-no-file-storage",
-                "This instance has no file storage configured.",
-            )
-        })
+        .ok_or_else(|| ApiError::says("ts-no-file-storage", "ts-apierror-no-file-storage", &[]))
 }
 
 /// A file title as a request names it: the name normalized, and its page if one holds it.
@@ -273,9 +268,10 @@ fn warnings_json(warnings: &[Warning], t: &FileTitle) -> Value {
 }
 
 fn not_supported(what: &str) -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "ts-notsupported",
-        format!("{what} is not supported yet; send the whole file in one request."),
+        "ts-apierror-upload-not-supported",
+        &[&what],
     )
 }
 
@@ -363,9 +359,10 @@ async fn append(
                 let _ = store.rollback(cx).await;
                 let text = e.to_string();
                 if matches!(e, IngestError::Conflict { .. }) || text.contains("page_title") {
-                    return Err(ApiError::new(
+                    return Err(ApiError::says(
                         "fileexists-forbidden",
-                        "A file with this name was created while this one was being uploaded.",
+                        "ts-apierror-file-created-meanwhile",
+                        &[],
                     ));
                 }
                 return Err(ApiError::failed_save(&text));
@@ -571,8 +568,9 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             minor: false,
             source: None,
         };
-        scatter_pages::validate(&op, Some(&text))
-            .map_err(|e| ApiError::new("illegal-filename", e.to_string()))?;
+        scatter_pages::validate(&op, Some(&text)).map_err(|e| {
+            ApiError::says("illegal-filename", "ts-apierror-illegal-filename", &[&e])
+        })?;
         records.push(Append {
             payload_type: PAYLOAD_PAGE,
             key: None,
@@ -631,9 +629,10 @@ pub async fn revert(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let t = file_title(ctx, &site, ctx.params.required("filename")?).await?;
     let archive = ctx.params.required("archivename")?.to_owned();
     let Some(page) = &t.page else {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "filerevert-badversion",
-            format!("There is no file named {}.", t.prefixed),
+            "ts-apierror-filerevert-no-file",
+            &[&t.prefixed],
         ));
     };
     authorize(ctx, &t, &["reupload"]).await?;

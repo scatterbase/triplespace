@@ -85,9 +85,10 @@ async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source
         (page, None)
     } else if let Some(name) = ctx.params.get("page") {
         if pages::names_entity(site, name) {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-entity-page",
-                "Entity pages are not parsed; read them with wbgetentities, or the site.",
+                "ts-apierror-entity-page",
+                &[],
             ));
         }
         let title = pages::resolve_title(site, name).ok_or_else(|| ApiError::bad_title(name))?;
@@ -120,7 +121,7 @@ async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source
         Some(r) => pages::text_at(ctx.db(), tenant, page.page_id, r).await?,
         None => pages::latest_text(ctx.db(), tenant, &page).await?,
     }
-    .ok_or_else(|| ApiError::new("permissiondenied", "The text of this revision is hidden."))?;
+    .ok_or_else(|| ApiError::says("permissiondenied", "ts-apierror-revision-hidden", &[]))?;
     Ok(Source {
         title: Title::new(page.ns, &page.title),
         revid: revid.or(page.latest_revid),

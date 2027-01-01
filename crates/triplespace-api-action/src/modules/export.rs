@@ -109,7 +109,11 @@ pub async fn export(
     {
         Ok(x) => x,
         Err(e @ BuildError::TooLarge { .. }) => {
-            return Err(ApiError::new("export-too-large", e.to_string()));
+            return Err(ApiError::says(
+                "export-too-large",
+                "ts-apierror-export-too-large",
+                &[&e],
+            ));
         }
         Err(e) => return Err(ApiError::internal(e)),
     };

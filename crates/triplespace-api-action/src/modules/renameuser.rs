@@ -55,22 +55,15 @@ async fn account(ctx: &Ctx) -> Result<(String, ShownActor), ApiError> {
 
 fn refused(e: CreateError) -> ApiError {
     match e {
-        CreateError::InvalidName(why) => ApiError::new("invaliduser", why),
+        CreateError::InvalidName(why) => {
+            ApiError::says("invaliduser", "ts-apierror-invaliduser", &[&why])
+        }
         CreateError::Taken => ApiError::says("userexists", "userexists", &[]),
-        CreateError::Reserved(_) => ApiError::new(
-            "ts-name-reserved",
-            crate::external::message("ts-name-reserved"),
-        ),
-        CreateError::Tombstoned => ApiError::new(
-            "ts-name-reserved",
-            "An account held that name once, and a name is never reused.",
-        ),
-        CreateError::StrictName(_) => {
-            ApiError::new("ts-strict-name", crate::external::message("ts-strict-name"))
+        CreateError::Reserved(_) | CreateError::Tombstoned => {
+            ApiError::says("ts-name-reserved", "ts-name-reserved", &[])
         }
-        CreateError::RandomName => {
-            ApiError::new("ts-random-name", crate::external::message("ts-random-name"))
-        }
+        CreateError::StrictName(_) => ApiError::says("ts-strict-name", "ts-strict-name", &[]),
+        CreateError::RandomName => ApiError::says("ts-random-name", "ts-random-name", &[]),
         other => ApiError::internal(other),
     }
 }
@@ -90,10 +83,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let reason = ctx.params.get("reason").unwrap_or_default().to_string();
     // Under strict names nobody chooses a name, by hand least of all (0102 §3, Q1).
     if logins::strict_names(ctx.db()).await? {
-        return Err(ApiError::new(
-            "ts-strict-name",
-            crate::external::message("ts-strict-name"),
-        ));
+        return Err(ApiError::says("ts-strict-name", "ts-strict-name", &[]));
     }
     // Nor under random names, where the instance drew it (0122 §5).
     if logins::random_names(ctx.db()).await? {
