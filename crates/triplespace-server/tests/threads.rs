@@ -1021,6 +1021,7 @@ async fn an_imported_post_shows_at_its_original_time() {
         .await
         .unwrap();
     // A reply written here, now.
+    let asked = triplespace_projections::feed::iso8601(triplespace_api_action::edit::now_micros());
     let r = c
         .rest(
             "POST",
@@ -1043,10 +1044,7 @@ async fn an_imported_post_shows_at_its_original_time() {
         .api("action=query&list=recentchanges&rcprop=ids|timestamp|title&rclimit=50")
         .await;
     assert_eq!(stamp(&rc, "recentchanges", w.revid), "2019-04-12T09:30:00Z");
-    assert!(
-        stamp(&rc, "recentchanges", reply).starts_with("2026-"),
-        "{rc}"
-    );
+    assert!(stamp(&rc, "recentchanges", reply) >= asked, "{rc}");
     // Newest first: the reply is above the imported post.
     let order: Vec<u64> = rc["query"]["recentchanges"]
         .as_array()
