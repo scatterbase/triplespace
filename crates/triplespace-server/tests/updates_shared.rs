@@ -236,6 +236,26 @@ async fn mirror(database: &str, dir: &Path, version: &str, dump: String, first: 
     .expect("sync");
 }
 
+/// Takes out of `resolved` what one pattern of a `DELETE WHERE` matches: `<s> ?p ?o .`, or
+/// `?s <p> <o> . ?s ?p ?o .` (02 §6.3).
+fn retract(resolved: &mut BTreeSet<String>, pattern: &str) {
+    let subjects: Vec<String> = match pattern.strip_prefix("?s ") {
+        Some(rest) => {
+            let tail = format!(" {}", rest.strip_suffix(" ?s ?p ?o .").unwrap());
+            resolved
+                .iter()
+                .filter_map(|l| l.strip_suffix(&tail))
+                .map(str::to_string)
+                .collect()
+        }
+        None => vec![pattern.strip_suffix(" ?p ?o .").unwrap().to_string()],
+    };
+    for s in subjects {
+        let prefix = format!("{s} ");
+        resolved.retain(|l| !l.starts_with(&prefix));
+    }
+}
+
 /// Applies the tenant's events after `from` to `resolved`, and returns where they end.
 async fn follow(
     client: &tokio_postgres::Client,
@@ -254,6 +274,9 @@ async fn follow(
     .await
     .unwrap();
     for event in &events {
+        for pattern in event.retracted.iter().flat_map(|(_, patterns)| patterns) {
+            retract(resolved, pattern);
+        }
         for (_, delta) in &event.parts {
             for l in &delta.deleted {
                 resolved.remove(l);
@@ -629,4 +652,193 @@ async fn shared_deltas_reach_a_tenant_until_it_overlays_the_entity() {
     dump(&database, &dumps).await;
     let (_, want) = dump_lines(&dumps, "wikibase-skolem.nt.gz");
     same(&resolved, &want, "after a change to an entity hidden here");
+
+    // Lifted, which begins another epoch; the stream is followed from a dump of it.
+    let send = {
+        let (router, session) = (api.router.clone(), api.cookie.clone().unwrap());
+        async move |method: &str, path: &str, body: Value| -> Value {
+            let req = Request::builder()
+                .method(method)
+                .uri(format!("/w/rest.php/triplespace/v0{path}"))
+                .header(header::HOST, HOST)
+                .header(header::COOKIE, format!("triplespace_session={session}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            let r = router.clone().oneshot(req).await.unwrap();
+            let status = r.status();
+            let bytes = r.into_body().collect().await.unwrap().to_bytes();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            assert_eq!(status, StatusCode::OK, "{method} {path}: {body}");
+            body
+        }
+    };
+    send(
+        "DELETE",
+        "/acl/namespace/210",
+        serde_json::json!({"reason": "test", "token": csrf}),
+    )
+    .await;
+    app.work_until_idle(100_000).await.unwrap();
+    dump(&database, &dumps).await;
+    let (cursor, mut resolved) = dump_lines(&dumps, "wikibase-skolem.nt.gz");
+    let mut at = updates::Cursor::parse(&cursor.expect("a stamped dump")).unwrap();
+    assert!(
+        resolved
+            .iter()
+            .any(|l| l.contains("example.org, still hidden"))
+    );
+
+    // 6. 0032 §4, §5 (A16, A20, A26); 02 §6.3; 08 §10.5: the tenant says something of its
+    // own about the entity, as it must to restrict it alone (a mirror's row is the
+    // provider's), and then puts it in a set it restricts. The entity leaves the tenant's
+    // stream by deltas of the tenant's own, which hold patterns and no triple, as do the
+    // tenant's stored before; the shared rows, which are every tenant's, stay as they are.
+    let out = api
+        .post(
+            "action=wbeditentity",
+            &format!(
+                "id={}&data={}&token={}",
+                enc("domain:example.org"),
+                enc(r#"{"labels":{"fr":{"language":"fr","value":"Exemple"}}}"#),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(out["success"], 1, "{out}");
+    app.work_until_idle(100_000).await.unwrap();
+    let (n, seq) = follow(&client, at, &mut resolved).await;
+    assert!(n > 0);
+    at.seq = seq;
+    assert!(resolved.iter().any(|l| l.contains("\"Exemple\"@fr")));
+    let shared_deltas = async || -> Vec<(i64, Vec<u8>, Vec<u8>)> {
+        client
+            .query(
+                "SELECT seq, deleted, inserted FROM view.rdf_delta
+                  WHERE tenant = '' AND entity_id = 'domain:example.org' ORDER BY seq",
+                &[],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect()
+    };
+    let shared_before = shared_deltas().await;
+    assert!(!shared_before.is_empty());
+    // The newest delta of any graph: `at` is of the one the test follows.
+    let newest: i64 = client
+        .query_one("SELECT max(seq) FROM view.rdf_delta", &[])
+        .await
+        .unwrap()
+        .get(0);
+    let set = send(
+        "POST",
+        "/acl/set",
+        serde_json::json!({"name": "Withheld", "restrictions": {"read": {"group": "sysop"}},
+            "members": [{"kind": "entity", "id": "domain:example.org"}],
+            "reason": "test", "token": csrf}),
+    )
+    .await["id"]
+        .as_u64()
+        .expect("the set's ID");
+    // Taken out when the restriction answers, and by nothing more once the worker has run.
+    for worked in [false, true] {
+        if worked {
+            app.work_until_idle(100_000).await.unwrap();
+        }
+        let own: Vec<(i64, String, i32, i32, String)> = client
+            .query(
+                "SELECT seq, graph, length(deleted), length(inserted),
+                        convert_from(retracted, 'UTF8')
+                   FROM view.rdf_delta
+                  WHERE tenant = $1 AND entity_id = 'domain:example.org' ORDER BY seq",
+                &[&TENANT],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)))
+            .collect();
+        assert!(own.iter().any(|r| r.0 <= newest), "{own:?}");
+        assert!(
+            own.iter().all(|r| (r.2, r.3) == (0, 0) && !r.4.is_empty()),
+            "patterns and no triple: {own:?}"
+        );
+        let new: Vec<_> = own.iter().filter(|r| r.0 > newest).collect();
+        assert_eq!(new.len(), 2, "one delta for each graph: {own:?}");
+        let pattern = "<https://scatter.red/domain/example.org> ?p ?o .";
+        assert!(
+            new.iter().all(|r| r.4.lines().any(|l| l == pattern)),
+            "{new:?}"
+        );
+    }
+    assert_eq!(shared_deltas().await, shared_before);
+    assert_eq!(
+        spans(&client).await,
+        [
+            ("domain:wikipedia.org".to_string(), true),
+            ("domain:example.org".to_string(), true),
+        ]
+    );
+    let (_, seq) = follow(&client, at, &mut resolved).await;
+    at.seq = seq;
+    dump(&database, &dumps).await;
+    let (_, want) = dump_lines(&dumps, "wikibase-skolem.nt.gz");
+    assert!(!want.iter().any(|l| l.contains("example.org, still hidden")));
+    same(&resolved, &want, "after the tenant hid a shared entity");
+    // The provider changes it while it is hidden, and the other entity with it: a shared
+    // delta is stored for it as ever, and nothing of it is the tenant's. Lifted, the entity
+    // is back whole, with what the tenant says of it and as the provider has it now, and a
+    // later change reaches it.
+    for (version, label, other) in [
+        (
+            Some("20261008"),
+            "example.org, while hidden",
+            "an encyclopedia, meanwhile",
+        ),
+        (None, "example.org, while hidden", ""),
+        (
+            Some("20261009"),
+            "example.org, shown again",
+            "an encyclopedia, as before",
+        ),
+    ] {
+        let hidden = version == Some("20261008");
+        if let Some(version) = version {
+            mirror(
+                &database,
+                &dir,
+                version,
+                provider_dump(label, other),
+                false,
+                true,
+            )
+            .await;
+        } else {
+            send(
+                "DELETE",
+                &format!("/acl/set/{set}"),
+                serde_json::json!({"reason": "test", "token": csrf}),
+            )
+            .await;
+        }
+        app.work_until_idle(100_000).await.unwrap();
+        if hidden {
+            assert!(shared_deltas().await.len() > shared_before.len());
+        }
+        let (n, seq) = follow(&client, at, &mut resolved).await;
+        assert!(n > 0, "{version:?}");
+        at.seq = seq;
+        for text in [label, "\"Exemple\"@fr"] {
+            assert_eq!(
+                resolved.iter().any(|l| l.contains(text)),
+                !hidden,
+                "{version:?}: {text}"
+            );
+        }
+        dump(&database, &dumps).await;
+        let (_, want) = dump_lines(&dumps, "wikibase-skolem.nt.gz");
+        same(&resolved, &want, &format!("{label}, {version:?}"));
+    }
 }

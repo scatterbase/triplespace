@@ -816,6 +816,120 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
     dump(&database, &dumps).await;
     assert_eq!(reloaded, dump_lines(&dumps, "wikibase-skolem.nt.gz").1);
 
+    let stream = async |from: i64| {
+        updates::events(&client, TENANT, &base, &resolved_only, from, 1000)
+            .await
+            .unwrap()
+    };
+
+    // 0032 §5 (A23); 02 §6.3: an entity some of whose content is erased leaves the stream
+    // as patterns and comes back as what is left of it, and the contract holds for a store
+    // that had read none of what was erased, some of it, or all of it. Its first change
+    // set says a label and a statement, and the second only another label.
+    let start = updates::head(&client, TENANT)
+        .await
+        .unwrap()
+        .unwrap()
+        .cursor
+        .seq;
+    let made = write(
+        "new=item",
+        serde_json::json!({
+            "labels": {"en": {"language": "en", "value": "Erased label"}},
+            "claims": [{"mainsnak": snak(&p, "erased value"), "type": "statement",
+                        "rank": "normal", "references": reference(&p)}],
+        }),
+    )
+    .await;
+    let erased = made["id"].as_str().unwrap().to_string();
+    let revid = made["lastrevid"].as_u64().unwrap();
+    app.work_until_idle(100_000).await.unwrap();
+    let _ = write(
+        &format!("id={erased}"),
+        serde_json::json!({"labels": {"en": {"language": "en", "value": "Kept label"}}}),
+    )
+    .await;
+    app.work_until_idle(100_000).await.unwrap();
+    let public = stream(start).await;
+    assert_eq!(public.len(), 2, "{public:#?}");
+    // Each store with where it has read to.
+    let mut readers = vec![(start, reloaded.clone())];
+    for event in &public {
+        let mut store = readers.last().unwrap().1.clone();
+        apply(&mut store, std::slice::from_ref(event));
+        readers.push((event.seq, store));
+    }
+    assert!(readers[1].1.iter().any(|l| l.contains("Erased label")));
+    assert!(readers[2].1.iter().any(|l| l.contains("erased value")));
+
+    let mut owner = Client {
+        router: router_with(app.clone(), triplespace_api_rest::routes()),
+        cookie: Some(session.clone()),
+    };
+    let revision = owner
+        .get(&format!(
+            "action=query&prop=revisions&revids={revid}&rvprop=ids|record"
+        ))
+        .await["query"]["pages"][0]["revisions"][0]
+        .clone();
+    let part = |name: &str| match &revision["record"][name] {
+        Value::String(s) => s.clone(),
+        n => n.to_string(),
+    };
+    let req = Request::builder()
+        .method("POST")
+        .uri(format!(
+            "{REST}/record/{}/{}/erase",
+            part("partition"),
+            part("offset")
+        ))
+        .header(header::HOST, HOST)
+        .header(header::COOKIE, format!("triplespace_session={session}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::json!({"reason": "privacy", "authority": "ticket:1",
+                "parts": ["content"], "token": csrf})
+            .to_string(),
+        ))
+        .unwrap();
+    let r = owner.router.clone().oneshot(req).await.unwrap();
+    let status = r.status();
+    let body = text(r).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Before the worker runs the entity is only taken out; after, it is there again with
+    // what the second change set said. Neither says what was erased.
+    let pattern = format!("<{base}entity/{erased}> ?p ?o .");
+    for worked in [false, true] {
+        if worked {
+            app.work_until_idle(100_000).await.unwrap();
+        }
+        let mut requests = String::new();
+        for event in &stream(start).await {
+            requests.push_str(&event.request(&base, &resolved_only));
+            requests.push('\n');
+        }
+        assert!(
+            !requests.contains("Erased label") && !requests.contains("erased value"),
+            "{requests}"
+        );
+        assert!(requests.contains(&pattern), "{requests}");
+        assert_eq!(requests.contains("Kept label"), worked, "{requests}");
+    }
+    dump(&database, &dumps).await;
+    let now = dump_lines(&dumps, "wikibase-skolem.nt.gz").1;
+    assert!(now.iter().any(|l| l.contains("Kept label")));
+    assert!(
+        !now.iter()
+            .any(|l| l.contains("Erased label") || l.contains("erased value"))
+    );
+    assert!(now.iter().any(|l| l.contains("a shared source")));
+    for (from, mut store) in readers {
+        apply(&mut store, &stream(from).await);
+        assert_eq!(store, now, "a store that had read to {from}");
+        reloaded = store;
+    }
+
     // 0032 §5 (A20); 02 §6.3: an entity put behind a read restriction leaves the stream
     // without its content. The delta that hides it is patterns, and so, afterwards, are
     // the deltas that carried its label and its statement while it was public.
@@ -843,11 +957,6 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
     )
     .await;
     app.work_until_idle(100_000).await.unwrap();
-    let stream = async |from: i64| {
-        updates::events(&client, TENANT, &base, &resolved_only, from, 1000)
-            .await
-            .unwrap()
-    };
     let public = stream(start.seq).await;
     assert_eq!(public.len(), 2, "{public:#?}");
     assert!(

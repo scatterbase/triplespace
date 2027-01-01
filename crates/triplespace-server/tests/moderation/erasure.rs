@@ -1936,8 +1936,14 @@ pub(super) fn mirror_dump(first_label: &str, first_revid: u64) -> String {
     )
 }
 
-/// A dump load of the provider's mirror.
+/// A dump load of the provider's mirror, which is a reload for the update stream.
 pub(super) async fn mirror_sync(database: &str, version: &str, dump: String, first: bool) {
+    mirror_load(database, version, dump, first, false).await;
+}
+
+/// [`mirror_sync`]; `keep` leaves the update stream on, so that the load's changes are
+/// deltas (0032 A19).
+async fn mirror_load(database: &str, version: &str, dump: String, first: bool, keep: bool) {
     let dir = std::env::temp_dir().join(format!("tsmoderation-{}-mirror", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join(format!("internetdomains-{version}.json"));
@@ -1957,7 +1963,7 @@ pub(super) async fn mirror_sync(database: &str, version: &str, dump: String, fir
         no_bootstrap: !first,
         writers: triplespace_cli::sync::WRITERS,
         no_gap_check: true,
-        keep_stream: false,
+        keep_stream: keep,
         subsidiary: None,
     })
     .await
@@ -3029,6 +3035,124 @@ async fn found_by(c: &mut Client, text: &str) -> Vec<String> {
         .iter()
         .map(|m| m["id"].as_str().unwrap().to_string())
         .collect()
+}
+
+/// 02 §6.3; 01 §5.4; 0032 §5 (A23): a takedown in a mirror takes the entity out of every
+/// stream that showed it: the shared stream, and that of a tenant that overlays it, whose
+/// own deltas hold what upstream said with what the tenant said. When the takedown
+/// answers, no row of either holds what was erased and a reader is sent patterns; the
+/// worker then brings back what the tenant itself says, and nothing of an entity the
+/// tenant said nothing about.
+#[tokio::test]
+async fn a_takedown_in_a_mirror_reaches_every_stream_that_showed_the_entity() {
+    // What upstream says of each entity, first and later: both are in the delta between.
+    const OVERLAID: [&str; 2] = ["Overlaidfirst9141", "Overlaidlater9142"];
+    const SHARED: [&str; 2] = ["Sharedfirst9143", "Sharedlater9144"];
+    const OWN: &str = "Ownwords9145";
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice) =
+        instance_mirroring("erasestream", None, vec!["internetdomains".into()]).await;
+    let db = direct(&database).await;
+    let dump = |at: usize, revid: u64| {
+        mirror_dump(OVERLAID[at], revid).replace("Kept upstream", SHARED[at])
+    };
+    mirror_sync(&database, "20261001", dump(0, 71), true).await;
+    drain(&database).await;
+    super::marker::updates_on(&mut alice, &db).await;
+    drain(&database).await;
+    let t = alice.csrf().await;
+    let out = alice
+        .api_post(&format!(
+            "action=wbeditentity&id=XDQ21&data={}&token={}",
+            enc(&json!({"labels": {"fr": {"language": "fr", "value": OWN}}}).to_string()),
+            enc(&t)
+        ))
+        .await;
+    assert_eq!(out["success"], 1, "{out}");
+    drain(&database).await;
+    let later = dump(1, 81).replace("\"lastrevid\":72", "\"lastrevid\":82");
+    mirror_load(&database, "20261002", later, false, true).await;
+    drain(&database).await;
+
+    // The streams' rows that hold a text, each as its table and its tenant.
+    let rows = async |text: &str| -> Vec<String> {
+        db.query(
+            "SELECT DISTINCT t || ':' || tenant FROM (
+               SELECT 'delta' AS t, tenant, deleted || inserted || coalesce(retracted, '') AS b
+                 FROM view.rdf_delta
+               UNION ALL SELECT 'shown', tenant, triples FROM view.rdf_shown) x
+              WHERE position(convert_to($1, 'UTF8') IN b) > 0 ORDER BY 1",
+            &[&text],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect()
+    };
+    let own = [format!("delta:{TENANT}"), format!("shown:{TENANT}")];
+    assert_eq!(rows(OVERLAID[0]).await, ["delta:", own[0].as_str()]);
+    assert_eq!(
+        rows(OVERLAID[1]).await,
+        ["delta:", own[0].as_str(), "shown:", own[1].as_str()]
+    );
+    assert_eq!(rows(SHARED[0]).await, ["delta:"]);
+    assert_eq!(rows(SHARED[1]).await, ["delta:", "shown:"]);
+
+    // The tenant's stream from the beginning of its epoch, as a reader with no account is
+    // sent it, in lower case.
+    let cursor = alice.rest("GET", "/updates/cursor", None).await.body;
+    let uri = format!(
+        "/w/rest.php/triplespace/v0/updates?from={}%3A{}&limit=1000",
+        cursor["epoch"], cursor["horizon"]
+    );
+    let router = alice.router.clone();
+    let stream = async || {
+        let got = super::marker::ask(&router, None, "GET", &uri, None).await;
+        assert_eq!(got.status, 200, "{}", got.text);
+        got.text
+    };
+    let before = stream().await;
+    for said in [OVERLAID[1], SHARED[0], SHARED[1]] {
+        assert!(before.contains(&said.to_lowercase()), "{said}: {before}");
+    }
+
+    for (id, said, worked) in [
+        ("XDQ21", OVERLAID, own.to_vec()),
+        ("XDQ22", SHARED, Vec::new()),
+    ] {
+        let r = alice
+            .rest(
+                "POST",
+                &format!("/entity/{id}/mirror/erase"),
+                Some(json!({"reason": "legal", "authority": "notice:7", "token": t})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        for when in ["when the takedown answers", "after the worker ran"] {
+            if when == "after the worker ran" {
+                drain(&database).await;
+            }
+            let sent = stream().await;
+            for text in said {
+                assert!(rows(text).await.is_empty(), "{id}, {when}: `{text}`");
+                assert!(!sent.contains(&text.to_lowercase()), "{id}, {when}: {sent}");
+            }
+            assert!(
+                sent.contains(&format!("/entity/{}> ?p ?o .", &id[2..]).to_lowercase()),
+                "{id}, {when}: {sent}"
+            );
+        }
+        // What the tenant itself says of the first is in its stream again.
+        if !worked.is_empty() {
+            assert_eq!(rows(OWN).await, worked);
+            assert!(stream().await.contains(&OWN.to_lowercase()));
+        }
+    }
+    assert_eq!(rows(OWN).await, own, "the other takedown left it alone");
 }
 
 // 01 §5.4; 0078 §4; 0126 A64: a takedown at the tenant that holds `ts-erase` erases every
