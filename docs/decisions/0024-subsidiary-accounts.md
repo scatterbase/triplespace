@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-30 (A40)
+- **Updated:** 2027-01-01 (A41)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -432,3 +432,12 @@ Replaced text: 01 §8.5, 07 §5.4.
 - **Summary:** `POST /account/links` and `DELETE /account/links/{target}` each count one act of the `link` class (30 a minute for `user`, 1,000 for `bot`), and answer `429` with `Retry-After` over it. Neither was counted: the class was described for entities' equivalence links and no route charged it. A removal is an erasure, with a record, a purge and a VACUUM of its own, so it costs the instance more than an edit; making a link begins a login with a provider. The act is counted once the caller and the CSRF token are checked, so that another site's form uses up nobody's count, and before the link is looked for, so that asking for links that do not exist is counted. `account` (10 an hour) was the alternative, and is for what guesses at a login; a holder who sorts out several links would meet it. Changed: 07 §3.1, §6.2.
 
 Replaced text: 07 §6.2, the row `link`.
+
+### A41. A response served from a cache is counted as any other
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, 2027-01-01, on checking SCA-718 against the code
+- **Change:** amends §5
+- **Summary:** A request the `read` class counts is counted whether or not L0 or L1 held the value it is answered with. It reverses the part of A16 that left a response served from L0 or L1 uncounted, which was never built; the rest of A16, the lazy counting of an authenticated principal's reads, stands. A read is counted, or refused, before its handler runs (A26), and only the handler looks in L1, once it has resolved who asks, whether they may read the target, and which version is current: a response whose value is cached still costs the API that work, so leaving it uncounted would let one caller ask for it without limit. What A16 set out to save, a round trip to the shared counter on every read, lazy counting already saves an authenticated principal, and an anonymous read makes one, as it did under A16. Looking in L1 before counting, or taking a count back once the handler has answered, were the alternatives. A page `triplespace-web` or a proxy answers from its own cache asks the API for nothing, and is not counted. Changed: 07 §6.2, §6.3.
+
+Replaced text: 07 §6.2, the row `read`; 07 §6.3, the lazy counting of `read`.

@@ -2,7 +2,8 @@
 //! §6.3): with a Valkey that answers, the `read` class and the `badlogin` counters count
 //! there and a challenge is spent there; with one configured that does not answer, the
 //! `read` class counts in process and the rest in `private`, and a challenge spent there
-//! is not accepted again once Valkey answers. Needs `TRIPLESPACE_TEST_DATABASE_URL` and
+//! is not accepted again once Valkey answers. A response whose value L1 held is counted as
+//! any other (0024 A41). Needs `TRIPLESPACE_TEST_DATABASE_URL` and
 //! `TRIPLESPACE_TEST_VALKEY_URL`; vacuous without them.
 
 use std::net::SocketAddr;
@@ -24,7 +25,6 @@ use triplespace_cache::settings::{Checked, DEFAULT_TIMEOUT};
 use triplespace_cache::state;
 use triplespace_cli::instance;
 
-const DB: &str = "tssharedcounters_test";
 const HOST: &str = "librarybase.org";
 /// The address the test's requests come from, and its address key (07 §6.3).
 const ADDRESS: [u8; 4] = [198, 51, 100, 7];
@@ -35,9 +35,9 @@ fn admin_config() -> Option<Config> {
     Some(url.parse().expect("TRIPLESPACE_TEST_DATABASE_URL parses"))
 }
 
-async fn fresh_database() -> String {
+async fn fresh_database(name: &str) -> String {
     // This run's own database, so that two runs on one server do not drop each other's.
-    let db = &triplespace_db::scratch::name(DB);
+    let db = &triplespace_db::scratch::name(name);
     let (client, connection) = admin_config()
         .unwrap()
         .connect(NoTls)
@@ -211,20 +211,18 @@ async fn rows(db: &tokio_postgres::Client, sql: &str) -> i64 {
     db.query_one(sql, &[]).await.unwrap().get(0)
 }
 
-#[tokio::test]
-#[allow(clippy::too_many_lines)]
-async fn counters_and_challenges_follow_valkey() {
-    let (Some(_), Ok(url)) = (admin_config(), std::env::var("TRIPLESPACE_TEST_VALKEY_URL")) else {
-        eprintln!(
-            "TRIPLESPACE_TEST_DATABASE_URL or TRIPLESPACE_TEST_VALKEY_URL is not set; skipping"
-        );
-        return;
-    };
+/// An instance on a database of its own called `name`, with one tenant, whose slug begins
+/// with `code`, and the Valkey at `url`: the database, a connection to it, the tenant and L1.
+async fn instance_with(
+    url: &str,
+    code: &str,
+    name: &str,
+) -> (String, tokio_postgres::Client, String, L1) {
     // A tenant of this run's own, since the keys of 03 §12.3 carry no epoch to set apart
     // runs sharing one Valkey.
-    let tenant = format!("sc{}", std::process::id());
-    let database = fresh_database().await;
-    let dir = std::env::temp_dir().join(format!("tssharedcounters-{}", std::process::id()));
+    let tenant = format!("{code}{}", std::process::id());
+    let database = fresh_database(name).await;
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let pw = dir.join("owner.pw");
     std::fs::write(&pw, "owner-secret-1234\n").unwrap();
@@ -246,10 +244,23 @@ async fn counters_and_challenges_follow_valkey() {
     .await
     .expect("instance create");
     let db = connect(&database).await;
-    let l1 = valkey(&url);
+    let l1 = valkey(url);
     assert!(l1.probe().await, "the test Valkey answers");
     // At the database's cache epoch, as the server takes it at start.
     l1.set_epoch(triplespace_cache::epoch::read(&db).await.unwrap());
+    (database, db, tenant, l1)
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn counters_and_challenges_follow_valkey() {
+    let (Some(_), Ok(url)) = (admin_config(), std::env::var("TRIPLESPACE_TEST_VALKEY_URL")) else {
+        eprintln!(
+            "TRIPLESPACE_TEST_DATABASE_URL or TRIPLESPACE_TEST_VALKEY_URL is not set; skipping"
+        );
+        return;
+    };
+    let (database, db, tenant, l1) = instance_with(&url, "sc", "tssharedcounters_test").await;
 
     // 07 §6.3; 03 §12.3: with a Valkey that answers, an anonymous read is counted in
     // `rl:read:{tenant}:{address key}`, and not in process.
@@ -374,4 +385,55 @@ async fn counters_and_challenges_follow_valkey() {
         1,
         "nothing more in private"
     );
+}
+
+// 0024 §5 (A41); 07 §6.3: a response whose value L1 held is counted, and refused over the
+// limit, as one computed for the request is.
+#[tokio::test]
+async fn a_response_served_from_l1_is_counted() {
+    let (Some(_), Ok(url)) = (admin_config(), std::env::var("TRIPLESPACE_TEST_VALKEY_URL")) else {
+        eprintln!(
+            "TRIPLESPACE_TEST_DATABASE_URL or TRIPLESPACE_TEST_VALKEY_URL is not set; skipping"
+        );
+        return;
+    };
+    let (database, _db, tenant, l1) =
+        instance_with(&url, "scl", "tssharedcounterscached_test").await;
+    let app = app_at(&database, l1.clone()).await;
+    let mut policy = scatter_actors::ratelimit::RateLimitPolicy::defaults();
+    policy.set(
+        "read",
+        "universe",
+        scatter_actors::ratelimit::Limit::per_minute(3),
+    );
+    assert!(app.set_rate_limits(policy));
+    let api = router_with(app, triplespace_api_rest::routes());
+    let counted = state::rate("read", &format!("{tenant}:{ADDRESS_KEY}"));
+    let path = "/w/rest.php/triplespace/v0/suggest?q=Scrapbook&language=en";
+
+    let r = send(&api, "GET", path, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(l1.count(&counted).await.unwrap(), 1, "the computed one");
+
+    // The value kept is marked, so that an answer says it came from L1.
+    let kept = l1
+        .keys_matching(&format!("c*:{tenant}:sug:*"))
+        .await
+        .unwrap();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let mut v: Value = serde_json::from_slice(&l1.get(&kept[0]).await.expect("kept")).unwrap();
+    v["body"]["kept"] = Value::Bool(true);
+    let v = serde_json::to_vec(&v).unwrap();
+    assert!(l1.set(&kept[0], &v, Duration::from_mins(1)).await);
+
+    for n in 2..=3 {
+        let r = send(&api, "GET", path, None).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let body: Value = serde_json::from_str(&r.body).unwrap();
+        assert_eq!(body["kept"], true, "served from L1: {body}");
+        assert_eq!(l1.count(&counted).await.unwrap(), n, "{body}");
+    }
+    let r = send(&api, "GET", path, None).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    assert!(r.headers.contains_key(header::RETRY_AFTER));
 }
