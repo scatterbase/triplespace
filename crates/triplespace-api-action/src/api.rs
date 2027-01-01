@@ -511,10 +511,17 @@ async fn dispatch(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             ));
         }
     }
+    // 18 §1.8: before the module is chosen, so that no module's own refusal hides this one.
+    ctx.caller.check_asserted(&ctx.params)?;
     let action = ctx.params.get("action").unwrap_or("help").to_string();
     modules::query::report_action(&action);
     ctx.cache_class = keep_of(&action);
-    run_action(ctx, &action).await
+    let answer = run_action(ctx, &action).await;
+    // An answer to `assert=anon` is no answer to the same URL from someone logged in.
+    if ctx.params.flag("assert") || ctx.params.flag("assertuser") {
+        ctx.cache_class = Keep::Private;
+    }
+    answer
 }
 
 /// A module's run, boxed (see `action_modules`).
