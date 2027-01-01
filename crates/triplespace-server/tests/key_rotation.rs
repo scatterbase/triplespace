@@ -707,6 +707,7 @@ async fn frozen_tenants_take_the_rotation_and_stay_frozen_when_restored() {
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     })
     .await

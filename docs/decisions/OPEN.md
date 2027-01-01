@@ -202,6 +202,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0039 A27](0039-files-and-media.md#a27-a-public-export-carries-no-bytes-and-withholds-file-versions-as-the-public-sees-them) | 2026-12-19 | A public export carries no bytes and withholds file versions as the public sees them |
 | [0039 A28](0039-files-and-media.md#a28-hiding-or-erasing-a-version-queues-all-of-its-tags) | 2026-12-23 | Hiding or erasing a version queues all of its tags |
 | [0039 A29](0039-files-and-media.md#a29-an-erased-tenants-scope-is-queued-and-a-new-use-of-its-slug-waits-for-it) | 2027-01-01 | An erased tenant's scope is queued, and a new use of its slug waits for it |
+| [0039 A30](0039-files-and-media.md#a30-a-restore-is-refused-where-it-would-leave-a-backups-files-behind-unasked) | 2027-01-01 | A restore is refused where it would leave a backup's files behind unasked |
 | [0040 A11](0040-instance-prerogatives.md#a11-one-instanceact-event-and-acts-opened-on-the-unit-of-work) | 2026-12-13 | One `instance/act` event, and acts opened on the unit of work |
 | [0040 A13](0040-instance-prerogatives.md#a13-a-tenants-surrogates-are-its-actors-and-strict-names-needs-the-instance-key) | 2026-12-14 | A tenant's surrogates are its actors, and strict names needs the instance key |
 | [0040 A15](0040-instance-prerogatives.md#a15-what-a-public-export-shows-of-an-authority) | 2026-12-28 | What a public export shows of an authority |

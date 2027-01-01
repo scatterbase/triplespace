@@ -816,6 +816,7 @@ async fn a_restore_serves_no_export_file_from_before_it() {
         shares: vec![share],
         without_private: false,
         blob_dir: Some(blobs.clone()),
+        without_blobs: false,
         accept_lost: false,
     })
     .await

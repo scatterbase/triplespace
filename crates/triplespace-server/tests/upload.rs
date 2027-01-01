@@ -25,7 +25,8 @@ fn admin_config() -> Option<Config> {
     Some(url.parse().expect("TRIPLESPACE_TEST_DATABASE_URL parses"))
 }
 
-async fn setup(name: &str) -> Option<(String, PathBuf, PathBuf)> {
+/// A new, empty database; `None` where no test database is named.
+async fn empty_database(name: &str) -> Option<String> {
     let admin = admin_config()?;
     let (client, connection) = admin.connect(NoTls).await.expect("connect");
     tokio::spawn(async move {
@@ -40,10 +41,21 @@ async fn setup(name: &str) -> Option<(String, PathBuf, PathBuf)> {
         .expect("create database");
     triplespace_db::scratch::drop_at_thread_end(name);
     let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
-    let database = url
-        .rsplit_once('/')
+    url.rsplit_once('/')
         .map(|(head, _)| format!("{head}/{name}"))
-        .unwrap();
+}
+
+/// Where the blob store at `root` keeps the tenant's file of this hash.
+fn object(root: &std::path::Path, hash: &str) -> PathBuf {
+    root.join(TENANT)
+        .join("sha256")
+        .join(&hash[0..2])
+        .join(&hash[2..4])
+        .join(hash)
+}
+
+async fn setup(name: &str) -> Option<(String, PathBuf, PathBuf)> {
+    let database = empty_database(name).await?;
     let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("blobs")).unwrap();
@@ -2376,13 +2388,6 @@ async fn a_bundle_carries_the_files_its_records_name() {
     let token = owner.csrf().await;
     let (first, second) = (png(21), png(22));
     let sha = |b: &[u8]| scatter_blob::Sha256::of(b).hex();
-    let object = |root: &std::path::Path, hash: &str| {
-        root.join(TENANT)
-            .join("sha256")
-            .join(&hash[0..2])
-            .join(&hash[2..4])
-            .join(hash)
-    };
     for bytes in [&first, &second] {
         let r = owner
             .multipart(
@@ -2655,6 +2660,107 @@ async fn a_bundle_carries_the_files_its_records_name() {
     .await
     .unwrap_err();
     assert!(format!("{e:#}").contains("holds no object"), "{e:#}");
+}
+
+/// 12 §9 (0039 A30): a backup that carries files' bytes is refused, before the database is
+/// touched, unless a store is named for them or they are left on purpose; one that carries
+/// none is restored without either.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_restore_asks_where_the_files_a_backup_carries_go() {
+    use triplespace_cli::blobs::{self, Carry};
+    use triplespace_cli::log_bundle::{self, Export, Scope};
+    use triplespace_cli::restore::{Files, Restore, restore};
+
+    let Some((database, key_file, store)) = setup("tsblobrestore_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let dir = store.parent().unwrap().to_path_buf();
+    let export = |name: &'static str| {
+        let args = Export {
+            database: database.clone(),
+            scope: Scope::Backup,
+            tenant: None,
+            out: dir.join(name),
+            without_private: true,
+            blobs: Some(Carry::Include),
+            blob_dir: Some(store.clone()),
+        };
+        async move {
+            log_bundle::export(&args).await.unwrap();
+            args.out
+        }
+    };
+    let no_files = export("no-files").await;
+    let (_app, router) = site_app(&database, &key_file, &store).await;
+    let mut owner = Browser {
+        router,
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let bytes = png(41);
+    let r = owner
+        .multipart(
+            "upload",
+            &[("filename", "Kept.png"), ("token", &token)],
+            Some(&bytes),
+        )
+        .await;
+    assert_eq!(r["upload"]["result"], "Success", "{r}");
+    let carries = export("carries").await;
+    let gone = export("gone").await;
+    std::fs::remove_dir_all(gone.join(blobs::DIR)).unwrap();
+
+    let into = async |name: &str, bundle: &PathBuf, blob_dir: Option<PathBuf>, without: bool| {
+        let args = Restore {
+            database: empty_database(name).await.unwrap(),
+            bundle: bundle.clone(),
+            shares: vec![],
+            without_private: true,
+            blob_dir,
+            without_blobs: without,
+            accept_lost: false,
+        };
+        (restore(&args).await, args.database)
+    };
+    let hash = scatter_blob::Sha256::of(&bytes).hex();
+    let (left, copied) = (dir.join("left"), dir.join("copied"));
+    let (refused, without, with, listed, none) = tokio::join!(
+        into("tsblobrestore_refused", &carries, None, false),
+        // The store's directory may come from the environment, so leaving the bytes wins.
+        into("tsblobrestore_without", &carries, Some(left.clone()), true),
+        into("tsblobrestore_with", &carries, Some(copied.clone()), false),
+        into("tsblobrestore_gone", &gone, None, false),
+        into("tsblobrestore_none", &no_files, None, false),
+    );
+
+    let e = format!("{:#}", refused.0.unwrap_err());
+    for part in ["1 file references", "--blob-dir", "--without-blobs"] {
+        assert!(e.contains(part), "{e}");
+    }
+    let schemas: i64 = triplespace_cli::common::connect(&refused.1)
+        .await
+        .unwrap()
+        .query_one(
+            "SELECT count(*) FROM pg_namespace
+             WHERE nspname IN ('log', 'ops', 'view', 'private')",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(schemas, 0, "refused before the database was touched");
+
+    assert_eq!(without.0.unwrap().files, Files::Carried(1));
+    assert!(!left.exists());
+    assert_eq!(with.0.unwrap().files, Files::Copied(1));
+    assert_eq!(std::fs::read(object(&copied, &hash)).unwrap(), bytes);
+    let listed = listed.0.unwrap();
+    assert_eq!(listed.files, Files::Listed(1));
+    assert!(listed.files_gone.is_some());
+    none.0.unwrap();
 }
 
 /// 12 §9 (0039 A25): a public export carries nothing of a file version the anonymous

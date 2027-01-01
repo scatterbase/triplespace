@@ -609,6 +609,7 @@ async fn what_was_hidden_stays_hidden_once_it_is_erased() {
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     })
     .await

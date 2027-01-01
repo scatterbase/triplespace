@@ -376,6 +376,7 @@ async fn a_backup_restores_into_an_empty_database() {
         shares,
         without_private: false,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     };
     let refused = restore::restore(&args(&restored, vec![]))
@@ -526,6 +527,7 @@ async fn a_backup_restores_into_an_empty_database() {
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     })
     .await
@@ -564,6 +566,7 @@ async fn a_backup_restores_into_an_empty_database() {
                 shares: vec![share],
                 without_private: false,
                 blob_dir: None,
+                without_blobs: false,
                 accept_lost: false,
             })
             .await
@@ -984,6 +987,7 @@ async fn a_log_is_replayed_without_what_rested_on_a_lost_record() {
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     };
     let e = format!("{:#}", restore::restore(&args).await.unwrap_err());
@@ -1149,6 +1153,7 @@ async fn a_restored_instance_repeats_no_number_the_other_gave() {
             shares: vec![],
             without_private: true,
             blob_dir: None,
+            without_blobs: false,
             accept_lost: false,
         })
         .await
@@ -1351,6 +1356,7 @@ async fn a_lost_record_is_named_and_never_passed_over() {
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     };
     let said = format!("{:#}", restore::restore(&args).await.unwrap_err());

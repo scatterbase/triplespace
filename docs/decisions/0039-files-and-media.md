@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2027-01-01 (A29)
+- **Updated:** 2027-01-01 (A30)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0007](0007-actor-identity.md), [0019](0019-discussions.md), [0040](0040-instance-prerogatives.md), [0041](0041-content-models.md)
 
@@ -386,3 +386,12 @@ Replaced text: 12 §4.4, §5.3.
 - **Summary:** The erasure of a tenant that may have left anything in the blob store adds a row to `ops.blob_delete` with the scope and an empty hash, and no new tenant is given the slug (0111 A6) until the blob worker has taken the row away. A26 left the scope to the hourly sweep and let a new tenant's files stop it, which would have kept the erased tenant's files for ever under the new tenant's name. The queue already had the scope, the attempts and the worker, so no table was added. The worker empties the scope at once, and takes the row off once it finds the scope empty three minutes or more after the erasure, since an export job that was running may store its file for up to two after its last sign of life; it then notifies the provisioner. Whether the tenant may have left anything is asked before its rows are deleted: a file, a stashed upload, an object already queued, an export job, or views that are behind. Where there is nothing no row is written, so an instance with no blob store does not wait. An instance whose wiki had files waits for as long as no server runs with the blob store; taking the slug before that would leave the files. Tenants erased before this get a row from migration `0111_erased_scope`, since the database does not say whether they had files: there, a slug is taken again once a server has run. A restore of a backup written before that migration runs it again once the log is back. The worker and the making of a tenant take one lock, and the worker leaves a scope alone while a tenant with the slug has partitions. Chapter text: 12 §5.3; 03 §4.9; 08 §1.4, §6.6.
 
 Replaced text: 12 §5.3, that a new tenant given the slug stops the sweep by naming the scope.
+
+### A30. A restore is refused where it would leave a backup's files behind unasked
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, ticket SCA-750, 2027-01-01, choosing among options put to him; that `--without-blobs` wins over `--blob-dir` is Claude's, while building it, 2027-01-01, unconfirmed
+- **Change:** amends §14 (A25)
+- **Summary:** `triplespace restore` refuses a backup that carries files' bytes unless it is given `--blob-dir` or `--without-blobs`, before the database is touched. A25 (7) had it warn and succeed, the one place a backup's files could be left behind without a failure. Not chosen: keeping the warning, which a script does not read, and taking the server's default directory, which would write to a place nobody named. The flag is the files' `--without-private`, and `restore-blobs` copies them later. Given both, `--without-blobs` wins and nothing is copied, since the directory may come from `TRIPLESPACE_BLOB_DIR`, which the server's environment sets; refusing the pair would leave such an operator no way to pass the flag. A backup that lists its files without their bytes, one that has none, and one whose `blobs/` is gone (0103 A24) are restored as before. Chapter text: 12 §9; 01 §8.2.
+
+Replaced text: 12 §9, 01 §8.2.

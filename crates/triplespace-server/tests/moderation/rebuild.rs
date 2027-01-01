@@ -724,6 +724,7 @@ async fn a_backup_made_meanwhile_restores_to_an_instance_that_is_served() {
         shares: vec![share],
         without_private: false,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     })
     .await
@@ -1195,6 +1196,7 @@ async fn restoring(database: &str, bundle: std::path::PathBuf, sql: &str) -> any
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     };
     // The share of a unit of work that is open, which the rebuild waits for.
