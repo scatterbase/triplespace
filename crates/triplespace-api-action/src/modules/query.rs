@@ -614,14 +614,16 @@ fn property_types() -> Value {
 
 /// The role map `siprop=triplespace` reports as `roles` (06 §1.4): each role with the
 /// properties that play it. A role's properties are the ones the tenant's `role` record
-/// binds, in its order, then, for a role of the statement UI (06 §1.1), Wikidata's
-/// property in the mirrored form of each provider that copies Wikidata's properties
-/// (`WDP585`). A role with no property is left out.
-// 0003 §7 (A22)
+/// binds, in its order, then, for a role of the statement UI (06 §1.1) and for
+/// `formatter-url`, Wikidata's property in the mirrored form of each provider that copies
+/// Wikidata's properties (`WDP585`). A role with no property is left out.
+// 0003 §7 (A22, A28)
 async fn role_map<C: scatter_log_postgres::PgClient>(
     db: &C,
     tenant: &str,
 ) -> Result<std::collections::BTreeMap<String, Vec<String>>, ApiError> {
+    use scatter_wikibase_shape::{Role, formatter};
+    use triplespace_projections::roles::FORMATTER_URL;
     let mut map: std::collections::BTreeMap<String, Vec<String>> =
         triplespace_projections::roles::all(db, tenant)
             .await
@@ -634,13 +636,13 @@ async fn role_map<C: scatter_log_postgres::PgClient>(
                 )
             })
             .collect();
-    for provider in Registry::default_registry().providers() {
-        if provider.slug != "wikidata" {
-            continue;
-        }
-        for role in scatter_wikibase_shape::Role::ALL {
-            let mirrored = format!("{}{}", provider.code, role.wikidata());
-            let properties = map.entry(role.name().to_string()).or_default();
+    let statement_ui = Role::ALL.map(|r| (r.name(), r.wikidata()));
+    for (role, pid) in statement_ui
+        .into_iter()
+        .chain([(FORMATTER_URL, formatter::WIKIDATA)])
+    {
+        for mirrored in crate::formatters::mirrored(pid) {
+            let properties = map.entry(role.to_string()).or_default();
             if !properties.contains(&mirrored) {
                 properties.push(mirrored);
             }

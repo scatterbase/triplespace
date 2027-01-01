@@ -180,7 +180,7 @@ fn value_text(v: &Value) -> String {
     };
     match v {
         Value::Special { text }
-        | Value::ExternalId { text }
+        | Value::ExternalId { text, .. }
         | Value::Media { text, .. }
         | Value::Code { text, .. }
         | Value::Text { text }

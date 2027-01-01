@@ -3,7 +3,8 @@
 //!
 //! The record is validated before it is appended: the role's name is well formed, each
 //! property is one the tenant holds, and a property bound to `key-scheme` is a `string`
-//! property, since its values are schemes (04 §3.9). The projections read it from
+//! property, since its values are schemes (04 §3.9), and one bound to `formatter-url` a
+//! `string` or `url` one (06 §1.3). The projections read it from
 //! `view.registry` ([`triplespace_projections::roles`]).
 
 use scatter_actors::evaluate::Effective;
@@ -17,7 +18,7 @@ use scatter_projection::{Budget, Pipeline};
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::value::DataType;
 use triplespace_projections::PgCx;
-use triplespace_projections::roles::{KEY_SCHEME, KIND, is_role_name};
+use triplespace_projections::roles::{FORMATTER_URL, KEY_SCHEME, KIND, is_role_name};
 
 use crate::PgIngest;
 
@@ -110,12 +111,20 @@ pub async fn write(
                     .await
                     .map_err(store_err)?
                     .ok_or_else(|| RoleWriteError::NotAProperty(p.as_str().to_string()))?;
-                if role == KEY_SCHEME && found != DataType::String {
+                // What a role's property must hold, where the role says.
+                let wanted = match role {
+                    KEY_SCHEME if found != DataType::String => Some("string"),
+                    FORMATTER_URL if !matches!(found, DataType::String | DataType::Url) => {
+                        Some("string or url")
+                    }
+                    _ => None,
+                };
+                if let Some(wanted) = wanted {
                     return Err(RoleWriteError::WrongDatatype {
                         role: role.to_string(),
                         property: p.as_str().to_string(),
                         found: found.id().to_string(),
-                        wanted: "string",
+                        wanted,
                     });
                 }
                 if !ids.iter().any(|i| i == p.as_str()) {

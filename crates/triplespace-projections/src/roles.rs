@@ -18,6 +18,10 @@ pub const KIND: &str = "role";
 /// (04 §3.9; 0110 A7).
 pub const KEY_SCHEME: &str = "key-scheme";
 
+/// The role whose properties say, on another property, where its external identifiers link
+/// to (06 §1.2; 0003 A28).
+pub const FORMATTER_URL: &str = "formatter-url";
+
 /// Whether `name` is shaped as a role name: lowercase ASCII letters, digits and single
 /// hyphens, starting with a letter, at most 64 characters (`time-point`, `key-scheme`).
 #[must_use]

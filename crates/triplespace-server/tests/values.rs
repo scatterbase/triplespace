@@ -400,7 +400,7 @@ async fn the_answers_are_wikidatas() {
         let format = of("action") == "wbformatvalue";
         // What is not the same here: a unit's faults, an item by a number and no ID or with a
         // number too large for Wikidata, a property this wiki lacks, the label of a form's
-        // language, English forms in another language, and an external ID's link.
+        // language, and English forms in another language.
         if of("options").contains("\"Q11573\"")
             || of("options").contains("example.org/Q1")
             || of("datavalue").contains("numeric-id")
@@ -409,7 +409,6 @@ async fn the_answers_are_wikidatas() {
             || of("property") == "Q42"
             || (format && of("options").contains("lang"))
             || (format && of("datavalue").contains("monolingual") && of("generate") != "text/plain")
-            || (of("property") == "P214" && of("generate") != "text/plain")
         {
             continue;
         }
@@ -486,6 +485,13 @@ async fn the_answers_are_wikidatas() {
     assert!(unused.is_empty(), "answered as Wikidata does: {unused:?}");
 }
 
+/// A statement with a string value.
+fn formatter(id: &str, property: &str, url: &str, rank: &str) -> Value {
+    json!({"id": id, "type": "statement", "rank": rank, "mainsnak": {"snaktype": "value",
+        "property": property, "datatype": "string",
+        "datavalue": {"type": "string", "value": url}}})
+}
+
 /// Wikidata's Q42, its unit of length and the capture's two properties.
 fn mirrored() -> Vec<Value> {
     let entity = |id: &str, labels: &[(&str, &str)], datatype: Option<&str>| {
@@ -505,6 +511,12 @@ fn mirrored() -> Vec<Value> {
         }
         e
     };
+    let mut viaf = entity("P214", &[("en", "VIAF cluster ID")], Some("external-id"));
+    viaf["claims"] = json!({"P1630": [
+        formatter("P214$00000000-0000-4000-8000-000000000001", "P1630", "https://old.example/$1", "deprecated"),
+        formatter("P214$00000000-0000-4000-8000-000000000002", "P1630", "https://viaf.org/en/viaf/$1", "normal"),
+        formatter("P214$00000000-0000-4000-8000-000000000003", "P1630", "https://other.example/$1", "normal"),
+    ]});
     vec![
         entity(
             "Q42",
@@ -513,7 +525,8 @@ fn mirrored() -> Vec<Value> {
         ),
         entity("Q11573", &[("en", "metre"), ("de", "Meter")], None),
         entity("P569", &[("en", "date of birth")], Some("time")),
-        entity("P214", &[("en", "VIAF cluster ID")], Some("external-id")),
+        entity("P1630", &[("en", "formatter URL")], Some("string")),
+        viaf,
     ]
 }
 
@@ -688,7 +701,19 @@ async fn a_value_is_about_this_wikis_entities() {
              <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(de)</span>"
                 .into(),
         ),
-        (&viaf, "text/html", "&property=WDP214", "113230702".into()),
+        // An identifier is linked through its property, and is its text without one.
+        (
+            &viaf,
+            "text/x-wiki",
+            "&property=WDP214",
+            "[https://viaf.org/en/viaf/113230702 113230702]".into(),
+        ),
+        (
+            &viaf,
+            "text/html",
+            "&datatype=external-id",
+            "113230702".into(),
+        ),
     ] {
         let r = b
             .api(&format!(
@@ -699,4 +724,205 @@ async fn a_value_is_about_this_wikis_entities() {
             .await;
         assert_eq!(r["result"], want, "{value} as {generate}{more}: {r}");
     }
+}
+
+// 06 §1.2, §1.3, §1.4; 0003 §7 (A28, A29); 0012 §5 (A112): an external identifier links by
+// its property's formatter URL, in `wbformatvalue`, on the entity's page, its old revisions
+// and its diffs; a formatter URL of a property not everyone may read is told to no one else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(clippy::too_many_lines)]
+async fn an_external_id_links_by_its_propertys_formatter() {
+    let Some((database, key_file)) = setup("tsvalues_formatter_test").await else {
+        eprintln!("skipping: no TRIPLESPACE_TEST_DATABASE_URL");
+        return;
+    };
+    sync_dump(&database, &mirrored(), "3").await;
+    let router = site(&database, &key_file).await;
+    let mut owner = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let mut anyone = Browser {
+        router,
+        cookie: None,
+    };
+    let mut ids = Vec::new();
+    for (label, datatype) in [("formatter", "string"), ("ISNI", "external-id")] {
+        let data = json!({"labels": {"en": {"language": "en", "value": label}},
+            "datatype": datatype});
+        let r = owner
+            .write(
+                "wbeditentity",
+                &[("new", "property"), ("data", &data.to_string())],
+            )
+            .await;
+        ids.push(
+            r["entity"]["id"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{r}"))
+                .to_string(),
+        );
+    }
+    let (holder, isni) = (ids[0].clone(), ids[1].clone());
+    let bind = |property: &str| {
+        triplespace_cli::role::run(triplespace_cli::role::RoleCommand::Set(
+            triplespace_cli::role::Set {
+                at: triplespace_cli::role::At {
+                    key_file: key_file.clone(),
+                    database: database.clone(),
+                    tenant: TENANT.into(),
+                },
+                role: "formatter-url".into(),
+                properties: vec![property.into()],
+                reason: "test".into(),
+            },
+        ))
+    };
+    assert!(
+        bind(&isni).await.is_err(),
+        "an identifier holds no formatter URL"
+    );
+    bind(&holder).await.expect("the role is bound");
+    let si = anyone
+        .api("action=query&meta=siteinfo&siprop=triplespace")
+        .await;
+    assert_eq!(
+        si["query"]["triplespace"]["roles"]["formatter-url"],
+        json!([holder, "WDP1630"]),
+        "{si}"
+    );
+
+    let claim = |p: &str, datatype: &str, v: &str| {
+        json!({"type": "statement", "rank": "normal", "mainsnak": {"snaktype": "value",
+            "property": p, "datatype": datatype, "datavalue": {"type": "string", "value": v}}})
+    };
+    // An old revision draws its statements and not its identifiers, so one is a qualifier.
+    let mut qualified = claim(&holder, "string", "a name");
+    qualified["qualifiers"] =
+        json!({isni.as_str(): [claim(&isni, "external-id", "0000 0001/2")["mainsnak"]]});
+    let item = owner
+        .new_item(
+            &json!({"labels": {"en": {"language": "en", "value": "Someone"}},
+            "claims": {
+                holder.as_str(): [qualified],
+                isni.as_str(): [claim(&isni, "external-id", "0000 0001/2")],
+                "WDP214": [claim("WDP214", "external-id", "113230702")]}}),
+        )
+        .await;
+    let linked = |href: &str, text: &str| {
+        format!(
+            "<a href=\"{href}\" class=\"ts-mono external\" rel=\"nofollow ugc noopener\" dir=\"ltr\">{text}</a>"
+        )
+    };
+    let plain = "<span class=\"ts-mono\" dir=\"ltr\">0000 0001/2</span>";
+    let viaf = linked("https://viaf.org/en/viaf/113230702", "113230702");
+    let tab = format!("/wiki/Item:{item}?tab=identifiers");
+    let page = anyone.get(&tab).await.body;
+    assert!(
+        page.contains(&viaf),
+        "the mirrored property's formatter: {page}"
+    );
+    assert!(page.contains(plain), "no formatter yet: {page}");
+
+    // Giving the property one changes the next answer.
+    let value = json!({"type": "string", "value": "0000 0001/2"}).to_string();
+    let format = format!(
+        "action=wbformatvalue&generate=text/html&property={isni}&datavalue={}",
+        enc(&value)
+    );
+    assert_eq!(anyone.api(&format).await["result"], "0000 0001/2");
+    let r = owner
+        .write(
+            "wbcreateclaim",
+            &[
+                ("entity", &isni),
+                ("property", &holder),
+                ("snaktype", "value"),
+                ("value", "\"https://isni.example/?a=1&id=$1\""),
+            ],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    assert_eq!(
+        anyone.api(&format).await["result"],
+        "<a class=\"wb-external-id external\" href=\"https://isni.example/?a=1&amp;id=0000%200001/2\" \
+         rel=\"nofollow\">0000 0001/2</a>"
+    );
+    let labels = format!(
+        "/w/rest.php/triplespace/v0/labels?ids={isni}&language=en&formatters={isni}%7CWDP214%7C{item}%7CP999999"
+    );
+    let all: Value = serde_json::from_str(&anyone.get(&labels).await.body).unwrap();
+    assert_eq!(
+        all["formatters"],
+        json!({isni.as_str(): "https://isni.example/?a=1&id=$1",
+            "WDP214": "https://viaf.org/en/viaf/$1"}),
+        "{all}"
+    );
+    let isni_link = linked(
+        "https://isni.example/?a=1&amp;id=0000%200001/2",
+        "0000 0001/2",
+    );
+    let page = anyone.get(&tab).await.body;
+    assert!(page.contains(&isni_link) && page.contains(&viaf), "{page}");
+
+    // The first revision, and the diff of a second one.
+    let newest = format!("action=query&prop=revisions&rvprop=ids&titles=Item:{item}");
+    let revid = |r: Value| r["query"]["pages"][0]["revisions"][0]["revid"].to_string();
+    let first = revid(owner.api(&newest).await);
+    let r = owner
+        .write(
+            "wbcreateclaim",
+            &[
+                ("entity", &item),
+                ("property", &isni),
+                ("snaktype", "value"),
+                ("value", "\"7\""),
+            ],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let second = revid(owner.api(&newest).await);
+    let old = anyone
+        .get(&format!("/wiki/Item:{item}?oldid={first}"))
+        .await
+        .body;
+    assert!(old.contains(&isni_link), "{old}");
+    let diff = anyone
+        .get(&format!("/wiki/Item:{item}?oldid={first}&diff={second}"))
+        .await
+        .body;
+    let seven = linked("https://isni.example/?a=1&amp;id=7", "7");
+    assert!(diff.contains(&seven), "{diff}");
+
+    // A property only some may read says nothing of its formatter to the rest.
+    let r = owner
+        .write(
+            "protect",
+            &[
+                ("title", &format!("Property:{isni}")),
+                ("protections", "read=owner"),
+            ],
+        )
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let some: Value = serde_json::from_str(&anyone.get(&labels).await.body).unwrap();
+    assert_eq!(
+        some["formatters"],
+        json!({"WDP214": "https://viaf.org/en/viaf/$1"}),
+        "{some}"
+    );
+    let hidden = anyone.api(&format).await;
+    let said = hidden["result"].as_str().unwrap();
+    assert!(
+        said.contains("not found") && !said.contains("isni.example"),
+        "{hidden}"
+    );
+    assert_eq!(
+        owner.api(&format).await["result"],
+        "<a class=\"wb-external-id external\" href=\"https://isni.example/?a=1&amp;id=0000%200001/2\" \
+         rel=\"nofollow\">0000 0001/2</a>",
+        "who may read the property has its link"
+    );
+    assert!(!anyone.get(&tab).await.body.contains("isni.example"));
 }

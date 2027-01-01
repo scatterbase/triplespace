@@ -243,9 +243,17 @@ impl FixtureApi {
                     out.insert(given.to_string(), l.clone());
                 }
             }
+            // An ISNI links (06 §1.2).
+            let formatters = match param(query, "formatters") {
+                Some(p) if p.split('|').any(|p| p == "P7") => {
+                    json!({"P7": "https://isni.org/isni/$1"})
+                }
+                _ => json!({}),
+            };
             return (
                 StatusCode::OK,
-                json!({"language": chain.split('|').collect::<Vec<_>>(), "labels": out}),
+                json!({"language": chain.split('|').collect::<Vec<_>>(), "labels": out,
+                    "formatters": formatters}),
                 vec![],
             );
         }

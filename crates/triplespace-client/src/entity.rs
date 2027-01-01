@@ -91,14 +91,29 @@ impl Label {
     }
 }
 
+/// What `GET /labels` answers, each by ID as given; an ID with none is absent.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Terms {
+    /// The labels.
+    #[serde(default)]
+    pub labels: BTreeMap<String, Label>,
+    /// The descriptions asked for.
+    #[serde(default)]
+    pub descriptions: BTreeMap<String, Label>,
+    /// The formatter URLs asked for, `https://viaf.org/viaf/$1`.
+    #[serde(default)]
+    pub formatters: BTreeMap<String, String>,
+}
+
 /// Splits IDs into the calls `GET /labels` takes: at most [`LABELS_PER_CALL`] IDs and
-/// [`LABEL_BYTES_PER_CALL`] bytes of them each.
-fn label_calls(ids: &[String]) -> Vec<&[String]> {
+/// [`LABEL_BYTES_PER_CALL`] bytes of them each, where one of `twice` is sent twice: as an ID
+/// and as a property whose formatter URL is wanted.
+fn label_calls<'a>(ids: &'a [String], twice: &[String]) -> Vec<&'a [String]> {
     let mut out = Vec::new();
     let (mut start, mut bytes) = (0, 0);
     for (i, id) in ids.iter().enumerate() {
         // An ID and its separator, as the URL encodes them at their longest.
-        let cost = id.len() * 3 + 3;
+        let cost = (id.len() * 3 + 3) * if twice.contains(id) { 2 } else { 1 };
         if i > start && (i - start == LABELS_PER_CALL || bytes + cost > LABEL_BYTES_PER_CALL) {
             out.push(&ids[start..i]);
             start = i;
@@ -529,42 +544,71 @@ impl Client {
         chain: &[String],
         describe: &[String],
     ) -> Result<Fetched<(BTreeMap<String, Label>, BTreeMap<String, Label>)>, ClientError> {
-        #[derive(Deserialize)]
-        struct Answer {
-            #[serde(default)]
-            labels: BTreeMap<String, Label>,
-            #[serde(default)]
-            descriptions: BTreeMap<String, Label>,
-        }
+        let f = self.terms(incoming, ids, chain, describe, &[]).await?;
+        Ok(Fetched {
+            value: (f.value.labels, f.value.descriptions),
+            cache: f.cache,
+        })
+    }
+
+    /// [`Self::labels_with`], with the formatter URLs of those of `ids` that `formatters`
+    /// names too, which their external identifiers link by (06 §1.2; 0003 A28). A stock
+    /// Wikibase says nothing of which property plays the role, so it has none.
+    pub async fn terms(
+        &self,
+        incoming: &Incoming,
+        ids: &[String],
+        chain: &[String],
+        describe: &[String],
+        formatters: &[String],
+    ) -> Result<Fetched<Terms>, ClientError> {
         if self.transport().fixed_host() {
-            return self.foreign_labels(incoming, ids, chain, describe).await;
+            let f = self.foreign_labels(incoming, ids, chain, describe).await?;
+            return Ok(Fetched {
+                value: Terms {
+                    labels: f.value.0,
+                    descriptions: f.value.1,
+                    formatters: BTreeMap::new(),
+                },
+                cache: f.cache,
+            });
         }
-        let mut out = BTreeMap::new();
-        let mut described = BTreeMap::new();
+        let mut out = Terms::default();
         let mut caches = Vec::new();
-        let language = utf8_percent_encode(&chain.join("|"), QUERY).to_string();
+        let encoded = |list: &[String]| utf8_percent_encode(&list.join("|"), QUERY).to_string();
+        let language = encoded(chain);
         let describe = &describe[..describe.len().min(50)];
-        for (n, call) in label_calls(ids).into_iter().enumerate() {
+        for (n, call) in label_calls(ids, formatters).into_iter().enumerate() {
             let mut path = format!(
                 "/w/rest.php/triplespace/v0/labels?ids={}&language={language}",
-                utf8_percent_encode(&call.join("|"), QUERY)
+                encoded(call)
             );
             if n == 0 && !describe.is_empty() {
                 path.push_str("&describe=");
-                path.push_str(&utf8_percent_encode(&describe.join("|"), QUERY).to_string());
+                path.push_str(&encoded(describe));
+            }
+            let linked: Vec<String> = call
+                .iter()
+                .filter(|id| formatters.contains(id))
+                .cloned()
+                .collect();
+            if !linked.is_empty() {
+                path.push_str("&formatters=");
+                path.push_str(&encoded(&linked));
             }
             let r = self.get(incoming, &path).await?;
             if r.status != StatusCode::OK {
                 return Err(rest_error(&r));
             }
-            let a: Answer = serde_json::from_slice(&r.body)
+            let a: Terms = serde_json::from_slice(&r.body)
                 .map_err(|e| ClientError::Unexpected(format!("labels: {e}")))?;
-            out.extend(a.labels);
-            described.extend(a.descriptions);
+            out.labels.extend(a.labels);
+            out.descriptions.extend(a.descriptions);
+            out.formatters.extend(a.formatters);
             caches.push(CacheInfo::of(&r));
         }
         Ok(Fetched {
-            value: (out, described),
+            value: out,
             cache: CacheInfo::combine(&caches),
         })
     }
@@ -667,18 +711,24 @@ mod tests {
     #[test]
     fn label_calls_hold_a_thousand_ids_and_a_bounded_url() {
         let ids: Vec<String> = (1..=2500).map(|i| format!("Q{i}")).collect();
-        let calls = label_calls(&ids);
+        let calls = label_calls(&ids, &[]);
         assert_eq!(
             calls.iter().map(|c| c.len()).collect::<Vec<_>>(),
             [1000, 1000, 500]
         );
-        assert_eq!(label_calls(&ids[..700]).len(), 1);
-        assert!(label_calls(&[]).is_empty());
+        assert_eq!(label_calls(&ids[..700], &[]).len(), 1);
+        assert!(label_calls(&[], &[]).is_empty());
+        // An ID sent twice counts twice.
+        let wide: Vec<String> = (0..1000).map(|i| format!("WDP{i:08}")).collect();
+        assert_eq!(label_calls(&wide, &[]).len(), 1);
+        let calls = label_calls(&wide, &wide);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls.concat(), wide);
         // Long keyed IDs are split by their bytes.
         let long: Vec<String> = (0..900)
             .map(|i| format!("domain:{}.example", "x".repeat(40 + i % 3)))
             .collect();
-        let calls = label_calls(&long);
+        let calls = label_calls(&long, &[]);
         assert!(calls.len() > 1);
         assert_eq!(calls.iter().map(|c| c.len()).sum::<usize>(), 900);
         for c in calls {

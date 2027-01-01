@@ -44,8 +44,8 @@ use axum::response::Response;
 use scatter_wikibase_fusion::badges::BadgeRegistry;
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::id::EntityId;
-use scatter_wikibase_model::statement::{Snak, SnakKind};
-use scatter_wikibase_model::value::DataValue;
+use scatter_wikibase_model::statement::{Snak, SnakKind, Statement};
+use scatter_wikibase_model::value::{DataType, DataValue};
 use serde_json::Value;
 use triplespace_client::{CacheInfo, ClientError, Provenance, SiteInfo};
 
@@ -193,6 +193,8 @@ pub struct Lookup {
     badges: BTreeMap<String, Vec<String>>,
     /// The descriptions of badge items, for their tooltips (19 §1.6).
     descriptions: BTreeMap<String, String>,
+    /// The formatter URL of each property whose external identifiers link by one (06 §1.2).
+    formatters: BTreeMap<String, String>,
 }
 
 impl Lookup {
@@ -236,7 +238,19 @@ impl Lookup {
             datatypes: BTreeMap::new(),
             badges: BTreeMap::new(),
             descriptions: BTreeMap::new(),
+            formatters: BTreeMap::new(),
         }
+    }
+
+    /// Adds formatter URLs, by property.
+    pub fn add_formatters(&mut self, formatters: BTreeMap<String, String>) {
+        self.formatters.extend(formatters);
+    }
+
+    /// A property's formatter URL.
+    #[must_use]
+    pub fn formatter(&self, property: &str) -> Option<&str> {
+        self.formatters.get(property).map(String::as_str)
     }
 
     /// Adds descriptions, by ID.
@@ -377,6 +391,20 @@ fn referenced(entity: &Entity, site: &SiteInfo) -> Vec<String> {
     }
     ids.remove(entity.id.as_str());
     ids.into_iter().collect()
+}
+
+/// The properties whose values on a page are external identifiers, by the data type a snak
+/// says or the page bundle gives: those whose formatter URL the page needs.
+fn identifier_properties(entity: &Entity, datatypes: &BTreeMap<String, String>) -> Vec<String> {
+    let mut out = BTreeSet::new();
+    for s in entity.all_statements().flat_map(Statement::snaks) {
+        let p = s.property.as_str();
+        let datatype = s.datatype.as_ref().map(DataType::id);
+        if datatype.or_else(|| datatypes.get(p).map(String::as_str)) == Some("external-id") {
+            out.insert(p.to_string());
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// The tab a request asks for.
@@ -634,18 +662,28 @@ pub async fn serve(
             ids.push(item);
         }
     }
+    let formatters = identifier_properties(&entity, &datatypes);
+    for p in &formatters {
+        if !ids.contains(p) {
+            ids.push(p.clone());
+        }
+    }
     let mut lookup = if ids.is_empty() {
         Lookup::default()
     } else {
         // Every label the page shows, in one call for up to a thousand entities
-        // (19 §5.1 rule 5), with the badges' descriptions.
-        match client.labels_with(&incoming, &ids, &chain, &describe).await {
+        // (19 §5.1 rule 5), with the badges' descriptions and the formatter URLs.
+        match client
+            .terms(&incoming, &ids, &chain, &describe, &formatters)
+            .await
+        {
             Ok(f) => {
                 cx.inputs.push(f.cache);
-                let (labels, descriptions) = f.value;
-                let mut lookup = Lookup::from_labels(labels);
+                let mut lookup = Lookup::from_labels(f.value.labels);
+                lookup.add_formatters(f.value.formatters);
                 lookup.add_descriptions(
-                    descriptions
+                    f.value
+                        .descriptions
                         .into_iter()
                         .map(|(k, l)| (k, l.value))
                         .collect(),

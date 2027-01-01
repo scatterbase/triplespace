@@ -262,6 +262,15 @@
             }
           },
           {
+            "name": "formatters",
+            "in": "query",
+            "required": false,
+            "description": "Up to 1,000 property IDs, separated by `|`, whose formatter URLs are wanted: `formatters` in the answer. An external identifier links by its property's (chapter 06 §1.2).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "If-None-Match",
             "in": "header",
             "required": false,
@@ -12533,6 +12542,13 @@
             "description": "Only where `describe` was given: each described ID's description in the chain, as `labels` gives labels; one with none in the chain is left out.",
             "additionalProperties": {
               "$ref": "#/components/schemas/Label"
+            }
+          },
+          "formatters": {
+            "type": "object",
+            "description": "Only where `formatters` was given and a property it names has one: each property's formatter URL, with `$1` in the identifier's place, by ID as given.",
+            "additionalProperties": {
+              "type": "string"
             }
           }
         }

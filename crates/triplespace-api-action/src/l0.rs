@@ -117,6 +117,9 @@ struct Inner {
     nothing_hidden: Cache<EpochKey, ()>,
     versions: Cache<Key, Vec<Version>>,
     drawn: Cache<Key, Arc<crate::version_etag::Drawn>>,
+    /// The formatter URL one version of a property has, if any, by the key of its
+    /// composition and the properties that play the role ([`crate::formatters`]).
+    formatters: Cache<Key, Option<String>>,
     /// L1, whose cache epoch the listener keeps current (03 §9.4), where one is set.
     l1: std::sync::OnceLock<triplespace_cache::L1>,
 }
@@ -170,6 +173,7 @@ impl L0 {
                     .time_to_live(VERSION_TTL)
                     .build(),
                 drawn: cache(capacity),
+                formatters: cache(capacity),
                 l1: std::sync::OnceLock::new(),
             }),
         }
@@ -396,6 +400,17 @@ impl L0 {
             .drawn
             .insert((tenant.to_string(), stamp.to_string()), Arc::new(drawn))
             .await;
+    }
+
+    /// The formatter URL held for a version of a property; `Some(None)` where it has none. A
+    /// version's statements never change, so an entry needs no dropping.
+    pub async fn formatter(&self, key: &(String, String)) -> Option<Option<String>> {
+        self.inner.formatters.get(key).await
+    }
+
+    /// Holds the formatter URL of a version of a property.
+    pub async fn keep_formatter(&self, key: (String, String), url: Option<String>) {
+        self.inner.formatters.insert(key, url).await;
     }
 
     /// Whether nothing on `tenant` was found hidden from `principal` under `epoch`
