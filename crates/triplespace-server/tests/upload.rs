@@ -2712,6 +2712,16 @@ async fn a_restore_asks_where_the_files_a_backup_carries_go() {
     let carries = export("carries").await;
     let gone = export("gone").await;
     std::fs::remove_dir_all(gone.join(blobs::DIR)).unwrap();
+    // 0103 A24: a list that is not the backup's own, one naming an object the backup lacks
+    // and one that does not read.
+    let (other, torn) = (export("other-list").await, export("torn-list").await);
+    let list = std::fs::read_to_string(other.join(blobs::LIST)).unwrap();
+    let absent = list.replace(
+        &scatter_blob::Sha256::of(&bytes).hex(),
+        &scatter_blob::Sha256::of(b"never uploaded").hex(),
+    );
+    std::fs::write(other.join(blobs::LIST), format!("{list}{absent}")).unwrap();
+    std::fs::write(torn.join(blobs::LIST), &list[..list.len() / 2]).unwrap();
 
     let into = async |name: &str, bundle: &PathBuf, blob_dir: Option<PathBuf>, without: bool| {
         let args = Restore {
@@ -2761,6 +2771,26 @@ async fn a_restore_asks_where_the_files_a_backup_carries_go() {
     assert_eq!(listed.files, Files::Listed(1));
     assert!(listed.files_gone.is_some());
     none.0.unwrap();
+
+    // The log of each is whole, so it is restored, no file is copied by its list, and no
+    // store is asked for.
+    let unread = dir.join("unread");
+    let (named, torn, unnamed) = tokio::join!(
+        into("tsblobrestore_other", &other, Some(unread.clone()), false),
+        into("tsblobrestore_torn", &torn, Some(unread.clone()), false),
+        into("tsblobrestore_unnamed", &other, None, false),
+    );
+    for (restored, _) in [named, torn, unnamed] {
+        let restored = restored.unwrap();
+        assert_eq!(restored.files, Files::None);
+        assert!(
+            restored
+                .files_gone
+                .unwrap()
+                .contains("`blobs.txt` is changed")
+        );
+    }
+    assert!(!unread.exists());
 }
 
 /// 12 §9 (0039 A25): a public export carries nothing of a file version the anonymous
