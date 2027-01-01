@@ -1180,13 +1180,15 @@ async fn backup(database: &str, dir: &std::path::Path) -> std::path::PathBuf {
     bundle
 }
 
-/// Restores `bundle` into `database`, and runs `sql` there once `table` has been made.
-async fn restoring(
-    database: &str,
-    bundle: std::path::PathBuf,
-    table: &str,
-    sql: &str,
-) -> anyhow::Result<()> {
+/// Restores `bundle` into `database`, and runs `sql` there when its migrations are done and
+/// the log is loaded, before its rebuild empties the views.
+///
+/// The restore is held there, and not only watched: `sql` beside its migrations would change
+/// the rows of `pg_class` that their `GRANT … ON ALL TABLES` changes, which takes no lock on
+/// the tables, and the later of the two, this or the restore, then fails with "tuple
+/// concurrently updated".
+async fn restoring(database: &str, bundle: std::path::PathBuf, sql: &str) -> anyhow::Result<()> {
+    use triplespace_db::rebuild::LOCK;
     let restore = triplespace_cli::restore::Restore {
         database: database.to_string(),
         bundle,
@@ -1195,18 +1197,31 @@ async fn restoring(
         blob_dir: None,
         accept_lost: false,
     };
-    let task = tokio::spawn(async move { triplespace_cli::restore::restore(&restore).await });
+    // The share of a unit of work that is open, which the rebuild waits for.
     let db = direct(database).await;
+    db.batch_execute(&format!(
+        "BEGIN; SELECT pg_advisory_xact_lock_shared({LOCK})"
+    ))
+    .await
+    .unwrap();
+    let task = tokio::spawn(async move { triplespace_cli::restore::restore(&restore).await });
     while !db
-        .query_one("SELECT to_regclass($1) IS NOT NULL", &[&table])
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks
+              WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                AND (classid::bigint << 32) | objid::bigint = $1)",
+            &[&LOCK],
+        )
         .await
         .unwrap()
         .get::<_, bool>(0)
     {
-        assert!(!task.is_finished(), "ended before {table} was made");
+        assert!(!task.is_finished(), "ended before its rebuild began");
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
     db.batch_execute(sql).await.unwrap();
+    db.batch_execute("COMMIT").await.unwrap();
     task.await.unwrap().map(|_| ())
 }
 
@@ -1225,21 +1240,15 @@ async fn a_restore_that_stopped_is_made_again_and_not_rebuilt() {
     let dir = std::env::temp_dir().join(format!("tsrebuildrestore-{}", std::process::id()));
     let bundle = backup(&database, &dir).await;
 
-    // One that comes to its end: marked at every step that writes what the backup holds. The
-    // migrations write that table too, before there is a log to be behind.
+    // One that comes to its end: marked at every step that writes what the backup holds.
     let whole = fresh_database("tsmoderation_restoredwhole").await;
     restoring(
         &whole,
         bundle.clone(),
-        "ops.visibility_epoch",
         "CREATE TABLE public.seen (marks bigint);
          CREATE FUNCTION public.see() RETURNS trigger LANGUAGE plpgsql AS
          $$ BEGIN
-           IF to_regclass('ops.rebuild') IS NOT NULL THEN
-             IF EXISTS (SELECT 1 FROM log.record) THEN
-               INSERT INTO public.seen SELECT count(*) FROM ops.rebuild;
-             END IF;
-           END IF;
+           INSERT INTO public.seen SELECT count(*) FROM ops.rebuild;
            RETURN NULL;
          END $$;
          CREATE TRIGGER see AFTER INSERT OR UPDATE ON ops.visibility_epoch
@@ -1265,7 +1274,6 @@ async fn a_restore_that_stopped_is_made_again_and_not_rebuilt() {
     let e = restoring(
         &half,
         bundle,
-        "view.page",
         "ALTER TABLE view.page ADD CONSTRAINT stops CHECK (title <> 'Stops') NOT VALID",
     )
     .await
