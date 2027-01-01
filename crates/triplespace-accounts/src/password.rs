@@ -37,17 +37,28 @@ pub fn verify(phc: &str, password: &str) -> bool {
     })
 }
 
+/// Refuses a password no login may have: one under 8 characters. Whoever takes a password
+/// before it is set asks this first, so that what depends on it is not written without it.
+///
+/// # Errors
+///
+/// [`AccountsError::Invalid`], which says what a password needs.
+pub fn acceptable(password: &str) -> Result<(), AccountsError> {
+    if password.chars().count() < 8 {
+        return Err(AccountsError::Invalid(
+            "a password has at least 8 characters".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Sets (or replaces) the login's password.
 pub async fn set<C: GenericClient>(
     client: &C,
     login: i64,
     password: &str,
 ) -> Result<(), AccountsError> {
-    if password.chars().count() < 8 {
-        return Err(AccountsError::Invalid(
-            "a password has at least 8 characters".into(),
-        ));
-    }
+    acceptable(password)?;
     let phc = hash(password)?;
     set_hash(client, login, &phc).await
 }

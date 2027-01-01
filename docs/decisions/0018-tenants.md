@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2027-01-01 (A45)
+- **Updated:** 2027-01-01 (A46)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0008](0008-namespaces-and-document-pages.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md), [0017](0017-entity-id-grammar.md), [0022](0022-federation.md), [0023](0023-moderation.md), [0028](0028-tenancy-policy.md)
 
@@ -484,3 +484,12 @@ Replaced text: none.
 - **Summary:** The farm's list of the hosts no tenant may link to, and each tenant's own, are settings and no longer records of a kind of their own (0026 A17). A tenant's list can be given a default or locked by the instance as any setting can. Chapter text: 08 §2.5, §5.3.
 
 Replaced text: 08 §2.5, §5.3.
+
+### A46. An owner's password that could not be set refuses the creation first
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while fixing SCA-433, 2027-01-01; unconfirmed
+- **Change:** extends §1, §12
+- **Summary:** `instance create`, `tenant create` and the two `setup` commands set the owner's password last, once the instance or the tenant was committed, and only then found one under 8 characters: the command failed and left an owner who could not log in until `triplespace password set`, and `instance create` run again refused the database. The length is asked before anything is written now, a migration included, and the setup commands ask for another password when it is short. The same is asked, for a tenant after the first, where `login.external_required` lets no login be made from a password (0101 §1): a password given is refused, not left out in silence, unless `--owner-login-of` names a login the owner takes. `TRIPLESPACE_OWNER_PASSWORD` set to nothing counts as no password, where it was one of no characters. Chapter text: 08 §1.1.
+
+Replaced text: none.

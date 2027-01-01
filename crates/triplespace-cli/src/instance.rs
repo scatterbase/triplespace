@@ -113,6 +113,7 @@ pub async fn exists(database: &str) -> Result<bool> {
 /// runs once its questions are answered.
 #[allow(clippy::too_many_lines)]
 pub async fn create_with(args: Create, password: Option<&str>) -> Result<()> {
+    tenant::check_owner_password(password)?;
     check_name(&args.farm_slug, None).context("--farm-slug")?;
     check_name(&args.tenant, args.adopt.as_deref()).context("--tenant")?;
     if args.farm_slug == args.tenant {

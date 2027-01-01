@@ -120,11 +120,7 @@ pub async fn file<C: GenericClient>(
     address_key: &str,
     expiry_secs: i64,
 ) -> Result<String, AccountsError> {
-    if password_text.chars().count() < 8 {
-        return Err(AccountsError::Invalid(
-            "a password has at least 8 characters".into(),
-        ));
-    }
+    password::acceptable(password_text)?;
     let credential =
         json!({"issuer": scatter_actors::issuer::PASSWORD, "hash": password::hash(password_text)?});
     insert(
