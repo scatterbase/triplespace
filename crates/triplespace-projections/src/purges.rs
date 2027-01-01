@@ -24,6 +24,9 @@ pub enum Reason {
     Purge,
     /// A dump found withdrawn (09 §9.7; 0118 A28).
     Withdraw,
+    /// A setting that decides what every answer of a wiki says, as the hosts its items may
+    /// link to do (06 §4.4; 0026 A18).
+    Setting,
 }
 
 impl Reason {
@@ -35,6 +38,7 @@ impl Reason {
             Self::Erase => "erase",
             Self::Purge => "purge",
             Self::Withdraw => "withdraw",
+            Self::Setting => "setting",
         }
     }
 }

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-29 (A26)
+- **Updated:** 2027-01-01 (A27)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [Wikibase contract](../api/wikibase-compat.md)
 
@@ -323,3 +323,12 @@ Replaced text: 02 §6.3, the paragraphs on the consumer and the store.
 - **Summary:** A `read` restriction on an entity or on a set withdraws the entity from the stream in the unit of work that applies it, as an erasure does (A23), and with it each entity whose public form held something of it: in that unit of work, one an inverse rule had projected its statement onto; in the composition that follows its commit and precedes its answer (03 §6.2), the other members of its cluster. A20 had the consumer do it for the hidden entity, so `GET /updates` answered with what was hidden until the worker ran, and it was never done for the others: their next deltas took the statement out, and the stored ones went on naming the hidden entity, or holding what a hidden member of the cluster said, for the retention window. The consumer still runs afterwards and inserts what is public of each. A restriction that reaches more than 1,000 entities begins a new epoch in place of a delta for each. A tenant whose stream could hold such rows from an earlier restriction begins a new epoch when migration `0092_stream_hidden` runs. Decided in 0126 A49 and A51. Chapter text: 02 §6.3; 03 §4.11; 09 §9.7.
 
 Replaced text: 02 §6.3; 03 §4.11.
+
+### A27. The stream is read through a tenant's own list of hosts
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the lists of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §2, §4, §6
+- **Summary:** The lists of hosts that may be linked (0026 §3) hold in the stream as they do in a dump. (1) What is stored has the farm's list applied, which is one for every tenant; a tenant's own is applied as its stream is read, so the shared deltas stay one set for all. (2) The count of an entity's sitelinks, which a shared delta gives for every tenant, is left out for a tenant with a list of its own, in the dump as in the stream: it would be wrong there, and the stream could not say the right one without a delta for each tenant. (3) A change of a tenant's own list begins a new epoch of its stream, so its consumers load a dump again; the other choice is to render every entity the list concerns for that tenant. (4) A change of the farm's list queues the entities that link to a host it added or removed, and begins no epoch. (5) The stream of a source graph is not read through the lists. Chapter text: 02 §5.5, §6.2, §6.4.
+
+Replaced text: none.

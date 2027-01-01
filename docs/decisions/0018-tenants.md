@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-29 (A44)
+- **Updated:** 2027-01-01 (A45)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0008](0008-namespaces-and-document-pages.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md), [0017](0017-entity-id-grammar.md), [0022](0022-federation.md), [0023](0023-moderation.md), [0028](0028-tenancy-policy.md)
 
@@ -475,3 +475,12 @@ Replaced text: none.
 - **Source:** Direct: James, design discussion of 2026-12-29
 - **Change:** extends §2
 - **Summary:** `triplespace instance create --provider {slug}` queues the provider's follower for each mirror it opens, as `instance provider add` does (A40), and takes the same `--no-follow`. Before, the mirror was opened and nothing was fetched until a follower was started by hand, which the FamilySearch demo's setup did in a loop. Not built yet (SCA-728). Chapter text: 08 §2.1.
+
+### A45. The farm's list of refused hosts is a setting
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, design discussion of 2027-01-01
+- **Change:** amends §3
+- **Summary:** The farm's list of the hosts no tenant may link to, and each tenant's own, are settings and no longer records of a kind of their own (0026 A17). A tenant's list can be given a default or locked by the instance as any setting can. Chapter text: 08 §2.5, §5.3.
+
+Replaced text: 08 §2.5, §5.3.

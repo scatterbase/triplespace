@@ -618,6 +618,15 @@ pub trait IngestStore: Backend {
         links: &[Sitelink],
     ) -> impl Future<Output = Result<Vec<Vec<PageHolder>>, IngestError>> + Send;
 
+    /// Which of `hosts` an item of the tenant may not link to, each with the setting whose
+    /// list does not permit it (06 §4.4).
+    fn denied_hosts(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        hosts: &BTreeSet<String>,
+    ) -> impl Future<Output = Result<BTreeMap<String, String>, IngestError>> + Send;
+
     /// The members of the cluster an entity is in on a tenant, itself included; none where
     /// it is in none.
     fn cluster_of(

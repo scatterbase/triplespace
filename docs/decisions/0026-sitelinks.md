@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2027-01-01 (A16)
+- **Updated:** 2027-01-01 (A19)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0022](0022-federation.md), [Wikibase contract](../api/wikibase-compat.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -217,5 +217,32 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2027-01-01; unconfirmed
 - **Change:** extends §4 (A7)
 - **Summary:** A mirrored link whose page another entity has by §4's rule is left out of the entity's resolved view, which A7 decided and A11 left unbuilt. Its row of `view.sitelink` stays, and that is what brings it back. (1) Who has a page depends on other entities, so a change to one's links queues the composition of the others that hold the page by another graph, and a tenant whose own link wins gets an overlay row of the mirrored entity, as for a projected statement (0116 §5, §6). The worker takes the row away once the entity reads as the shared one again (0082 A4). (2) Two links of one mirror both stay, since a sync is between the two and no order of graphs decides. (3) An entity that not everyone may read drops no link of another, or the missing link would tell of it; the other choice is to drop it all the same, which agrees with the lookup of a reader who may see the winner. (4) Two transactions that give two entities one page at the same moment may each miss the other, and the loser then shows the link in what is cached of it, and in the update stream, until it is next composed; a lock on the URL would close this, at a cost to every sync. A mirrored item that a tenant has hidden can do the same there, where a sync later gives it a page that another mirrored item links to: the tenant has no row of that other item, and reads the shared one, which lost the link. (5) The list for maintenance is a report of its own, `Special:SitelinkConflicts`, and not a part of `Special:Corrections`, which is not built and lists what a tenant asserted; it lists what a local link dropped, and not what one mirror dropped of another's. (6) A read of an entity with a mirrored link asks one more indexed question, and a sync's block two. Chapter text: 06 §4.5; 03 §4.3, §6.2, §7, §9.9, §9.10; 21 §3.2.
+
+Replaced text: none.
+
+### A17. The lists of hosts are settings
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, design discussion of 2027-01-01
+- **Change:** amends §3
+- **Summary:** The lists of hosts an item may link to are kept as settings: the farm's blocklist, which no tenant can override, and each tenant's mode and list. They are on the settings pages that are there already, with their locks and their log of changes, and the config kind `sitelink-policy`, which was never built, is retired. The other choice was to build that kind, with a page and a route of its own, for the same three values. The settings are `sitelinks.denied_hosts`, `sitelinks.mode` and `sitelinks.hosts`. Chapter text: 06 §4.4; 23 §1.3, §2.2, §3.2, §3.3.
+
+Replaced text: 06 §4.4.
+
+### A18. The lists are applied when an entity is read
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the lists of SCA-271, 2027-01-01; unconfirmed
+- **Change:** amends §3, §6; extends §7, §8
+- **Summary:** A link to a refused host is taken out as the last step of reading an entity, and nothing stored changes with a list. The text had composition apply the lists, so that a change of one would compose again every entity that links to a host it names, for each tenant: a farm that refuses a host with a million mirrored links would write as many rows, and show the links until it was done. Read through the lists, a change holds from the next request, both ways. The cost is one check of each link of each entity read, against lists held in memory. Choices made with it: (1) a write is refused only for the links it adds or moves, and a rollback, a job's revert, an adoption and a sync are not refused, since what they bring is recorded and then not shown; (2) an edit starts from the local graph's refused links, so that it keeps them and an editor can remove one that no reader is shown; (3) a source graph, a revision and a diff are not read through the lists, since each says what was written; (4) a change moves the L0 epoch and queues the tag of each tenant whose lists changed, and so every public answer of the tenant is fetched again once; (5) in `deny` mode with an empty list nothing may be linked, the tenant's own host included; (6) where the farm's list and the tenant's both refuse a host, the farm's is named, so that an editor does not ask the tenant to permit what it cannot; (7) the links the lists leave stranded are a report of their own, `Special:DeniedSitelinks`, and a mirror's are not on it; (8) the count of sitelinks is left out of the RDF of a tenant with a list of its own, and its update stream begins a new epoch when that list changes (0032 A27). Chapter text: 06 §4.4; 03 §4.3, §9.6, §12.2; 02 §5.5, §6.2; 21 §3.2.
+
+Replaced text: 06 §4.4; 03 §4.3.
+
+### A19. With a shared cache, a link that lost its page is shown until the worker has run
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while testing the lists of SCA-271 with a shared cache, 2027-01-01; unconfirmed
+- **Change:** extends §4 (A16)
+- **Summary:** A mirrored link that lost its page to a tenant's own can still be shown for a while where the instance has a shared cache: from the sync that brings it until the worker has composed the tenant's overlay row. The tenant has no row of the item until then, so it reads the entry every tenant shares, which is made without any tenant's links. Without the cache, A16 holds at once. The wait is the worker's queue, seconds as a rule and longer after a large sync. The lookup, the check on a write and the report are right throughout. The other choice is to ask on each read of a shared entry whether a link of the tenant's wins, which is one more indexed question for each item read, and the cache is there to avoid those. Chapter text: 06 §4.5.
 
 Replaced text: none.

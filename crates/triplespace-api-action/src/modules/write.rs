@@ -41,7 +41,7 @@ pub(crate) fn no_such_entity(id: &str) -> ApiError {
 
 /// Loads an existing subject; a valid keyed ID no graph holds starts empty (0009 §4).
 pub(super) async fn existing(ctx: &Ctx, id: EntityId) -> Result<Subject, ApiError> {
-    let before = edit::current(ctx, &id).await?;
+    let before = edit::for_edit(ctx, &id).await?;
     // An entity the caller may not read does not exist for it (09 §5.3); one it may read
     // is edited under the ACLs along its chain (09 §4.4, §5.5).
     let held = before

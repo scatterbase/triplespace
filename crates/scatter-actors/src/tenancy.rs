@@ -496,16 +496,16 @@ mod tests {
     fn locks_and_restriction_policy() {
         let r = TenancyRegistry::default_registry();
         let enterprise = r.policy_from_preset("enterprise").unwrap();
-        let locked = vec!["site:sitelink-policy".to_string()];
+        let locked = vec!["site:sitelinks.hosts".to_string()];
         assert!(matches!(
-            enterprise.check_locked(&locked, "site:sitelink-policy"),
+            enterprise.check_locked(&locked, "site:sitelinks.hosts"),
             Err(TenancyError::Locked(_))
         ));
         assert!(enterprise.check_locked(&locked, "site:name").is_ok());
         let community = r.policy_from_preset("community").unwrap();
         assert!(
             community
-                .check_locked(&locked, "site:sitelink-policy")
+                .check_locked(&locked, "site:sitelinks.hosts")
                 .is_ok(),
             "defaults, not locks"
         );
@@ -559,8 +559,8 @@ mod tests {
         assert!(
             policy
                 .check_locked(
-                    &["site:sitelink-policy".to_string()],
-                    "site:sitelink-policy"
+                    &["site:sitelinks.hosts".to_string()],
+                    "site:sitelinks.hosts"
                 )
                 .is_ok()
         );

@@ -4685,6 +4685,7 @@ dependencies = [
  "scatter-projection",
  "scatter-providers",
  "scatter-titles",
+ "scatter-vocab",
  "scatter-wikibase-changeset",
  "scatter-wikibase-ids",
  "scatter-wikibase-model",

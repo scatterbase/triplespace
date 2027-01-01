@@ -656,6 +656,8 @@ struct Walk<'a> {
     hasher: Hasher,
     local_graph: GraphName,
     local_partition: Option<u64>,
+    /// Whether the tenant has a list of its own of the hosts an item may link to (06 §4.4).
+    own_hosts: bool,
 }
 
 /// What one entity added to the dump.
@@ -706,6 +708,11 @@ impl Walk<'_> {
         Renderer::new(&self.iris, &self.hasher, Produce::DUMP_FILE)
             .with_upstream(&upstream)
             .entity_into(&entity, Some(&page), seen, &mut triples);
+        // A tenant with a list of hosts of its own is given no count of an entity's links:
+        // its update stream cannot keep one ([`updates`]).
+        if self.own_hosts {
+            triples.retain(|t| t.predicate != scatter_vocab::wikibase::SITELINKS);
+        }
         files.resolved(&triples)?;
         wrote.resolved = true;
 
@@ -845,6 +852,7 @@ async fn write_files(
         req,
         local_graph: GraphName::NamedNode(NamedNode::new_unchecked(format!("{base}graph/local"))),
         local_partition: tx.partition_of(req.tenant, "local").await.map_err(db)?,
+        own_hosts: tx.link_hosts(req.tenant).await.map_err(db)?.has_own(),
         iris,
         hasher: Hasher::local().with_iris(std::sync::Arc::new(
             scatter_wikibase_ids::value_iri::ValueIris::new(req.registry, Some(&entity_base)),

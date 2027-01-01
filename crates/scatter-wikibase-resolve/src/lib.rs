@@ -23,6 +23,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod hosts;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use scatter_wikibase_fusion::key::{Bound, Canon, statement_key};

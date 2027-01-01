@@ -25,7 +25,7 @@ use scatter_wikibase_model::value::DataType;
 
 use crate::IngestError;
 use crate::job::{Counts, Job, Reject};
-use crate::sitelinks::{Moves, one_per_host};
+use crate::sitelinks::{Moves, hosts, one_per_host};
 use crate::store::IngestStore;
 use crate::write::{
     Attestation, BlockEntry, BlockPayload, Request, hold_numbers, mint_entity_id, write_many,
@@ -286,6 +286,12 @@ async fn prepare<S: IngestStore>(
         types: &datatypes,
         strict_properties: false,
     };
+    let linked: BTreeSet<String> = ok.iter().flat_map(hosts).collect();
+    let denied = if linked.is_empty() {
+        BTreeMap::new()
+    } else {
+        store.denied_hosts(cx, tenant, &linked).await?
+    };
     let mut out = Vec::new();
     for (line, t) in typed {
         let mut op = match t {
@@ -297,6 +303,14 @@ async fn prepare<S: IngestStore>(
         };
         op.complete(order);
         if let Err(reason) = one_per_host(&mut op) {
+            out.push((line, Err(reason)));
+            continue;
+        }
+        // A host the farm or the tenant does not permit (06 §4.4; 0026 A18).
+        if let Some((host, list)) = hosts(&op).iter().find_map(|h| denied.get_key_value(h)) {
+            let reason = format!(
+                "it links the item to {host}, which `{list}` does not permit (ts-sitelink-denied)"
+            );
             out.push((line, Err(reason)));
             continue;
         }

@@ -72,6 +72,41 @@ pub async fn queue(cx: &PgCx, tenant: &str, ids: &[&str]) -> Result<u64, String>
     .map_err(|e| e.to_string())
 }
 
+/// Queues, for every stream that is on, the entities it holds with a link to one of `hosts`
+/// or a host beneath one: what a change of the farm's blocklist shows or hides (06 §4.4).
+/// The hosts linked to are walked by the `sitelink_host` index, one probe for each, so the
+/// links themselves are read only under a host that matches.
+///
+/// # Errors
+///
+/// The database's.
+// 0026 §3 (A18)
+pub(crate) async fn queue_hosts(cx: &PgCx, hosts: &[String]) -> Result<u64, String> {
+    if hosts.is_empty() {
+        return Ok(0);
+    }
+    cx.execute(
+        "WITH RECURSIVE streams AS (
+           SELECT tenant FROM ops.tenant_epoch WHERE enabled AND NOT loading),
+         linked (tenant, host) AS (
+           SELECT s.tenant, (SELECT min(l.host) FROM view.sitelink l WHERE l.tenant = s.tenant)
+             FROM streams s
+           UNION ALL
+           SELECT p.tenant, (SELECT min(l.host) FROM view.sitelink l
+                              WHERE l.tenant = p.tenant AND l.host > p.host)
+             FROM linked p WHERE p.host IS NOT NULL)
+         INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key)
+         SELECT DISTINCT $1, l.tenant, 0, 0,
+                (pg_current_xact_id()::text::bigint)::text || ':' || l.entity_id
+           FROM linked p JOIN view.sitelink l ON l.tenant = p.tenant AND l.host = p.host
+          WHERE EXISTS (SELECT 1 FROM unnest($2::text[]) d
+                         WHERE p.host = d OR p.host LIKE '%.' || d)",
+        &[&CONSUMER, &hosts],
+    )
+    .await
+    .map_err(|e| crate::common::describe(&e))
+}
+
 /// Switches the stream's fill off for a load on `tenant` (0032 A18): until
 /// [`load_ends`], no work is queued for the delta consumer and it stores nothing. A load
 /// into the instance's own partitions (`""`) writes shared rows, which every tenant's

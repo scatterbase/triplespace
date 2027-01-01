@@ -141,6 +141,19 @@ pub(crate) fn one_per_host(op: &mut Operation) -> Result<(), String> {
     Ok(())
 }
 
+/// The hosts an operation as written gives its entity links to.
+pub(crate) fn hosts(op: &Operation) -> BTreeSet<String> {
+    let links = match op {
+        Operation::CreateOrAdd { entity, .. } => entity.sitelinks.values().cloned().collect(),
+        op => given(op),
+    };
+    let sites = SiteRegistry::default_registry();
+    links
+        .iter()
+        .filter_map(|l| page(l).map(|p| p.host).or_else(|| sites.site_host(&l.site)))
+        .collect()
+}
+
 /// A link under the site it is stored by; one under an alias already, or under a site ID
 /// nobody registered, as it is.
 fn stored(mut link: Sitelink) -> Sitelink {

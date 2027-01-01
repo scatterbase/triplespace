@@ -604,7 +604,7 @@ impl EntityProjection {
         if !stands {
             return Ok(false);
         }
-        let shared = crate::read::current(cx, self, "", id).await?;
+        let shared = crate::read::held(cx, self, "", id).await?;
         Ok(shared.is_some_and(|s| s.cluster.is_none() && s.resolved.canonical_json() == json))
     }
 

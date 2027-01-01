@@ -1010,7 +1010,7 @@ What each action does is [09](09-security-and-moderation.md).
 
 The models are [06](06-statements-and-properties.md).
 
-**Sitelinks.** The **Sitelinks** tab (§1.3) groups links by host, showing the host as a Domain chip linking to `Domain:{host}`, the title or path, and badges (§1.6). Adding a link takes a URL and, for an aliased site, offers the site-and-title form with title autocomplete against that site's API, as Wikibase does. A denied host is refused with the list named.
+**Sitelinks.** The **Sitelinks** tab (§1.3) groups links by host, showing the host as a Domain chip linking to `Domain:{host}`, the title or path, and badges (§1.6). Adding a link takes a URL and, for an aliased site, offers the site-and-title form with title autocomplete against that site's API, as Wikibase does. A refused host is refused with the list named.
 
 **Resolvers.** A resolver's disambiguation page and its place in the namespace selector are §2.1.
 

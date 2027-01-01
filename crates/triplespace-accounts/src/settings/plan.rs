@@ -345,6 +345,17 @@ impl<R: Rights + ?Sized> Planner<'_, R> {
             self.refuse("ts-invalid-setting", &def.key, e);
             return false;
         }
+        if matches!(&*def.key, "sitelinks.hosts" | "sitelinks.denied_hosts")
+            && let Some(e) = v
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .find_map(triplespace_projections::link_hosts::not_a_host)
+        {
+            self.refuse("ts-invalid-setting", &def.key, e);
+            return false;
+        }
         if !self.snap.names_something(def, v) {
             self.refuse(
                 "ts-invalid-setting",
@@ -1080,6 +1091,34 @@ mod tests {
             codes(&plan(&s, Target::Tenant, &widen, &all)),
             vec!["ts-instance-policy"]
         );
+    }
+
+    // 06 §4.4; 0026 A17: a list of hosts holds Domain keys, and the farm's is the farm's.
+    #[test]
+    fn hosts_of_sitelinks() {
+        let s = snap();
+        let list = |key: &str, v: Value| Patch {
+            set: BTreeMap::from([(key.into(), v)]),
+            ..Patch::default()
+        };
+        let good = json!(["example.org", "xn--bcher-kva.example"]);
+        let own = list("sitelinks.hosts", good.clone());
+        assert!(plan(&s, Target::Tenant, &own, &all).is_ok());
+        let farm = list("sitelinks.denied_hosts", good);
+        assert!(plan(&s, Target::Instance, &farm, &all).is_ok());
+        assert!(plan(&s, Target::Tenant, &farm, &all).is_err());
+        for bad in ["bücher.example", "https://example.org", "*.example", ""] {
+            assert_eq!(
+                codes(&plan(
+                    &s,
+                    Target::Tenant,
+                    &list("sitelinks.hosts", json!([bad])),
+                    &all
+                )),
+                vec!["ts-invalid-setting"],
+                "{bad}"
+            );
+        }
     }
 
     // 18 §1.7; 0012 A111: the farm's list is an owner's to write, and holds exact origins.
