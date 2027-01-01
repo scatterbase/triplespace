@@ -2,7 +2,7 @@
 
 - **Status:** Accepted with proposed amendment (A7)
 - **Date:** 2026-11-16
-- **Updated:** 2027-01-01 (A7)
+- **Updated:** 2027-01-01 (A8)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0015](0015-record-format-and-partition-registry.md), [0079](0079-derived-issuer-codes.md), [0089](0089-the-auth-host-and-instance-logins.md)
 
@@ -224,7 +224,7 @@ Replaced text: 08 §1.4, the list of checks.
 ### A7. Calls made building the rule that an address is used once
 
 - **Date:** 2027-01-01
-- **Source:** Direct: Claude, while building the rule that an address is used once, 2027-01-01; unconfirmed
+- **Source:** Direct: Claude, while building the rule that an address is used once, 2027-01-01; confirmed by James, 2027-01-01: that a declaration where nothing was used is refused, and that `tenant create` does not wait for the erased tenant's files; the rest unconfirmed
 - **Change:** extends §3, §4, §5, §6, §7, §10
 - **Summary:** The calls made building A6:
   - **A declaration where nothing was used is refused,** with `ts-tenant-invalid`. Whoever declares a new use believes another wiki had the address, so the address is more likely mistyped than the statement idle, and a slug and a host cannot be changed afterwards.
@@ -240,5 +240,24 @@ Replaced text: 08 §1.4, the list of checks.
   - **An offer of the primary role lapses** when the tenant it was made to is erased, or the next tenant with the slug could accept it.
 
   Chapter text: 08 §1.1, §1.4, §6.6, §7.5; 03 §12.2; 09 §9.7.
+
+Replaced text: none.
+
+### A8. The accounts' private rows go with their tenant
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the erasure of accounts' private rows, 2027-01-01; unconfirmed
+- **Change:** extends §10 (A3, A7)
+- **Summary:** Erasing a tenant deletes what its accounts have in `private`, by the issuer code in the account's key, and deletes it again for what is written while the tenant is erased. The erasure found its rows by a table's `tenant` or `partition` column, and API keys, watchlists, preferences and the inbox have neither, so they stayed, though they gave no access. What was decided:
+
+  - **Every table of `private` says how the erasure reaches it**, in `private-tables.toml`, and the check of 03 §9.9 holds that to the table's columns. An entry that does not say does not parse, so a later table cannot be forgotten.
+  - **A login stays**, with its password, addresses and sign-in methods, also one that was used on the erased tenant alone. It is the instance's, no record says that it was made for a tenant, and its holder may delete it. The hashes of released names stay too: nothing tells whose they are.
+  - **Before the erasure, and after it.** The server answers for the tenant until the registry says that it is erased, and a request that began before then has no time it must end by. So the rows are deleted before the erasing unit of work, again three seconds after the registry says it, and at each of the provisioner's looks for an hour. The alternative, to refuse such a write where it is made, would have every write to `private` ask whether its tenant still lives.
+  - **What is left all the same is found from the log's erased tenants**, at each start of the provisioner, each `triplespace migrate` and each restore, and not by a migration: only the records of the log name every tenant that was erased, since the registry forgets one whose slug is used again, and SQL does not read a record; and the accounts' database has a URL of its own. It costs one read of the instance's `tenant:` records, and one scan of each table where there is an erased tenant, which is why not every look does it for ever. Where it fails, `triplespace migrate` says so in a note and does not fail, since an update script rolls back a migration that fails.
+  - **The slug alone decides only while nobody has it**, which the partitions in `log.partition` tell, also during a rebuild. A row that says no account, written by a request to the erased tenant once a new one has the slug, is taken for the new one's.
+  - **Without the accounts service's login an erasure waits**, and so does a request that needs `private`: for a slug used before, or with an owner login source. The provisioner says so at each look and carries out the rest, which it projects without addressing; the server addresses behind every write.
+  - **A later tenant with a slug has released names of its own.** Their hashes are made with its issuer code in place of the slug; those of a slug's first tenant are as they were. A name that a second tenant released before this was built is free again.
+
+  There is no command yet that moves a tenant to another instance (08 §6.3). When there is, what it leaves behind is deleted the same way. Chapter text: 08 §1.4, §6.6; 03 §9.9; 19 §2.3.
 
 Replaced text: none.

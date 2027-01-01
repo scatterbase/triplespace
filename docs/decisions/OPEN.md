@@ -40,6 +40,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0006 A79](0006-log-integrity-and-erasure.md#a79-the-takedown-of-a-mirrored-entity-reaches-a-tenants-entity-source) | 2026-12-29 | The takedown of a mirrored entity reaches a tenant's entity source |
 | [0006 A81](0006-log-integrity-and-erasure.md#a81-how-the-basis-of-an-erasure-is-found-withheld-and-accounted-for) | 2026-12-30 | How the basis of an erasure is found, withheld and accounted for |
 | [0006 A83](0006-log-integrity-and-erasure.md#a83-how-a-lost-record-is-told-from-a-compacted-one-and-what-stops-for-it) | 2026-12-31 | How a lost record is told from a compacted one, and what stops for it |
+| [0006 A85](0006-log-integrity-and-erasure.md#a85-no-record-holds-the-null-character-and-one-that-does-stops-nothing) | 2027-01-01 | No record holds the null character, and one that does stops nothing |
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0008 A59](0008-namespaces-and-document-pages.md#a59-an-import-leaves-out-a-page-whose-hidden-text-it-would-write-again-and-passes-over-a-files-uploads) | 2026-12-30 | An import leaves out a page whose hidden text it would write again, and passes over a file's uploads |
 | [0008 A60](0008-namespaces-and-document-pages.md#a60-an-import-tells-a-revision-by-its-second-and-by-that-alone-where-its-text-was-erased) | 2026-12-30 | An import tells a revision by its second, and by that alone where its text was erased |
@@ -71,6 +72,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A115](0012-api-requirements.md#a115-keys-for-the-errors-mediawiki-also-has) | 2027-01-01 | Keys for the errors MediaWiki also has |
 | [0012 A116](0012-api-requirements.md#a116-keys-for-the-errors-wikibase-also-has) | 2027-01-01 | Keys for the errors Wikibase also has |
 | [0012 A117](0012-api-requirements.md#a117-keys-for-triplespaces-own-errors-and-no-error-without-one) | 2027-01-01 | Keys for Triplespace's own errors, and no error without one |
+| [0012 A118](0012-api-requirements.md#a118-the-text-of-a-request-is-read-without-what-a-wiki-cannot-keep) | 2027-01-01 | The text of a request is read without what a wiki cannot keep |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |
@@ -107,6 +109,8 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A138](0013-postgres-storage.md#a138-a-partition-is-made-beside-those-that-read-the-log-and-write-to-it) | 2026-12-31 | A partition is made beside those that read the log and write to it |
 | [0013 A139](0013-postgres-storage.md#a139-every-private-partition-is-hidden-not-the-accounts-alone) | 2027-01-01 | Every private partition is hidden, not the accounts alone |
 | [0013 A141](0013-postgres-storage.md#a141-the-tables-there-are-get-the-trigger-with-the-appends-held-back) | 2027-01-01 | The tables there are get the trigger with the appends held back |
+| [0013 A142](0013-postgres-storage.md#a142-a-migration-does-not-hold-up-a-server-that-runs) | 2027-01-01 | A migration does not hold up a server that runs |
+| [0013 A143](0013-postgres-storage.md#a143-a-value-too-long-for-an-index-has-no-row-or-the-start-of-it) | 2027-01-01 | A value too long for an index has no row, or the start of it |
 | [0014 A36](0014-caches-and-search.md#a36-every-public-answer-carries-its-tenants-tag-and-the-pages-it-lists) | 2026-12-08 | Every public answer carries its tenant's tag, and the pages it lists |
 | [0014 A38](0014-caches-and-search.md#a38-how-l0-learns-of-a-change) | 2026-12-08 | How L0 learns of a change |
 | [0014 A39](0014-caches-and-search.md#a39-the-l0-epoch) | 2026-12-08 | The L0 epoch |
@@ -240,6 +244,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |
 | [0078 A10](0078-entity-sources.md#a10-the-sources-namespace-its-resolution-and-minting-as-built) | 2026-11-23 | The source's namespace, its resolution and minting, as built |
 | [0078 A12](0078-entity-sources.md#a12-a-takedown-writes-to-a-sources-partition-too) | 2026-12-29 | A takedown writes to a source's partition too |
+| [0078 A13](0078-entity-sources.md#a13-an-entity-of-a-source-has-the-type-its-source-declares) | 2027-01-01 | An entity of a source has the type its source declares |
 | [0082 A2](0082-source-form-and-the-shared-view.md#a2-the-instances-content-languages) | 2026-11-04 | The instance's content languages |
 | [0082 A4](0082-source-form-and-the-shared-view.md#a4-an-overlay-row-goes-when-the-entity-reads-as-the-shared-one) | 2027-01-01 | An overlay row goes when the entity reads as the shared one |
 | [0083 A8](0083-write-path-in-three-tiers.md#a8-the-workers-commands-and-the-first-fan-out-on-the-queue) | 2026-11-23 | The worker's commands, and the first fan-out on the queue |
@@ -295,6 +300,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0111 A3](0111-creating-a-tenant-by-request.md#a3-calls-made-building-freezing-deleting-and-the-primary-roles-acceptance) | 2026-11-16 | Calls made building freezing, deleting and the primary role's acceptance |
 | [0111 A5](0111-creating-a-tenant-by-request.md#a5-erasing-a-tenant-does-not-hold-up-the-others) | 2026-12-31 | Erasing a tenant does not hold up the others |
 | [0111 A7](0111-creating-a-tenant-by-request.md#a7-calls-made-building-the-rule-that-an-address-is-used-once) | 2027-01-01 | Calls made building the rule that an address is used once |
+| [0111 A8](0111-creating-a-tenant-by-request.md#a8-the-accounts-private-rows-go-with-their-tenant) | 2027-01-01 | The accounts' private rows go with their tenant |
 | [0114 A2](0114-badges.md#a2-badges-drawn-everywhere-the-site-names-an-entity) | 2026-11-22 | Badges drawn everywhere the site names an entity |
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0115 A10](0115-publishing-the-shared-crates.md#a10-a-crate-that-waits-on-a-new-crates-publication-is-not-checked-against-oldest-versions) | 2026-12-29 | A crate that waits on a new crate's publication is not checked against oldest versions |
@@ -310,6 +316,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0118 A32](0118-enforcement-below-the-handler.md#a32-the-feed-holds-only-the-public-parameters-of-a-jobs-event) | 2026-12-27 | The feed holds only the public parameters of a job's event |
 | [0118 A35](0118-enforcement-below-the-handler.md#a35-the-feed-holds-no-comment-of-a-jobs-event) | 2026-12-29 | The feed holds no comment of a job's event |
 | [0118 A36](0118-enforcement-below-the-handler.md#a36-the-queue-keeps-what-the-request-that-submitted-a-job-had-less-than-its-account) | 2026-12-30 | The queue keeps what the request that submitted a job had less than its account |
+| [0118 A38](0118-enforcement-below-the-handler.md#a38-every-entity-is-in-a-namespace) | 2027-01-01 | Every entity is in a namespace |
 | [0119 A2](0119-the-shared-cache-in-valkey.md#a2-a-composition-draws-one-version-however-many-records-it-folds) | 2026-12-13 | A composition draws one version, however many records it folds |
 | [0119 A3](0119-the-shared-cache-in-valkey.md#a3-how-the-counters-and-spent-challenges-fall-back-and-how-they-are-keyed) | 2026-12-13 | How the counters and spent challenges fall back, and how they are keyed |
 | [0119 A4](0119-the-shared-cache-in-valkey.md#a4-how-an-external-login-flow-is-kept-in-valkey) | 2026-12-13 | How an external-login flow is kept in Valkey |
@@ -395,6 +402,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A80](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a80-a-stored-entry-is-given-only-while-something-public-names-it-and-what-takes-two-locks-takes-them-in-one-order) | 2026-12-30 | A stored entry is given only while something public names it, and what takes two locks takes them in one order |
 | [0126 A82](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a82-an-erasure-takes-the-right-to-compose-its-partition) | 2026-12-31 | An erasure takes the right to compose its partition |
 | [0126 A84](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a84-how-it-is-kept-where-an-erased-thing-stood-and-what-is-not-known-of-older-erasures) | 2027-01-01 | How it is kept where an erased thing stood, and what is not known of older erasures |
+| [0126 A85](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a85-a-discussion-stays-hidden-once-what-it-is-about-is-erased) | 2027-01-01 | A discussion stays hidden once what it is about is erased |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |

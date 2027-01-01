@@ -13,6 +13,14 @@ use scatter_log::header::{FORMAT_VERSION, Header};
 use scatter_log::record::Record;
 use scatter_log::tree::{Frontier, root_of};
 
+/// Any text of up to `n` characters, or a short one of U+0000 and what it is read as.
+fn text(n: usize) -> impl Strategy<Value = String> {
+    prop_oneof![
+        4 => proptest::string::string_regex(&format!(".{{0,{n}}}")).expect("a pattern"),
+        1 => "[\\x00a\u{fffd}]{0,3}",
+    ]
+}
+
 /// A CBOR value the core deterministic encoding can carry (0006 §2): integers in
 /// `[-2^64, 2^64 - 1]`, finite or infinite floats (NaN is not equal to itself, so it is
 /// left to the vectors), and maps with distinct keys.
@@ -30,12 +38,12 @@ fn value() -> impl Strategy<Value = Value> {
             | prop::num::f64::INFINITE)
             .prop_map(Value::Float),
         prop::collection::vec(any::<u8>(), 0..24).prop_map(Value::Bytes),
-        ".{0,24}".prop_map(Value::Text),
+        text(24).prop_map(Value::Text),
     ];
     leaf.prop_recursive(4, 48, 6, |inner| {
         prop_oneof![
             prop::collection::vec(inner.clone(), 0..6).prop_map(Value::Array),
-            prop::collection::btree_map(".{0,8}", inner.clone(), 0..5).prop_map(|m| {
+            prop::collection::btree_map(text(8), inner.clone(), 0..5).prop_map(|m| {
                 Value::map(m.into_iter().map(|(k, v)| (Value::Text(k), v)).collect())
             }),
             prop::collection::btree_map(any::<i64>(), inner, 0..4).prop_map(|m| {
@@ -47,6 +55,16 @@ fn value() -> impl Strategy<Value = Value> {
             }),
         ]
     })
+}
+
+/// Whether any text in `v`, a map's keys included, holds U+0000.
+fn null_in(v: &Value) -> bool {
+    match v {
+        Value::Text(t) => t.contains('\0'),
+        Value::Array(a) => a.iter().any(null_in),
+        Value::Map(m) => m.iter().any(|(k, v)| null_in(k) || null_in(v)),
+        _ => false,
+    }
 }
 
 fn hash() -> impl Strategy<Value = Hash> {
@@ -122,6 +140,20 @@ proptest! {
         let (prefix, used) = cbor::decode_prefix(&bytes)?;
         prop_assert_eq!(prefix, v);
         prop_assert_eq!(used, bytes.len());
+    }
+
+    /// 0006 §2: the bytes say whether any text holds U+0000 as the value does; what
+    /// text is read as holds none, and encodes and decodes as any other value.
+    #[test]
+    fn a_null_character_is_found_and_read_past(v in value()) {
+        let bytes = cbor::encode(&v)?;
+        prop_assert_eq!(cbor::holds_null(&bytes), null_in(&v));
+        let read = v.clone().without_null();
+        prop_assert!(!null_in(&read));
+        prop_assert_eq!(cbor::decode(&cbor::encode(&read)?)?, read.clone());
+        if !null_in(&v) {
+            prop_assert_eq!(read, v);
+        }
     }
 
     /// 0006 §2: bytes the decoder accepts are the encoder's bytes, so a trailing byte or a

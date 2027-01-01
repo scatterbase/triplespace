@@ -589,6 +589,52 @@ fn a_page_left_out_takes_its_authors_along() {
     });
 }
 
+/// 01 §3.5: no record holds a null character, so a page whose title, text, comment or author
+/// does is rejected whole, and the others are imported.
+#[test]
+fn a_page_with_a_null_character_is_rejected_and_the_rest_imported() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let page = |title: &str, text: &str, comment: &str, author: &str| {
+            let author = Author::Surrogate {
+                kind: "imported".into(),
+                raw: author.into(),
+            };
+            let mut r = revision(1, 1, text, author);
+            r.comment = Some(comment.into());
+            ImportPage {
+                ns: 0,
+                title: title.into(),
+                revisions: vec![r],
+            }
+        };
+        let mut file = import();
+        file.summary = Some("from\0there".into());
+        let out = run_import(
+            &store,
+            &pipeline,
+            &Host,
+            TENANT,
+            Attestation::by("lb:1"),
+            file,
+            vec![
+                page("A\0", "t", "c", "wp>Jane"),
+                page("B", "t\0", "c", "wp>Jane"),
+                page("C", "t", "c\0", "wp>Jane"),
+                page("D", "t", "c", "wp>\0"),
+                page("E", "t", "c", "wp>Jane"),
+            ],
+            NOW,
+        )
+        .await
+        .unwrap();
+        assert_eq!((out.counts.rejected, out.counts.created), (4, 1));
+        let said = |r: &scatter_ingest::Reject| r.reason.contains("holds the null character");
+        assert!(out.rejects.iter().all(said), "{:?}", out.rejects);
+        assert_eq!(store.records(PAGES).len(), 1);
+    });
+}
+
 /// 0008 §9.4 (A60; 0126 A67): a file writes whole seconds, so a revision is present where
 /// the page holds one of its second with its text, whatever microsecond it was saved at;
 /// where the page holds an erased one of its second, or a page deleted under the title

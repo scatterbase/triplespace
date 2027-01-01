@@ -842,7 +842,8 @@ async fn state_of<C: PgClient>(
     }
     let row = client
         .query_opt(
-            "SELECT state FROM view.entity_revision WHERE partition = $1 AND \"offset\" = $2",
+            "SELECT state, tenant FROM view.entity_revision
+             WHERE partition = $1 AND \"offset\" = $2",
             &[
                 &ids::partition_to_db(r.partition),
                 &i64::try_from(r.offset).unwrap_or(i64::MAX),
@@ -850,8 +851,12 @@ async fn state_of<C: PgClient>(
         )
         .await
         .map_err(db)?;
-    row.map(|row| revision_state::decode(&row.get::<_, Vec<u8>>(0)).map_err(db))
-        .transpose()
+    let Some(row) = row else { return Ok(None) };
+    let state = revision_state::decode(&row.get::<_, Vec<u8>>(0)).map_err(db)?;
+    revision_state::typed(client, row.get(1), state)
+        .await
+        .map(Some)
+        .map_err(db)
 }
 
 /// What an export wrote.

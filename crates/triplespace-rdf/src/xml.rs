@@ -246,22 +246,22 @@ pub(crate) fn db(e: impl std::fmt::Display) -> BuildError {
     BuildError::Database(e.to_string())
 }
 
-/// The content model of an entity's page, by its type (namespaces.toml; 0041 §3), and
-/// the namespace that holds it.
-pub(crate) fn entity_page(id: &EntityId, entity_type: &str) -> (i64, &'static str) {
-    if let Some((t, _)) = id.keyed_parts() {
-        return match t {
-            "domain" => (210, "triplespace-domain"),
-            "keyword" => (212, "triplespace-keyword"),
-            "remote" => (314, "triplespace-remote"),
-            _ => (216, "triplespace-notation"),
-        };
-    }
-    match entity_type {
-        "property" => (122, "wikibase-property"),
-        "lexeme" => (146, "wikibase-lexeme"),
-        _ => (120, "wikibase-item"),
-    }
+/// The namespace that holds an entity's page, the page's content model, by the entity's type
+/// (namespaces.toml; 0041 §3), and its title there: a keyed entity's key, and any other's
+/// ID, a source's with its name (`Item:mhc:Q1`; 05 §6.2).
+pub(crate) fn entity_page<'i>(id: &'i EntityId, entity_type: &str) -> (i64, &'static str, &'i str) {
+    let keyed = match id.keyed_parts() {
+        Some(("domain", key)) => Some((210, "triplespace-domain", key)),
+        Some(("keyword", key)) => Some((212, "triplespace-keyword", key)),
+        Some(("notation", key)) => Some((216, "triplespace-notation", key)),
+        Some(("remote", key)) => Some((314, "triplespace-remote", key)),
+        _ => None,
+    };
+    keyed.unwrap_or_else(|| match entity_type {
+        "property" => (122, "wikibase-property", id.as_str()),
+        "lexeme" => (146, "wikibase-lexeme", id.as_str()),
+        _ => (120, "wikibase-item", id.as_str()),
+    })
 }
 
 /// The `format` of a content model, from the registry.
@@ -678,22 +678,18 @@ pub async fn plan<C: Partitions + GenericClient>(
         let Ok(id) = EntityId::parse(&text) else {
             continue;
         };
-        let (ns, model) = entity_page(&id, r.get(1));
-        let title = match id.keyed_parts() {
-            Some((_, key)) => key.to_string(),
-            None => id.as_str().to_string(),
-        };
+        let (ns, model, title) = entity_page(&id, r.get(1));
         heads.insert(
             (target_kind::ENTITY, text.clone()),
             PagePlan {
                 head: page_header(
                     u64::try_from(r.get::<_, i64>(2)).unwrap_or_default(),
                     ns,
-                    prefixed(&site, ns, &title),
+                    prefixed(&site, ns, title),
                     None,
                 ),
-                kind: Kind::Entity(id),
                 model: model.to_string(),
+                kind: Kind::Entity(id),
                 revisions: Vec::new(),
                 partial: false,
             },
@@ -764,7 +760,8 @@ pub(crate) async fn content<C: PgClient>(
             concat!(
                 "SELECT ",
                 triplespace_projections::stored_state!("r"),
-                " FROM view.entity_revision r WHERE r.partition = $1 AND r.\"offset\" = $2"
+                ", r.tenant FROM view.entity_revision r
+                  WHERE r.partition = $1 AND r.\"offset\" = $2"
             ),
             &[
                 &ids::partition_to_db(r.partition),
@@ -773,13 +770,19 @@ pub(crate) async fn content<C: PgClient>(
         )
         .await
         .map_err(db)?;
-    let Some(bytes) = row.and_then(|row| row.get::<_, Option<Vec<u8>>>(0)) else {
+    let Some((bytes, tenant)) = row.and_then(|row| {
+        let bytes: Option<Vec<u8>> = row.get(0);
+        bytes.map(|b| (b, row.get::<_, String>(1)))
+    }) else {
         return Ok(None);
     };
     Ok(Some(match &page.kind {
         Kind::Page | Kind::Talk => String::from_utf8_lossy(&bytes).into_owned(),
         Kind::Entity(id) => {
             let state = revision_state::decode(&bytes).map_err(db)?;
+            let state = revision_state::typed(client, &tenant, state)
+                .await
+                .map_err(db)?;
             match (&state.entity, &state.redirect_to) {
                 (Some(entity), _) => entity.to_canonical_json(),
                 (None, Some(to)) => format!(

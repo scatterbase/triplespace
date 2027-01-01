@@ -23,6 +23,7 @@ use scatter_wikibase_model::statement::{Snak, SnakKind};
 use scatter_wikibase_model::value::DataValue;
 
 use crate::backend::PgCx;
+use crate::common::indexable;
 
 /// The consumer's name in `ops.projection_work` and lag reports.
 pub const CONSUMER: &str = "ref_count";
@@ -84,7 +85,8 @@ pub fn rows(entity: &Entity) -> Vec<(String, i16)> {
 /// (`(source, target, roles)`, every source among `sources`): one statement, which
 /// deletes the rows no longer there, writes the rest, appends the change to each
 /// target's count to `view.entity_ref_delta`, and queues the fold when there is one. A
-/// source with no row in `rows` is left with none, which is how its rows are deleted.
+/// source with no row in `rows` is left with none, which is how its rows are deleted. A
+/// reference between two IDs that the index cannot hold together has no row (03 §4.3).
 ///
 /// # Errors
 ///
@@ -99,9 +101,10 @@ pub async fn write(
         return Ok(0);
     }
     let sources: Vec<&str> = sources.to_vec();
-    let from: Vec<&str> = rows.iter().map(|r| r.0).collect();
-    let to: Vec<&str> = rows.iter().map(|r| r.1).collect();
-    let roles: Vec<i16> = rows.iter().map(|r| r.2).collect();
+    let held = || rows.iter().filter(|r| indexable(&[r.0, r.1]));
+    let from: Vec<&str> = held().map(|r| r.0).collect();
+    let to: Vec<&str> = held().map(|r| r.1).collect();
+    let roles: Vec<i16> = held().map(|r| r.2).collect();
     // `gone` and `put` touch different rows, so their order does not matter; a row
     // `put` inserted, as against one whose roles it changed, has no `xmax`.
     cx.execute(

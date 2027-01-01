@@ -3,8 +3,13 @@
 //! provider registry with the tenant's sources added, which is what every lookup of a
 //! colon-form ID on the tenant goes through.
 
+use std::collections::BTreeMap;
+
 use scatter_log_postgres::PgClient;
 use scatter_providers::{EntitySource, Registry};
+use scatter_wikibase_ids::{IdForm, TriplespaceId as _};
+use scatter_wikibase_model::entity::EntityType;
+use scatter_wikibase_model::id::EntityId;
 
 /// The config record kind.
 pub const KIND: &str = "entity-source";
@@ -82,6 +87,96 @@ pub async fn declared_one<C: PgClient>(
         .await
         .map_err(|e| e.to_string())?
         .and_then(|v| serde_json::from_value(v).ok()))
+}
+
+/// The SQL of the entity type the tenant's declaration of a source gives one of its IDs (05
+/// §6.2), a scalar, for the ID and tenant expressions: that of the declared type whose
+/// prefix the source's own ID begins with, the longest where two do. `NULL` for an ID that
+/// is no declared source's. A source that is retired or promoted keeps its record (05 §6.4),
+/// and so its IDs their types.
+#[must_use]
+pub fn declared_type(id: &str, tenant: &str) -> String {
+    format!(
+        "SELECT CASE WHEN declared_t.v->>'entity_type' <> 'lexeme' THEN declared_t.v->>'entity_type'
+                     WHEN {id} ~ '-F[0-9]+$' THEN 'form' WHEN {id} ~ '-S[0-9]+$' THEN 'sense'
+                     ELSE 'lexeme' END
+           FROM view.registry declared_s
+          CROSS JOIN LATERAL jsonb_array_elements(
+                  CASE WHEN jsonb_typeof(declared_s.config->'types') = 'array'
+                       THEN declared_s.config->'types' ELSE '[]' END) AS declared_t(v)
+          WHERE {id} LIKE '%:%' AND declared_s.tenant = {tenant} AND declared_s.kind = '{KIND}'
+            AND declared_s.code = split_part({id}, ':', 1)
+            AND starts_with(upper(split_part({id}, ':', 2)),
+                            upper(declared_t.v->>'upstream_prefix'))
+          ORDER BY length(declared_t.v->>'upstream_prefix') DESC LIMIT 1"
+    )
+}
+
+/// The entity type of one of a source's IDs, by [`declared_type`]; `None` for an ID that is
+/// no declared source's, for which nothing is asked where it has no colon.
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn type_of<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    id: &EntityId,
+) -> Result<Option<EntityType>, String> {
+    Ok(types_of(client, tenant, std::iter::once(id))
+        .await?
+        .remove(id.as_str()))
+}
+
+/// [`type_of`] for many, by ID: those a declaration gives a type, asked in one statement.
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn types_of<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    ids: impl IntoIterator<Item = &EntityId>,
+) -> Result<BTreeMap<String, EntityType>, String> {
+    let ids: Vec<&str> = ids
+        .into_iter()
+        .filter(|id| id.form() == IdForm::Keyed)
+        .map(EntityId::as_str)
+        .collect();
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    Ok(client
+        .query(
+            &format!(
+                "SELECT a.id, t.v FROM unnest($2::text[]) AS a(id)
+                 CROSS JOIN LATERAL ({}) AS t(v)",
+                declared_type("a.id", "$1")
+            ),
+            &[&tenant, &ids],
+        )
+        .await
+        .map_err(|e| crate::common::describe(&e))?
+        .iter()
+        .map(|r| (r.get(0), EntityType::parse(r.get(1))))
+        .collect())
+}
+
+/// The type of the entity an ID names, held or not: what the tenant declares of a source's
+/// ID, else what the ID implies, else `item` (05 §6.2).
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn type_or_implied<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    id: &EntityId,
+) -> Result<EntityType, String> {
+    Ok(type_of(client, tenant, id).await?.unwrap_or_else(|| {
+        id.implied_entity_type()
+            .map_or(EntityType::Item, EntityType::parse)
+    }))
 }
 
 /// The tenant's table of names (0078 §3): the registry with the tenant's numbered sources

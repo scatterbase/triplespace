@@ -17,6 +17,7 @@ use scatter_wikibase_model::json::Form;
 use scatter_wikibase_model::statement::{Reference, Snak, SnakGroups, SnakKind, Statement};
 use scatter_wikibase_model::value::{DataType, DataValue};
 use serde_json::{Map, Value, json};
+use triplespace_projections::common::indexable;
 use triplespace_projections::read::Current;
 
 use crate::api::{ActionFuture, Ctx};
@@ -39,24 +40,37 @@ pub(crate) fn no_such_entity(id: &str) -> ApiError {
     ApiError::says("no-such-entity", "wikibase-api-no-such-entity", &[&id]).with("id", json!(id))
 }
 
-/// Loads an existing subject; a valid keyed ID no graph holds starts empty (0009 §4), and an
-/// ID that no entity can have is refused (0009 A20).
+/// Loads an existing subject; a valid keyed ID no graph holds starts empty (0009 §4), and so
+/// does a source's, of the type its source declares (05 §6.2). An ID that no entity can have
+/// is refused (0009 A20).
 pub(super) async fn existing(ctx: &Ctx, id: EntityId) -> Result<Subject, ApiError> {
     check_written(&id, ctx.registry().await?)?;
     let before = edit::for_edit(ctx, &id).await?;
+    // No new name has the character that stands for one that could not be kept (18 §1.9).
+    if before.is_none() && id.as_str().contains(char::REPLACEMENT_CHARACTER) {
+        return Err(no_such_entity(id.as_str()));
+    }
     // An entity the caller may not read does not exist for it (09 §5.3); one it may read
     // is edited under the ACLs along its chain (09 §4.4, §5.5).
-    let held = before
-        .as_ref()
-        .map(crate::pages::Held::of)
-        .unwrap_or_default();
+    let held = match &before {
+        Some(c) => crate::pages::Held::of(c),
+        None => crate::pages::Held::read(ctx.db(), &ctx.tenant.slug, id.as_str())
+            .await
+            .map_err(ApiError::internal)?,
+    };
     enforce(ctx, &id, &held, "edit").await?;
     let base = match &before {
         Some(c) => c.resolved.entity.clone(),
-        None if id.form() == IdForm::Keyed => {
-            let t = id.keyed_parts().map_or("domain", |(t, _)| t).to_string();
-            Entity::new(id.clone(), EntityType::parse(&t))
-        }
+        None if id.form() == IdForm::Keyed => Entity::new(
+            id.clone(),
+            triplespace_projections::entity_sources::type_or_implied(
+                ctx.db(),
+                &ctx.tenant.slug,
+                &id,
+            )
+            .await
+            .map_err(ApiError::internal)?,
+        ),
         None => return Err(no_such_entity(id.as_str())),
     };
     Ok(Subject { id, before, base })
@@ -747,7 +761,9 @@ pub(super) async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool),
 
 /// `wbeditentity`.
 async fn wbeditentity(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
-    let data: Value = serde_json::from_str(ctx.params.required("data")?)
+    let data: Value = ctx
+        .params
+        .json("data", ctx.params.required("data")?)
         .map_err(|e| invalid_json(&format!("The \"data\" parameter is not valid JSON: {e}")))?;
     let Value::Object(data) = data else {
         return Err(not_recognized(
@@ -809,6 +825,8 @@ async fn same_as_new(
         .ok()
         .filter(|f| f.entity_type().entity_type == "item")
         .and_then(|f| EntityId::parse(&f.to_string()).ok())
+        // A link to an ID that no index can hold would link nothing (03 §4.3).
+        .filter(|id| indexable(&[id.as_str()]))
         .ok_or_else(|| {
             ApiError::says("ts-sameas-invalid", "ts-apierror-sameas-invalid", &[&raw])
         })?;
@@ -1072,7 +1090,9 @@ async fn snak_from_params(
     let kind = match snaktype {
         "value" => {
             let text = value.ok_or_else(|| ApiError::missing_param("value"))?;
-            let v: Value = serde_json::from_str(text)
+            let v: Value = ctx
+                .params
+                .json("value", text)
                 .map_err(|e| invalid_snak(&format!("\"value\" is not valid JSON: {e}")))?;
             let vt = datatype
                 .as_ref()
@@ -1202,7 +1222,9 @@ async fn wbcreateclaim(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiErr
 
 /// `wbsetclaim`.
 async fn wbsetclaim(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
-    let claim: Value = serde_json::from_str(ctx.params.required("claim")?)
+    let claim: Value = ctx
+        .params
+        .json("claim", ctx.params.required("claim")?)
         .map_err(|e| invalid_claim(&format!("\"claim\" is not valid JSON: {e}")))?;
     let guid_text = claim
         .get("id")
@@ -1480,13 +1502,15 @@ async fn wbremovequalifiers(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, A
 /// `wbsetreference`.
 async fn wbsetreference(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
     let (guid, id) = guid_entity(ctx.params.required("statement")?)?;
-    let snaks: Value = serde_json::from_str(ctx.params.required("snaks")?)
+    let snaks: Value = ctx
+        .params
+        .json("snaks", ctx.params.required("snaks")?)
         .map_err(|e| invalid_snak(&format!("\"snaks\" is not valid JSON: {e}")))?;
     let mut groups = SnakGroups::new();
     let order: Vec<String> = ctx
         .params
         .get("snaks-order")
-        .and_then(|o| serde_json::from_str::<Vec<String>>(o).ok())
+        .and_then(|o| ctx.params.json::<Vec<String>>("snaks-order", o).ok())
         .unwrap_or_default();
     let snak_map: Map<String, Value> = match snaks {
         Value::Object(o) => o,

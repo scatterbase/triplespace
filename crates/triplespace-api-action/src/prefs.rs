@@ -63,9 +63,14 @@ pub async fn resolve(
 
 /// An `action=options` value, a string as MediaWiki takes it, read as the key's type:
 /// `1`, `true` and `on` are true and `0`, `false`, `off` and the empty string false; a
-/// list is JSON or comma-separated; JSON is parsed where it parses.
+/// list is JSON or comma-separated; JSON is parsed where it parses, by `json`, which reads
+/// it as its parameter's ([`crate::params::Params::json`]).
 #[must_use]
-pub fn from_mediawiki(def: &PrefDef, s: &str) -> Value {
+pub fn from_mediawiki(
+    def: &PrefDef,
+    s: &str,
+    json: impl Fn(&str) -> serde_json::Result<Value>,
+) -> Value {
     match def.ty {
         PrefType::Boolean => match s {
             "1" | "true" | "on" => Value::Bool(true),
@@ -78,7 +83,7 @@ pub fn from_mediawiki(def: &PrefDef, s: &str) -> Value {
             .map_or_else(|_| Value::String(s.to_string()), Value::from),
         PrefType::LanguageList => {
             if s.trim_start().starts_with('[') {
-                serde_json::from_str(s).unwrap_or_else(|_| Value::String(s.to_string()))
+                json(s).unwrap_or_else(|_| Value::String(s.to_string()))
             } else {
                 Value::Array(
                     s.split(',')
@@ -89,7 +94,7 @@ pub fn from_mediawiki(def: &PrefDef, s: &str) -> Value {
                 )
             }
         }
-        PrefType::Json => serde_json::from_str(s).unwrap_or_else(|_| Value::String(s.to_string())),
+        PrefType::Json => json(s).unwrap_or_else(|_| Value::String(s.to_string())),
         _ => Value::String(s.to_string()),
     }
 }
@@ -122,23 +127,31 @@ mod tests {
     fn mediawiki_values() {
         let r = PreferenceRegistry::embedded();
         assert_eq!(
-            from_mediawiki(r.lookup("autowatch.edit").unwrap(), "1"),
+            from_mediawiki(
+                r.lookup("autowatch.edit").unwrap(),
+                "1",
+                crate::params::json
+            ),
             Value::Bool(true)
         );
         assert_eq!(
-            from_mediawiki(r.lookup("autowatch.edit").unwrap(), ""),
+            from_mediawiki(r.lookup("autowatch.edit").unwrap(), "", crate::params::json),
             Value::Bool(false)
         );
         assert_eq!(
-            from_mediawiki(r.lookup("rc.limit").unwrap(), "250"),
+            from_mediawiki(r.lookup("rc.limit").unwrap(), "250", crate::params::json),
             Value::from(250)
         );
         assert_eq!(
-            from_mediawiki(r.lookup("label-languages").unwrap(), "en, de"),
+            from_mediawiki(
+                r.lookup("label-languages").unwrap(),
+                "en, de",
+                crate::params::json
+            ),
             serde_json::json!(["en", "de"])
         );
         assert_eq!(
-            from_mediawiki(r.lookup("ui.mode").unwrap(), "dark"),
+            from_mediawiki(r.lookup("ui.mode").unwrap(), "dark", crate::params::json),
             Value::String("dark".into())
         );
     }

@@ -33,6 +33,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::entity::EntityType;
+
 /// Which of the three shapes an ID has. Private: Triplespace's `IdForm` and its methods
 /// are `scatter-wikibase-ids`' `TriplespaceId` (0115 §13); the model classifies by shape
 /// only to serve `numeric-id` and the implied entity type, until the second phase gives it
@@ -220,10 +222,27 @@ impl EntityId {
     /// local or foreign `Q`, `property` for `P`, `lexeme` for `L`, `mediainfo` for a local
     /// `M` (0041 §7), the type name for a keyed ID. Other foreign type codes need the
     /// provider registry: a foreign `M` is whatever that provider's type table says.
+    ///
+    /// Any other ID with a colon is an entity source's (`mhc:Q1`; 05 §6.2), a foreign ID
+    /// whose name is no type: the source's own ID after it implies `item`, `property` or
+    /// `lexeme` by the same letters. The tenant's declaration says which type it is, which
+    /// this crate does not know of (`triplespace_projections::entity_sources::type_of`).
     #[must_use]
     pub fn implied_entity_type(&self) -> Option<&str> {
-        if let Some((name, _)) = self.colon_parts() {
-            return Some(name);
+        if let Some((name, upstream)) = self.colon_parts() {
+            if EntityType::parse(name).is_keyed() {
+                return Some(name);
+            }
+            let own = Self::parse(upstream).ok()?;
+            return match (own.shape(), own.type_code()?) {
+                (IdForm::Local, 'Q') => Some("item"),
+                (IdForm::Local, 'P') => Some("property"),
+                (IdForm::Local, 'L') => Some(
+                    own.lexeme_part()
+                        .map_or("lexeme", |(_, part)| part.entity_type()),
+                ),
+                _ => None,
+            };
         }
         match (self.shape(), self.type_code()?) {
             (_, 'Q') => Some("item"),
@@ -628,6 +647,22 @@ mod tests {
             ("domain:en.wikipedia.org", IdForm::Keyed, None)
         );
         assert_eq!(d.implied_entity_type(), Some("domain"));
+        // An entity source's ID has a colon and is not keyed (05 §6.2): the source's own ID
+        // after its name implies the type, and the name is never one.
+        for (id, kind) in [
+            ("mhc:Q1", Some("item")),
+            ("my-wiki:P31", Some("property")),
+            ("mhc:L3", Some("lexeme")),
+            ("mhc:L3-F1", Some("form")),
+            ("mhc:L3-S2", Some("sense")),
+            ("mhc:M5", None),
+            ("mhc:CORE5", None),
+            ("item:P5", Some("property")),
+        ] {
+            let parsed = EntityId::parse(id).unwrap();
+            assert_eq!(parsed.shape(), IdForm::Keyed, "{id}");
+            assert_eq!(parsed.implied_entity_type(), kind, "{id}");
+        }
         // CAMEO codes keep their zeros (0017 §2, as amended).
         assert_eq!(EntityId::parse("GDC0311").unwrap().numeric_id(), Some(311));
     }

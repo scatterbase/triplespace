@@ -27,7 +27,7 @@ use scatter_wikibase_model::statement::{Reference, SnakGroups, SnakKind, Stateme
 use scatter_wikibase_model::value::DataValue;
 
 use crate::backend::PgCx;
-use crate::common::{PAYLOAD_CHANGESET, operation, partition_info};
+use crate::common::{PAYLOAD_CHANGESET, indexable, operation, partition_info};
 use scatter_wikibase_ids::TriplespaceId as _;
 
 /// The fetch-queue projection.
@@ -239,7 +239,8 @@ fn mirrors_linked(setting: &serde_json::Value, provider: &str, entity_type: &str
 
 /// What to queue for `ids`, named on `tenant`: `(queue tenant, provider or source,
 /// upstream ID, stored ID)`, for those whose provider or source can be fetched from and
-/// whose setting mirrors them.
+/// whose setting mirrors them. An ID that the queue's index cannot hold is no entity's
+/// (03 §4.3).
 fn wanted(
     registry: &Registry,
     setting: &serde_json::Value,
@@ -265,10 +266,14 @@ fn wanted(
         } else {
             String::new()
         };
+        let upstream = f.upstream_id();
+        if !indexable(&[&upstream]) {
+            continue;
+        }
         out.push((
             queue_tenant,
             p.slug.clone(),
-            f.upstream_id(),
+            upstream,
             id.as_str().to_string(),
         ));
     }
@@ -387,11 +392,12 @@ pub async fn enqueue_closure<C: tokio_postgres::GenericClient>(
     ids: &[(String, String)],
     depth: i16,
 ) -> Result<u64, tokio_postgres::Error> {
-    if ids.is_empty() {
+    let held = || ids.iter().filter(|(u, _)| indexable(&[u]));
+    let upstream: Vec<&str> = held().map(|(u, _)| u.as_str()).collect();
+    let stored: Vec<&str> = held().map(|(_, s)| s.as_str()).collect();
+    if upstream.is_empty() {
         return Ok(0);
     }
-    let upstream: Vec<&str> = ids.iter().map(|(u, _)| u.as_str()).collect();
-    let stored: Vec<&str> = ids.iter().map(|(_, s)| s.as_str()).collect();
     client
         .execute(
             "INSERT INTO ops.entity_fetch (tenant, provider, entity_id, reason, depth)

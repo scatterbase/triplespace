@@ -2922,6 +2922,7 @@
 	"wikibase-api-param-invalid": "Error of the Action API's wbeditentity. The quoted words are names of parameters and are not translated.",
 	"wikibase-api-param-missing": "Error of the Action API's wbgetclaims, which was given neither of the two parameters.",
 	"wikibase-conflict-patched": "Warning of the Action API for an edit that was made from an older revision and could be made on the newest too.",
+	"apiwarn-badutf8": "Warning of the Action API for a parameter with a character that no page can hold, which was replaced with the replacement character (U+FFFD).\n\nParameters:\n* $1 - the parameter's name",
 	"apiwarn-deprecation-missingparam": "Warning of the Action API.\n\nParameters:\n* $1 - the parameter's name",
 	"apiwarn-tokens-origin": "Warning of the Action API's `meta=tokens`, for a request from any site (`origin=*`).",
 	"apiwarn-validationfailed": "Warning of the Action API for a preference that was not changed.\n\nParameters:\n* $1 - the preference's name\n* $2 - why, in English, a sentence without its first capital",

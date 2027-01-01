@@ -310,7 +310,7 @@ Category (14) is implemented as a `pages` namespace with text models. This is th
 
 ### 3.7 The Domain namespace
 
-*Sources: [0009](../decisions/0009-keyed-entity-types-and-domain.md) §11.*
+*Sources: [0009](../decisions/0009-keyed-entity-types-and-domain.md) §11; [0078](../decisions/0078-entity-sources.md) A13.*
 
 | Field | Value |
 |---|---|
@@ -319,7 +319,7 @@ Category (14) is implemented as a `pages` namespace with text models. This is th
 | Normalizer | The Domain normalizer ([0009](../decisions/0009-keyed-entity-types-and-domain.md) §2; [04](04-entities-and-identifiers.md)) |
 | Reported `case` | `case-sensitive` (§2.1) |
 | Subpages | No. A `/` is not valid in a key |
-| Talk namespace | `Domain talk`, a `pages` namespace with the model `triplespace-talk` |
+| Talk namespace | `Domain talk`, a `pages` namespace with the model `triplespace-talk` and the same normalizer and case, since its pages are titled by the same keys ([14](14-discussions.md) §1.3) |
 | Number | 210, with `Domain talk` at 211 |
 
 The Domain entity type itself, its key and its IRIs are in [04](04-entities-and-identifiers.md).

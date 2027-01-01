@@ -56,7 +56,7 @@ use scatter_wikibase_rdf::{
 };
 use triplespace_projections::acl_read;
 use triplespace_projections::backend::PgCx;
-use triplespace_projections::common::Partitions;
+use triplespace_projections::common::{Partitions, indexable};
 use triplespace_projections::entities::EntityProjection;
 use triplespace_projections::entity_sources::registry_for;
 use triplespace_projections::link_hosts::{self, HostLists};
@@ -717,6 +717,12 @@ async fn store_delta(
     Ok(())
 }
 
+/// The entity an ID names, if the stream can hold it: the queue has no work for an ID that no
+/// index can hold (03 §4.3), and nothing is recorded of it.
+fn streamed(id: &str) -> Option<EntityId> {
+    EntityId::parse(id).ok().filter(|_| indexable(&[id]))
+}
+
 /// Records what one entity shows now, and stores the delta from what it showed. With
 /// `withdrawn`, the entity is taken to show nothing and to be hidden, whatever it would
 /// render: it leaves the stream without its content, as a hidden entity does, for the
@@ -727,7 +733,7 @@ async fn apply_entity(
     change: &Change,
     withdrawn: bool,
 ) -> Result<usize, String> {
-    let Ok(id) = EntityId::parse(&change.entity_id) else {
+    let Some(id) = streamed(&change.entity_id) else {
         return Ok(0);
     };
     let now = if withdrawn {
@@ -878,7 +884,7 @@ async fn fill_entity(
     again: bool,
 ) -> Result<bool, String> {
     let tenant = ctx.tenant.as_str();
-    let Ok(id) = EntityId::parse(raw) else {
+    let Some(id) = streamed(raw) else {
         return Ok(false);
     };
     let now = render(cx, ctx, &id).await?;

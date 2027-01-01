@@ -2,7 +2,11 @@
 //! into one map, with MediaWiki's conventions — a boolean is true if present at all, a
 //! multi-value list splits on `|` or U+001F, `formatversion` is 1 or 2.
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use scatter_normalize::text;
 
 use crate::response::ApiError;
 
@@ -19,7 +23,41 @@ pub struct Params {
     files: BTreeMap<String, Vec<u8>>,
     /// Whether the URL or the body says `origin=*`, whatever the other says.
     from_anyone: bool,
+    /// The parameters whose text was changed as it was read ([`kept`]); a JSON one is read
+    /// when its module asks for it ([`Params::json`]).
+    changed: Arc<Mutex<BTreeSet<String>>>,
 }
+
+/// A parameter's text as it is read (18 §1.9; mediawiki-compat §2.3): MediaWiki's reading,
+/// with U+FFFD for a character that cannot be kept, but without its NFC. The U+001F that
+/// separates a list which begins with one is kept, and so is a password, which is stored
+/// nowhere and has to be the one it was.
+fn kept<'a>(name: &str, value: &'a str) -> Cow<'a, str> {
+    if name.ends_with("password") || name == "retype" {
+        return Cow::Borrowed(value);
+    }
+    if !value.starts_with(LIST) {
+        return text::kept(value);
+    }
+    let parts: Vec<Cow<'_, str>> = value.split(LIST).map(text::kept).collect();
+    if parts.iter().all(|p| matches!(p, Cow::Borrowed(_))) {
+        return Cow::Borrowed(value);
+    }
+    Cow::Owned(parts.join("\u{1f}"))
+}
+
+/// Reads a JSON document that a request carries, the strings in it as any parameter's text
+/// is read: Wikibase cleans those of its JSON so too. [`Params::json`] reads a parameter.
+///
+/// # Errors
+///
+/// What is not JSON, or not the JSON of a `T`.
+pub fn json<T: serde::de::DeserializeOwned>(document: &str) -> serde_json::Result<T> {
+    serde_json::from_str(&text::kept_json(document))
+}
+
+/// What separates the values of a list that begins with it, so that one may hold a bar.
+const LIST: char = '\u{1f}';
 
 /// Whether a parameter is `origin=*`.
 fn says_anyone(name: &str, value: &str) -> bool {
@@ -44,14 +82,14 @@ impl Params {
         if let Some(q) = query {
             for (k, v) in url::form_urlencoded::parse(q.as_bytes()) {
                 p.from_anyone |= says_anyone(&k, &v);
-                p.map.insert(k.into_owned(), v.into_owned());
+                p.set(k.into_owned(), &v);
             }
         }
         if let Some(b) = body {
             for (k, v) in url::form_urlencoded::parse(b.as_bytes()) {
                 p.in_body.insert(k.to_string());
                 p.from_anyone |= says_anyone(&k, &v);
-                p.map.insert(k.into_owned(), v.into_owned());
+                p.set(k.into_owned(), &v);
             }
         }
         p
@@ -66,8 +104,49 @@ impl Params {
         if let Some(t) = text {
             self.in_body.insert(name.to_string());
             self.from_anyone |= says_anyone(name, &t);
-            self.map.insert(name.to_string(), t);
+            self.set(name.to_string(), &t);
         }
+    }
+
+    /// Sets a parameter a request carried, its text as it is read ([`kept`]). One given
+    /// twice is the last.
+    fn set(&mut self, name: String, value: &str) {
+        let read = kept(&name, value);
+        if matches!(read, Cow::Owned(_)) {
+            self.noted().insert(name.clone());
+        } else {
+            self.noted().remove(&name);
+        }
+        self.map.insert(name, read.into_owned());
+    }
+
+    fn noted(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.changed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The parameters whose text was changed as it was read, by name: what `badutf8` warns
+    /// of.
+    #[must_use]
+    pub fn changed(&self) -> Vec<String> {
+        self.noted().iter().cloned().collect()
+    }
+
+    /// Reads `document`, which the parameter `name` is or holds, as [`json`] does, and notes
+    /// the parameter where a string in it was changed.
+    ///
+    /// # Errors
+    ///
+    /// As [`json`].
+    pub fn json<T: serde::de::DeserializeOwned>(
+        &self,
+        name: &str,
+        document: &str,
+    ) -> serde_json::Result<T> {
+        let read = text::kept_json(document);
+        if matches!(read, Cow::Owned(_)) {
+            self.noted().insert(name.to_string());
+        }
+        serde_json::from_str(&read)
     }
 
     /// A file a multipart body carried.
@@ -136,9 +215,7 @@ impl Params {
     pub fn parts(&self, name: &str) -> Option<Vec<String>> {
         let v = self.get(name)?;
         // A list that begins with U+001F is separated by it, so that a value may hold a bar.
-        let (list, sep) = v
-            .strip_prefix('\u{1f}')
-            .map_or((v, '|'), |rest| (rest, '\u{1f}'));
+        let (list, sep) = v.strip_prefix(LIST).map_or((v, '|'), |rest| (rest, LIST));
         Some(if v.is_empty() {
             Vec::new()
         } else {
@@ -199,5 +276,37 @@ mod tests {
         assert_eq!(p.list("ids"), vec!["Q1", "Q2"]);
         assert_eq!(p.formatversion().unwrap(), 1);
         assert!(p.required("missing").is_err());
+    }
+
+    #[test]
+    fn text_that_cannot_be_kept_is_replaced_and_named() {
+        let mut p = Params::parse(
+            Some("titles=A%00B&ids=%1FQ1%1FQ|2&summary=fine%09%0A&page=x%00&page=y"),
+            Some("tags=%1Fa%00%1Fb%7Cc&password=p%00&data=%7B%22a%22%3A%22%5Cu0000%22%7D"),
+            true,
+        );
+        p.add_part("text", Some("t\u{1}\u{1f}".into()), None);
+        p.add_part("lgpassword", Some("\0".into()), None);
+        assert_eq!(p.get("titles"), Some("A\u{fffd}B"));
+        assert_eq!(p.list("ids"), ["Q1", "Q|2"], "the separator is kept");
+        assert_eq!(p.list("tags"), ["a\u{fffd}", "b|c"]);
+        assert_eq!(p.get("text"), Some("t\u{fffd}\u{fffd}"));
+        assert_eq!(
+            p.get("password"),
+            Some("p\0"),
+            "a password is as it was sent"
+        );
+        assert_eq!(p.get("lgpassword"), Some("\0"));
+        // What JSON holds escaped is changed, and named, when it is read as JSON.
+        assert_eq!(p.changed(), ["tags", "text", "titles"]);
+        let data: serde_json::Value = p.json("data", p.get("data").unwrap()).unwrap();
+        assert_eq!(data, serde_json::json!({"a": "\u{fffd}"}));
+        // The last of a parameter given twice counts.
+        assert_eq!(p.get("page"), Some("y"));
+        assert_eq!(
+            p.changed(),
+            ["data", "tags", "text", "titles"],
+            "each parameter that was changed, by name"
+        );
     }
 }

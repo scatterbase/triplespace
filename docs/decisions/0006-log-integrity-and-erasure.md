@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2027-01-01 (A84)
+- **Updated:** 2027-01-01 (A85)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -831,5 +831,14 @@ Replaced text: 01 §8.3.
 - **Source:** Direct: James, design discussion of 2027-01-01
 - **Change:** extends §6 (A29)
 - **Summary:** The origin of a tenant's partition is `{host}/use/{n}/log/{name}` where the tenant is the nth to have the host, from the second on. A tenant made on the host of an erased one has new logs under the same key, and its origins were the erased one's, so one name had two signed checkpoints of one size with different roots. A tenant takes an address that was used only by a declared new use (0111 A6), whose number its `tenant:` record states. First uses keep `{host}/log/{name}`, and no origin that exists is renamed. The origin is registered with the partition, as A29 has it, for a partition made later as well; where a partition has none, it is derived with the number from the tenant's last record in the log. Chapter text: 01 §4.2; 02 §1.3; 08 §1.1, §2.1.
+
+Replaced text: none.
+
+### A85. No record holds the null character, and one that does stops nothing
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the handling of the null character, 2027-01-01; unconfirmed
+- **Change:** extends §2
+- **Summary:** Every store refuses an append whose payload type, key or body has U+0000 in any text, and whatever reads a part's value is given U+FFFD in its place. A label or an edit summary with one was accepted and committed; Postgres stores the character in no `text` and no `jsonb`, so the wiki's entities, activity and identities stopped at that record for everyone, and a rebuild, and a restore with it, failed for good. Any editor could do it. These calls are made here. (1) **The check is where every store's appends meet**, and not in the restore of a record that is in a log already, which has to keep it. (2) **The reading is in the one function that decodes a part**, and not in each projection. What is hashed, signed, verified, compared with a later copy or exported as a record takes the bytes, which nothing changes. (3) **Nothing is migrated.** A stopped partition is tried again within five minutes or at its next write, and a rebuild reads as the live projection does. A state that an earlier release stored with the character in it is read in the same way, and a post's size stays that of its bytes. (4) **A job or a sync rejects the one thing that holds it**: a batch its line, a sync, a bootstrap or a follower its entity, an adoption its revision, and an import its page, whole, since a page without one of its revisions would be a history that never was. The entity keeps the state that was held. Replacing the character there too was the alternative: an upstream's text is recorded as it gave it or not at all. Chapter text: 01 §3.5; 05 §3.3.
 
 Replaced text: none.

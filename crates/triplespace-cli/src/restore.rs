@@ -53,10 +53,11 @@ use scatter_log_postgres::{Frontiers, PgCheckpoints};
 use scatter_projection::PassedOver;
 use tokio_postgres::Client;
 use triplespace_db::Migrator;
+use triplespace_db::migrate::{self, Beside};
 
 use crate::backup;
 use crate::carried::Carried;
-use crate::common::connect_to_log;
+use crate::common::{connect_to_log, say_waiting};
 use crate::loss::{Accepted, Loss, meaning, passed_over};
 use crate::sealed::{Column, Sealed, columns, quote};
 
@@ -175,6 +176,8 @@ pub struct Restored {
     pub slots: u64,
     /// Tables loaded, carried and sealed.
     pub tables: usize,
+    /// Rows of `private` that erased tenants had left in the backup, which were deleted.
+    pub forgotten: u64,
     /// The records the backup lacks, which `--accept-lost` took it without.
     pub lost: Vec<Lost>,
     /// The tenants among them whose registration is lost.
@@ -694,6 +697,12 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
         )?;
 
     let mut client = connect_to_log(&args.database).await?;
+    // Until this ends and its connection closes, nothing else migrates the database or makes
+    // an instance in it (0013 A142).
+    let watch = connect_to_log(&args.database).await?;
+    let mut say = say_waiting;
+    let mut beside = Beside::new(&watch, &mut say);
+    migrate::alone(&client, &mut beside).await?;
     // Empty means never migrated: a restore that stopped part-way has made schemas, and
     // run again over them would take the backup's tables for ones already migrated.
     let made: Vec<String> = client
@@ -736,7 +745,10 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
             .await
             .context("load the backup's tables into the schema it was written under")?;
     }
-    migrator.apply(&mut client).await.context("migrate")?;
+    migrator
+        .apply_beside(&mut client, &mut beside)
+        .await
+        .context("migrate")?;
     // From before there is a log to serve until the last of what a backup holds is back:
     // what stops in between is half an instance, with its log and its views and perhaps
     // without its logins or its frozen tenants, and neither a server that runs beside this
@@ -896,11 +908,19 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
         .context("the update streams")?;
 
     // The grants of every partition the restore made.
-    migrator.apply(&mut client).await.context("grants")?;
+    migrator
+        .apply_beside(&mut client, &mut beside)
+        .await
+        .context("grants")?;
     // A tenant that was frozen, or deleted and in its grace period, is frozen here too.
     crate::lifecycle::freeze_as_recorded(&client)
         .await
         .context("freeze the tenants that were frozen")?;
+    // A backup made by a version that left erased tenants' rows in `private` brings them
+    // back, as does one made in the moment after an erasure (08 §6.6; 0111 A8).
+    restored.forgotten = crate::lifecycle::forget_erased(&client)
+        .await
+        .context("the private rows of erased tenants")?;
     // The database is whole, and is served from here.
     views.end().await.context("the end of the restore")?;
     restored.passed_over = views.passed_over;
@@ -926,6 +946,9 @@ pub async fn run(args: Restore) -> Result<()> {
         "restored {} partitions ({} records), {} tables; projections rebuilt",
         r.partitions, r.slots, r.tables
     );
+    if r.forgotten > 0 {
+        println!("{}", crate::lifecycle::forgotten(r.forgotten));
+    }
     if !r.lost.is_empty() {
         println!(
             "note: restored without what the log had lost: {}.{}",

@@ -95,6 +95,16 @@ fn deletes(acl: &Acl) -> bool {
         && acl.read_kind == Some(ReadKind::Moderation)
 }
 
+/// The SQL that is true where a deletion stands on the entity of the ID expression `id`, as
+/// [`deletes`] has it: for a row that is made after the deletion, whose own went with its
+/// mirror.
+pub(crate) fn entity_deleted(tenant: &str, id: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM view.acl d WHERE d.tenant = {tenant} AND d.target = 'acl:entity:' || {id}
+                  AND d.restrictions ? 'read' AND d.read_kind = 'moderation')"
+    )
+}
+
 /// The views an ACL changes.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ModerationProjection;
@@ -479,6 +489,7 @@ async fn page(
     let mut rows = reserve(cx, tenant, page, acl).await?;
     let deleted = acl.is_some_and(deletes);
     rows += crate::pages::set_deleted(cx, tenant, page, deleted).await?;
+    rows += crate::gone::set_deleted(cx, tenant, page, deleted).await?;
     // The talk page goes with it, or comes back unless its own ACL deletes it.
     let talk = talk_page_of(cx, tenant, id).await?;
     if let Some(t) = talk {
@@ -496,12 +507,38 @@ async fn page(
         if deleted && !talk_deleted {
             return Ok((rows, None));
         }
-        if crate::pages::change_deleted(cx, tenant, t, talk_deleted).await? {
+        let gone = crate::gone::set_deleted(cx, tenant, t, talk_deleted).await?;
+        if crate::pages::change_deleted(cx, tenant, t, talk_deleted).await? || gone > 0 {
             rows += 1;
             return Ok((rows, Some(t)));
         }
     }
     Ok((rows, None))
+}
+
+/// Whether a page is deleted by the ACLs in force: its own, or for a talk page its
+/// subject's where that took the talk page with it. It is what [`page`] has made of them,
+/// for a page whose row is not there to say it.
+pub(crate) async fn is_deleted(cx: &PgCx, tenant: &str, page: u64) -> Result<bool, String> {
+    let own = crate::acl_read::current(cx, tenant, &[Target::Page(page)]).await?;
+    if own.iter().any(deletes) {
+        return Ok(true);
+    }
+    let subject = crate::queries::threads::talk_target(cx, tenant, page)
+        .await
+        .map_err(|e| sql(&e))?
+        .filter(|(kind, _)| *kind == crate::threads::TARGET_PAGE)
+        .and_then(|(_, id)| id.parse::<u64>().ok())
+        .filter(|subject| *subject != page);
+    let Some(subject) = subject else {
+        return Ok(false);
+    };
+    Ok(
+        crate::acl_read::current(cx, tenant, &[Target::Page(subject)])
+            .await?
+            .iter()
+            .any(|a| a.talk && deletes(a)),
+    )
 }
 
 /// Holds or frees a reserved title (09 §4.8). A row that already exists, the page itself

@@ -990,6 +990,11 @@ impl Instance {
             matches!(&done[..], [(_, Outcome::Carried(_)), (s, Outcome::Erased)] if s == slug),
             "{done:?}"
         );
+        self.erasure_of(slug).await
+    }
+
+    /// The offset of the last `tenant/erase` record of an erased tenant.
+    async fn erasure_of(&self, slug: &str) -> u64 {
         let offset: i64 = self
             .db
             .query_one(
@@ -1007,20 +1012,30 @@ impl Instance {
         u64::try_from(offset).unwrap()
     }
 
-    /// A backup of the instance, restored into the database `name`.
-    async fn restored(&self, name: &str) -> String {
+    /// A backup of the instance without what is sealed.
+    async fn backup(&self, name: &str) -> std::path::PathBuf {
+        self.backup_of(name, true).await
+    }
+
+    async fn backup_of(&self, name: &str, without_private: bool) -> std::path::PathBuf {
         let bundle = self.dir.join(name);
         log_bundle::export(&log_bundle::Export {
             database: self.database.clone(),
             scope: log_bundle::Scope::Backup,
             tenant: None,
             out: bundle.clone(),
-            without_private: true,
+            without_private,
             blobs: None,
             blob_dir: None,
         })
         .await
         .expect("backup");
+        bundle
+    }
+
+    /// A backup of the instance, restored into the database `name`.
+    async fn restored(&self, name: &str) -> String {
+        let bundle = self.backup(name).await;
         let database = fresh_database(name).await;
         restore::restore(&restore::Restore {
             database: database.clone(),
@@ -1034,6 +1049,51 @@ impl Instance {
         .await
         .expect("restore");
         database
+    }
+
+    /// As [`Self::restored`], with what is sealed, whose key the instance is given for it.
+    async fn restored_whole(&self, name: &str) -> (String, restore::Restored) {
+        use scatter_integrity::backup_key::{KeySet, SecretKey};
+        use triplespace_cli::backup_key::{self, BackupKey};
+        let holder = SecretKey::generate();
+        let farm = common::farm_of(&self.db).await.unwrap();
+        let (store, pipeline) = common::store(&self.database, &farm).unwrap();
+        let mut cx = store.begin().await.unwrap();
+        triplespace_api_ingest::backup_keys::register(
+            &store,
+            &pipeline,
+            &mut cx,
+            &KeySet::new(vec![holder.public()], 1).unwrap(),
+            &self.owner,
+            None,
+            common::now(),
+        )
+        .await
+        .unwrap();
+        store.commit(cx).await.unwrap();
+        let bundle = self.backup_of(name, false).await;
+        let (key, share) = (self.dir.join("holder.key"), self.dir.join("holder.share"));
+        std::fs::write(&key, holder.to_text()).unwrap();
+        backup_key::run(BackupKey::Unseal(backup_key::Unseal {
+            sealed: restore::sealed_key_path(&bundle),
+            key,
+            out: share.clone(),
+        }))
+        .await
+        .unwrap();
+        let database = fresh_database(name).await;
+        let restored = restore::restore(&restore::Restore {
+            database: database.clone(),
+            bundle,
+            shares: vec![share],
+            without_private: false,
+            blob_dir: None,
+            without_blobs: false,
+            accept_lost: false,
+        })
+        .await
+        .expect("restore");
+        (database, restored)
     }
 
     /// The origin of each partition of a tenant.
@@ -1097,22 +1157,7 @@ impl Instance {
 
     /// Returns once `n` sessions of the database wait for a lock.
     async fn waiting(&self, n: i64) {
-        loop {
-            let now: i64 = self
-                .db
-                .query_one(
-                    "SELECT count(*) FROM pg_stat_activity
-                      WHERE datname = current_database() AND wait_event_type = 'Lock'",
-                    &[],
-                )
-                .await
-                .unwrap()
-                .get(0);
-            if now == n {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        waiting(&self.db, n).await;
     }
 
     /// The records of the instance `log` about a tenant that are of this action.
@@ -1128,6 +1173,27 @@ impl Instance {
                 content["action"] == action
             })
             .count()
+    }
+}
+
+/// Returns once `n` sessions of the database of `db` wait for a lock.
+async fn waiting(db: &tokio_postgres::Client, n: i64) {
+    let end = std::time::Instant::now() + std::time::Duration::from_mins(1);
+    loop {
+        let now: i64 = db
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        if now == n {
+            return;
+        }
+        assert!(std::time::Instant::now() < end, "{now} wait, and not {n}");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
 }
 
@@ -1625,6 +1691,22 @@ async fn a_new_use_of_a_slug_has_nothing_of_the_last() {
         )
         .await
         .unwrap();
+    // A name one of its accounts released, which nobody there may have again (19 §2.3).
+    let secret = triplespace_accounts::Secret::derive(&on.provisioner.key.to_bytes());
+    let ada = scatter_actors::UserName::normalize("Ada");
+    let release = async || {
+        triplespace_accounts::tombstones::reserve(&on.db, &secret, "beta", &ada, None)
+            .await
+            .unwrap();
+    };
+    let reserved = async || {
+        triplespace_accounts::tombstones::held(&on.db, &secret, "beta", &ada)
+            .await
+            .unwrap()
+            .is_some()
+    };
+    release().await;
+    assert!(reserved().await);
     // Dumps of its: one that says what it saw, and one from before dumps did.
     let dumps = on.dir.join("dumps");
     let dump = |name: &str, partition: Option<u64>| {
@@ -1752,6 +1834,24 @@ async fn a_new_use_of_a_slug_has_nothing_of_the_last() {
         panic!("it waits for nothing now");
     };
     assert_eq!(created.entry.host_use, 2);
+    // Its accounts may have a name that one of the former wiki's released, and not one of
+    // its own; the first wiki's hashes are made with the slug, as they always were.
+    assert!(!reserved().await, "by the wiki before it");
+    release().await;
+    assert!(reserved().await);
+    let hashes: Vec<String> = on
+        .db
+        .query(
+            "SELECT name_hmac FROM private.name_tombstone ORDER BY released",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let under = |what: &str| triplespace_accounts::tombstones::key(&secret, what, &ada);
+    assert_eq!(hashes, [under("beta"), under(&created.entry.issuer)]);
     let left = on
         .db
         .query_one(
@@ -1808,6 +1908,509 @@ async fn a_new_use_of_a_slug_has_nothing_of_the_last() {
             .await
             .unwrap()
     );
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// Gives each account of `keys` a row in every table of `private` that holds an account's
+/// key: on the tenant `slug`, in those that say one.
+async fn give_private_rows(db: &tokio_postgres::Client, slug: &str, keys: &[&str]) {
+    for key in keys {
+        for (table, columns, values) in [
+            ("api_key", "key_id, label, hash", "$1 || '/k', 'a key', 'x'"),
+            ("preference", "key, value", "'skin', '1'"),
+            ("watch", "target_kind, target_id", "1, '7'"),
+            (
+                "inbox",
+                "partition, \"offset\", reason, published",
+                "0, 1, 'watch', now()",
+            ),
+            ("inbox_state", "seen_at", "now()"),
+            ("password", "hash", "'x'"),
+            (
+                "email",
+                "address, address_key",
+                "'a@b.example', $1 || '@b.example'",
+            ),
+            (
+                "session",
+                "id, tenant, expires",
+                "gen_random_uuid()::text, '{slug}', now() + interval '1 day'",
+            ),
+            (
+                "tenant_invitation",
+                "tenant, code_hash, expires, created_by",
+                "'{slug}', sha256(convert_to($1, 'UTF8')), now() + interval '1 day', 'x'",
+            ),
+            (
+                "autoblock",
+                "id, tenant, address, expires",
+                "floor(random() * 1e15), '{slug}', '192.0.2.1', now() + interval '1 day'",
+            ),
+            (
+                "binding",
+                "tenant, issuer, subject, partition, \"offset\"",
+                "'{slug}', 'wikimedia-central', $1, 0, 0",
+            ),
+        ] {
+            let column = match table {
+                "email" => "login",
+                "binding" => "holder",
+                _ => "actor_key",
+            };
+            let values = values.replace("{slug}", slug);
+            db.execute(
+                &format!("INSERT INTO private.{table} ({column}, {columns}) VALUES ($1, {values})"),
+                &[key],
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{table}: {e:?}"));
+        }
+    }
+}
+
+/// Gives the tenant `slug` rows in `private` that say it and no account.
+async fn give_tenant_rows(db: &tokio_postgres::Client, slug: &str) {
+    db.batch_execute(&format!(
+        "INSERT INTO private.rate_event (tenant, class, key) VALUES ('{slug}', 'login', 'k');
+         INSERT INTO private.challenge_spent (tenant, mac, expires)
+         VALUES ('{slug}', 'm', now() + interval '1 day');
+         INSERT INTO private.oauth_flow
+                (state_hash, tenant, session, issuer, purpose, door, verifier, expires)
+         VALUES (gen_random_uuid()::text, '{slug}', 's', 'i', 'login', 'site', 'v',
+                 now() + interval '1 day')"
+    ))
+    .await
+    .unwrap();
+}
+
+/// The tables of `private` with rows that say the tenant `slug`, and how many.
+async fn private_on(db: &tokio_postgres::Client, slug: &str) -> Vec<(String, i64)> {
+    let mut found = Vec::new();
+    for table in db
+        .query(
+            "SELECT c.table_name::text FROM information_schema.columns c
+              WHERE c.table_schema = 'private' AND c.column_name = 'tenant' ORDER BY 1",
+            &[],
+        )
+        .await
+        .unwrap()
+    {
+        let table: String = table.get(0);
+        let n: i64 = db
+            .query_one(
+                &format!("SELECT count(*) FROM private.{table} WHERE tenant = $1"),
+                &[&slug],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        if n > 0 {
+            found.push((table, n));
+        }
+    }
+    found
+}
+
+/// Every value in a text column of `private` that is a key under `issuer`, with its place.
+async fn private_of(db: &tokio_postgres::Client, issuer: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for column in db
+        .query(
+            "SELECT quote_ident(c.table_name) || '.' || quote_ident(c.column_name),
+                    format('SELECT %2$I FROM private.%1$I WHERE %2$I LIKE $1 ORDER BY 1',
+                           c.table_name, c.column_name)
+             FROM information_schema.columns c
+             WHERE c.table_schema = 'private' AND c.data_type = 'text' ORDER BY 1",
+            &[],
+        )
+        .await
+        .unwrap()
+    {
+        let (place, sql): (String, String) = (column.get(0), column.get(1));
+        for row in db.query(&sql, &[&format!("{issuer}:%")]).await.unwrap() {
+            found.push((place.clone(), row.get(0)));
+        }
+    }
+    found
+}
+
+/// The erasure of a tenant takes what its accounts have in `private`, found by their keys
+/// where a table names no tenant, and nothing of another's (08 §6.6; 0111 §10, A8). What an
+/// erasure of before left goes as well: when the provisioner begins, when `triplespace
+/// migrate` runs, and when another tenant takes the slug.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn an_erasure_takes_its_accounts_private_rows() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tsaccountrows_test").await;
+    let beta = format!("https://{BETA}");
+    on.created("beta", &beta, None).await;
+    on.created("gamma", "https://gamma.example", None).await;
+    let issuer = common::issuer_of(&on.db, "beta").await.unwrap();
+    let gamma = common::issuer_of(&on.db, "gamma").await.unwrap();
+    let farm = common::farm_of(&on.db).await.unwrap().code;
+    let owned = [format!("{issuer}:1"), format!("{issuer}:22")];
+    let owned = owned.each_ref().map(String::as_str);
+    // Another tenant's, the farm's, a login's, which was used on beta as well, and keys
+    // that only look like beta's: none of them is.
+    let others = [
+        format!("{gamma}:1"),
+        on.owner.clone(),
+        format!("{farm}:1"),
+        "700001".to_owned(),
+        format!("{issuer}x:1"),
+        format!("x{issuer}:1"),
+    ];
+    let others = others.each_ref().map(String::as_str);
+    give_private_rows(&on.db, "beta", &owned).await;
+    give_private_rows(&on.db, "alpha", &others).await;
+    // A login's own rows, each found by a number.
+    on.db
+        .batch_execute(
+            "INSERT INTO private.login (id, name, name_key, partition, \"offset\")
+             VALUES (700001, 'Betty', 'betty', 0, 0);
+             INSERT INTO private.password (login, hash) VALUES (700001, 'x')",
+        )
+        .await
+        .unwrap();
+    // Each table that holds an account's key, and nothing says it is another's.
+    let tables = triplespace_db::stores::of_accounts().unwrap();
+    let places: Vec<String> = tables.iter().map(|(t, c)| format!("{t}.{c}")).collect();
+    let given = private_of(&on.db, &issuer).await;
+    for place in &places {
+        assert!(
+            owned
+                .iter()
+                .all(|k| given.contains(&(place.clone(), (*k).to_owned()))),
+            "{place}: give_private_rows gives every table of accounts a row"
+        );
+    }
+    let of_others = async || {
+        let mut rows = Vec::new();
+        for (table, column) in &tables {
+            let kept: i64 = on
+                .db
+                .query_one(
+                    &format!("SELECT count(*) FROM private.{table} WHERE {column} = ANY($1)"),
+                    &[&others.as_slice()],
+                )
+                .await
+                .unwrap()
+                .get(0);
+            rows.push((table.clone(), kept));
+        }
+        let logins: i64 = on
+            .db
+            .query_one(
+                "SELECT (SELECT count(*) FROM private.login) +
+                        (SELECT count(*) FROM private.password WHERE login IS NOT NULL)",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        rows.push(("logins".into(), logins));
+        rows
+    };
+    let before = of_others().await;
+    let nothing: Vec<(String, String)> = Vec::new();
+
+    let erased = on.erase("beta").await;
+    assert_eq!(private_of(&on.db, &issuer).await, nothing);
+    assert_eq!(of_others().await, before);
+
+    // What the erasure of an earlier version left, or a request it overtook wrote after it.
+    give_private_rows(&on.db, "beta", &owned).await;
+    on.provisioner.begin().await.unwrap();
+    assert_eq!(private_of(&on.db, &issuer).await, nothing, "begun");
+    give_private_rows(&on.db, "beta", &owned).await;
+    let migrate = async || {
+        triplespace_cli::status::migrate(triplespace_cli::status::Database {
+            database: on.database.clone(),
+        })
+        .await
+    };
+    migrate().await.unwrap();
+    assert_eq!(private_of(&on.db, &issuer).await, nothing, "migrated");
+
+    // A new tenant with the slug has an issuer code of its own, and keeps its accounts'.
+    give_private_rows(&on.db, "beta", &owned).await;
+    on.created("beta", &beta, Some(&[erased])).await;
+    assert_eq!(private_of(&on.db, &issuer).await, nothing, "taken again");
+    let next = common::issuer_of(&on.db, "beta").await.unwrap();
+    let key = format!("{next}:1");
+    give_private_rows(&on.db, "beta", &[&key]).await;
+    give_private_rows(&on.db, "beta", &owned).await;
+    on.provisioner.begin().await.unwrap();
+    assert_eq!(private_of(&on.db, &issuer).await, nothing, "and begun");
+    let rows = private_of(&on.db, &next).await;
+    assert!(
+        places
+            .iter()
+            .all(|p| rows.contains(&(p.clone(), key.clone()))),
+        "{rows:?}"
+    );
+    assert_eq!(of_others().await, before);
+
+    // Nor does a record of a tenant that cannot be read fail the migrations, which are
+    // applied: what it stops is the deletion, which the next run does.
+    give_private_rows(&on.db, "beta", &owned).await;
+    let whole = on
+        .db
+        .query_one(
+            "SELECT body, \"offset\" FROM log.record
+              WHERE partition = 0 AND key = 'tenant:gamma' ORDER BY \"offset\" LIMIT 1",
+            &[],
+        )
+        .await
+        .unwrap();
+    let body = async |body: &[u8]| {
+        on.db
+            .batch_execute("ALTER TABLE log.record DISABLE TRIGGER append_only_update")
+            .await
+            .unwrap();
+        on.db
+            .execute(
+                "UPDATE log.record SET body = $1 WHERE partition = 0 AND \"offset\" = $2",
+                &[&body, &whole.get::<_, i64>(1)],
+            )
+            .await
+            .unwrap();
+        on.db
+            .batch_execute("ALTER TABLE log.record ENABLE TRIGGER append_only_update")
+            .await
+            .unwrap();
+    };
+    body(&[0, 255, 0]).await;
+    migrate().await.expect("the migrations are applied");
+    assert_ne!(private_of(&on.db, &issuer).await, nothing);
+    body(whole.get(0)).await;
+    migrate().await.unwrap();
+    assert_eq!(private_of(&on.db, &issuer).await, nothing, "and mended");
+    assert_eq!(of_others().await, before);
+
+    // A provisioner that was not given the accounts service's login leaves what it would
+    // need it for waiting, and carries out the rest.
+    let erased = on.erase("beta").await;
+    let without = Provisioner {
+        accounts_database: on.provisioner.database.clone(),
+        ..on.provisioner.clone()
+    };
+    let refused = format!("{:#}", without.begin().await.unwrap_err());
+    assert!(refused.contains("--accounts-database"), "{refused}");
+    file_act(&on.database, &on.owner, act::DELETE, "gamma", None).await;
+    for a in [
+        ask("delta", "delta.example", Some(&on.owner)),
+        Ask {
+            new_use: Some(vec![erased]),
+            ..ask("beta", BETA, None)
+        },
+        ask("epsilon", "epsilon.example", None),
+    ] {
+        file(&on.database, &on.owner, &a, None).await.unwrap();
+    }
+    let waits = |why: &str| why.contains("--accounts-database");
+    let done = without.pass().await.unwrap();
+    assert!(
+        matches!(
+            &done[..],
+            [
+                (_, Outcome::Carried(act)),
+                (_, Outcome::Waits(no_login)),
+                (_, Outcome::Waits(used)),
+                (_, Outcome::Created(_)),
+            ] if act == "delete" && waits(no_login) && waits(used)
+        ),
+        "{done:?}"
+    );
+    assert_eq!(on.projected("gamma").await["status"], "deleted");
+    assert_eq!(
+        on.projected("epsilon").await["base"],
+        "https://epsilon.example"
+    );
+    assert_eq!(of_others().await, before);
+    let done = without.pass().await.unwrap();
+    assert!(
+        matches!(&done[..], [(_, Outcome::Waits(_)), (_, Outcome::Waits(_))]),
+        "{done:?}"
+    );
+    let done = on.provisioner.pass().await.unwrap();
+    assert!(
+        matches!(
+            &done[..],
+            [(_, Outcome::Refused(code, _)), (_, Outcome::Created(_)), (gone, Outcome::Erased)]
+                if code == "ts-owner-no-login" && gone == "gamma"
+        ),
+        "{done:?}"
+    );
+    assert_eq!(private_of(&on.db, &gamma).await, nothing);
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// 08 §6.6; 0111 A8: what the members of a tenant write while it is erased, after the first
+/// deletion of their private rows and before the server drops the tenant, goes with it; what
+/// a longer request writes goes when the provisioner looks next, and what a backup brings
+/// back goes as it is restored. None of it is looked for under the slug once another tenant
+/// has that.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn what_is_written_as_a_tenant_is_erased_goes_too() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tslaterows_test").await;
+    let beta = format!("https://{BETA}");
+    on.created("beta", &beta, None).await;
+    let issuer = common::issuer_of(&on.db, "beta").await.unwrap();
+    let member = format!("{issuer}:22");
+    let (nothing, nowhere) = (Vec::<(String, String)>::new(), Vec::<(String, i64)>::new());
+    // A farm account's session there says no key of the tenant's.
+    let of_farm = format!("{}:7", common::farm_of(&on.db).await.unwrap().code);
+    let write = async || {
+        give_private_rows(&on.db, "beta", &[&member]).await;
+        give_tenant_rows(&on.db, "beta").await;
+        on.db
+            .execute(
+                "INSERT INTO private.session (id, tenant, actor_key, expires)
+                 VALUES (gen_random_uuid()::text, 'beta', $1, now() + interval '1 day')",
+                &[&of_farm],
+            )
+            .await
+            .unwrap();
+    };
+    write().await;
+    assert_eq!(private_on(&on.db, "beta").await.len(), 7);
+
+    // The erasing transaction deletes the tenant's rows of `view`, and waits for this one:
+    // `private` is emptied by then, and nothing says yet that the tenant is erased.
+    on.db
+        .batch_execute(
+            "INSERT INTO view.registry (tenant, kind, code, config, \"offset\")
+             VALUES ('beta', 'setting', 'the.gate', '{}', 0)",
+        )
+        .await
+        .unwrap();
+    let gate = common::connect(&on.database).await.unwrap();
+    gate.batch_execute(
+        "BEGIN; SELECT FROM view.registry WHERE tenant = 'beta' AND code = 'the.gate' FOR UPDATE",
+    )
+    .await
+    .unwrap();
+    file_act(&on.database, &on.owner, act::DELETE, "beta", None).await;
+    let (done, ()) = tokio::join!(on.provisioner.pass(), async {
+        on.waiting(1).await;
+        assert_eq!(private_of(&on.db, &issuer).await, nothing);
+        assert_eq!(private_on(&on.db, "beta").await, nowhere);
+        write().await;
+        gate.batch_execute("COMMIT").await.unwrap();
+    });
+    let done = done.unwrap();
+    assert!(matches!(&done[..], [_, (_, Outcome::Erased)]), "{done:?}");
+    assert_eq!(private_of(&on.db, &issuer).await, nothing);
+    assert_eq!(private_on(&on.db, "beta").await, nowhere);
+
+    // A request that took longer.
+    write().await;
+    assert!(on.provisioner.pass().await.unwrap().is_empty());
+    assert_eq!(private_of(&on.db, &issuer).await, nothing, "looked again");
+    assert_eq!(private_on(&on.db, "beta").await, nowhere, "looked again");
+
+    // A backup made before that look, or by a version that had no such look.
+    write().await;
+    let (database, restored) = on.restored_whole("tslaterows_to").await;
+    let there = common::connect(&database).await.unwrap();
+    assert_eq!(private_of(&there, &issuer).await, nothing, "restored");
+    assert_eq!(private_on(&there, "beta").await, nowhere, "restored");
+    assert_eq!(restored.forgotten, 15, "{restored:?}");
+
+    // Another tenant has the slug: what says that and no account of the former is its own,
+    // also while a rebuild that replays the registry has the slug erased.
+    let erased = on.erasure_of("beta").await;
+    on.created("beta", &beta, Some(&[erased])).await;
+    let next = common::issuer_of(&on.db, "beta").await.unwrap();
+    give_private_rows(&on.db, "beta", &[&format!("{next}:1")]).await;
+    give_tenant_rows(&on.db, "beta").await;
+    let (keys, rows) = (
+        private_of(&on.db, &next).await,
+        private_on(&on.db, "beta").await,
+    );
+    give_private_rows(&on.db, "beta", &[&member]).await;
+    on.lag("beta", &serde_json::json!({"status": "erased"}))
+        .await;
+    on.provisioner.pass().await.unwrap();
+    on.provisioner.begin().await.unwrap();
+    assert_eq!(private_of(&on.db, &issuer).await, nothing, "taken again");
+    assert_eq!(private_of(&on.db, &next).await, keys);
+    assert_eq!(private_on(&on.db, "beta").await, rows);
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// 03 §1.4; 0013 A142: what migrates a database, restores into it or makes an instance in it
+/// does so one after the other. Those that come while a restore is at work wait for it, and
+/// then find the instance it made.
+#[tokio::test]
+async fn a_restore_has_its_database_to_itself() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tsrestoredalone_from").await;
+    let bundle = on.backup("bundle").await;
+    let database = fresh_database("tsrestoredalone_test").await;
+    let gate = common::connect(&database).await.unwrap();
+    triplespace_db::migrate::alone(&gate, &mut triplespace_db::migrate::Beside::default())
+        .await
+        .unwrap();
+    let restore = restore::Restore {
+        database: database.clone(),
+        bundle,
+        shares: vec![],
+        without_private: true,
+        blob_dir: None,
+        without_blobs: false,
+        accept_lost: false,
+    };
+    let create = instance::Create {
+        database: database.clone(),
+        key_file: on.key_file.clone(),
+        farm_slug: "acme".into(),
+        farm_base: None,
+        tenancy: "isolated".into(),
+        tenant: "alpha".into(),
+        base: format!("https://{ALPHA}"),
+        name: None,
+        providers: vec![],
+        adopt: None,
+        owner: None,
+        owner_name: "Owner".into(),
+        owner_password_file: None,
+    };
+    let migrate = triplespace_cli::status::Database {
+        database: database.clone(),
+    };
+    let (restored, migrated, created, ()) = tokio::join!(
+        restore::restore(&restore),
+        async {
+            waiting(&gate, 1).await;
+            triplespace_cli::status::migrate(migrate).await
+        },
+        async {
+            waiting(&gate, 2).await;
+            instance::run(create).await
+        },
+        async {
+            waiting(&gate, 3).await;
+            triplespace_db::migrate::release(&gate).await.unwrap();
+        }
+    );
+    restored.expect("the restore, which was first");
+    migrated.expect("the migrations, which were made");
+    let refused = format!("{:#}", created.expect_err("there is an instance"));
+    assert!(refused.contains("already holds an instance"), "{refused}");
     let _ = std::fs::remove_dir_all(&on.dir);
 }
 

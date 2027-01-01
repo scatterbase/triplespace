@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use triplespace_api_action::App;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
+use triplespace_projections::common::indexable;
 use triplespace_projections::read::iso8601;
 
 use crate::entity_route::{error, internal};
@@ -281,7 +282,8 @@ pub async fn fetch(
         let Some(id) = id.as_str() else {
             return error(StatusCode::BAD_REQUEST, "badbody", "an ID is a string");
         };
-        match upstream_id(registry, provider, id) {
+        // One that the queue could not hold is no entity's (03 §4.3).
+        match upstream_id(registry, provider, id).filter(|u| indexable(&[u])) {
             Some(u) => upstream.push(u),
             None => {
                 return error(

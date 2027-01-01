@@ -110,7 +110,13 @@ async fn assign_ids<S: IngestStore>(
                 .ok_or_else(|| {
                     IngestError::Adapter(format!("line {}: a create-or-add has `match`", op.line))
                 })?;
-            match store.find_match(cx, tenant, &key).await? {
+            // A line with a null character is rejected, and no store has what it names.
+            let found = if crate::null::holds(&key) {
+                None
+            } else {
+                store.find_match(cx, tenant, &key).await?
+            };
+            match found {
                 Some(found) => Resolution::Matched(found),
                 None => Resolution::Minted(mint_entity_id(store, cx, tenant, &entity_type).await?),
             }
@@ -268,7 +274,12 @@ async fn prepare<S: IngestStore>(
     let (ids, resolutions) = assign_ids(store, cx, tenant, batch).await?;
     let mut typed: Vec<(usize, Result<Operation, String>)> = Vec::new();
     for op in &batch.ops {
-        typed.push((op.line, op.typed().map_err(|e| e.to_string())));
+        let read = if crate::null::holds(&op.value) {
+            Err(crate::null::REASON.to_string())
+        } else {
+            op.typed().map_err(|e| e.to_string())
+        };
+        typed.push((op.line, read));
     }
     let ok: Vec<Operation> = typed
         .iter()

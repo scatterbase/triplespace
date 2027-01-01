@@ -137,7 +137,9 @@ pub(crate) async fn relink(
                 .map(|(id, _)| id.clone()),
         );
         let source = format!("{property}={key}");
-        let links = links_of_value(&holders);
+        let mut links = links_of_value(&holders);
+        // A link that no index can hold is none (03 §4.3).
+        links.retain(|(a, b)| crate::common::indexable(&[a, b, &source]));
         let before: Vec<(String, String)> = cx
             .query(
                 "SELECT a, b FROM view.link

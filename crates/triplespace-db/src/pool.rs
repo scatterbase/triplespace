@@ -25,6 +25,37 @@ pub enum PoolError {
     Build(String),
 }
 
+/// The connection string `url`, with the program's name for its connections where it gives
+/// none (`application_name`): `triplespace-server`, or `triplespace` and the command. Postgres
+/// shows it beside every connection, and what waits for one names it by that
+/// ([`crate::migrate`]; 0013 A142).
+///
+/// # Errors
+///
+/// It does not parse.
+pub fn config(url: &str) -> Result<tokio_postgres::Config, tokio_postgres::Error> {
+    let mut config: tokio_postgres::Config = url.parse()?;
+    if config.get_application_name().is_none() {
+        config.application_name(name_of(std::env::args_os().take(2)));
+    }
+    Ok(config)
+}
+
+/// The name a program gives its connections, from how it was called: its own, and its first
+/// argument where that is a command and not an option or a value.
+fn name_of(mut called: impl Iterator<Item = std::ffi::OsString>) -> String {
+    let program = called.next().unwrap_or_default();
+    let program = std::path::Path::new(&program)
+        .file_stem()
+        .map_or_else(|| "triplespace".into(), |n| n.to_string_lossy());
+    let command = called.next().and_then(|a| a.into_string().ok());
+    let command = command.filter(|a| {
+        a.starts_with(|c: char| c.is_ascii_lowercase())
+            && a.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+    });
+    command.map_or_else(|| program.to_string(), |c| format!("{program} {c}"))
+}
+
 /// Whether connections to `config` go over TLS (0033 A25): when its `sslmode` is `require`.
 /// `disable` and `prefer`, `tokio-postgres`'s default, connect in plaintext as before, so a
 /// local server, or one behind a TLS-terminating proxy, is unaffected.
@@ -54,7 +85,7 @@ pub const WAIT: Duration = Duration::from_secs(30);
 /// recycled; over TLS when the URL says `sslmode=require` ([`wants_tls`]). A caller waits
 /// at most [`WAIT`] for a connection.
 pub fn pool(url: &str, size: usize) -> Result<Pool, PoolError> {
-    let config: tokio_postgres::Config = url.parse()?;
+    let config = config(url)?;
     let manager_config = ManagerConfig {
         recycling_method: RecyclingMethod::Fast,
     };
@@ -248,6 +279,34 @@ mod tests {
         assert!(wants_tls(&parse(
             "postgres://u@db.example/db?sslmode=require"
         )));
+    }
+
+    // 03 §1.4; 0013 A142: what waits for a connection can say whose it is.
+    #[test]
+    fn a_connection_says_whose_it_is() {
+        let named = |url: &str| {
+            config(url)
+                .unwrap()
+                .get_application_name()
+                .map(str::to_owned)
+        };
+        let given = named("postgresql://h/db?application_name=mine");
+        assert_eq!(given.as_deref(), Some("mine"));
+        assert!(named("postgresql://h/db").is_some_and(|n| n.starts_with("triplespace")));
+        let name = |called: &[&str]| name_of(called.iter().map(std::ffi::OsString::from));
+        assert_eq!(
+            name(&["/opt/bin/triplespace", "provision", "--once"]),
+            "triplespace provision"
+        );
+        assert_eq!(
+            name(&["triplespace-server", "--config", "x"]),
+            "triplespace-server"
+        );
+        assert_eq!(
+            name(&["triplespace", "postgresql://u:p@h/db"]),
+            "triplespace"
+        );
+        assert_eq!(name(&[]), "triplespace");
     }
 
     // 0033 A25: the connector builds with the aws-lc-rs provider and the platform verifier.

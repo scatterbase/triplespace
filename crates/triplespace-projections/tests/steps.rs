@@ -15,16 +15,19 @@ use scatter_log::header::CONFIG_PARTITION;
 use scatter_log::registry::{
     Export, GraphRegistry, History, Integrity, KeyEntry, PAYLOAD_CONFIG, Scope,
 };
-use scatter_log::store::{Draft, LogStore};
+use scatter_log::store::{Draft, LogStore, Slot};
 use scatter_log::tree::Segments;
 use scatter_log_postgres::{PartitionInfo, PgLog, log};
 use scatter_projection::{Consumer, Pipeline, Worker};
 use serde_json::json;
 use tokio_postgres::{Client, Config, NoTls};
+use triplespace_projections::acl_read::Hidden;
 use triplespace_projections::common::{
     PAYLOAD_CHANGESET, PAYLOAD_KEYED_SURROGATE, PAYLOAD_LOGEVENT,
 };
+use triplespace_projections::queries::entities::hits;
 use triplespace_projections::refs::RefCountConsumer;
+use triplespace_projections::revision_state;
 use triplespace_projections::{Farm, PgBackend, milestone_pipeline};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -719,7 +722,7 @@ async fn steps_two_to_five_project_and_rebuild() {
         }
     }
     // Without the state rows, the readers fold (0083 A1).
-    revision_state_fallback(store.client()).await;
+    Box::pin(revision_state_fallback(store.client())).await;
 
     // A key with no graph_state row is seeded from its earlier records on its next edit,
     // so the state is whole without a rebuild (0083 A1).
@@ -1390,6 +1393,420 @@ async fn references_are_indexed_and_counted() {
     let client = store.into_inner();
     assert!(sorted(&client, refs).await.is_empty());
     assert!(sorted(&client, counts).await.is_empty());
+}
+
+// 01 §3.5; 03 §6.2: a log that took a null character before the log refused one keeps it,
+// and every projection passes its record, which it reads with U+FFFD in its place: the next
+// edit is composed, a state stored by an earlier release among what it is composed from, and
+// a rebuild leaves the same rows.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_null_character_the_log_holds_stops_no_projection() {
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let client = seed(client).await;
+    let p = pipeline();
+    let mut store = PgLog::new(client);
+    for partition in ALL {
+        p.catch_up(&backend, &store, partition, 2).await.unwrap();
+    }
+    let claim = string_statement(
+        "P1",
+        "c\0c",
+        "Q6$00000000-0000-0000-0000-000000000068",
+        "string",
+    );
+    let id = string_statement(
+        "P2",
+        "i\0d",
+        "Q6$00000000-0000-0000-0000-000000000069",
+        "external-id",
+    );
+    let content = json!({"op": "add", "id": "Q6", "labels": {"de": "a\0b"},
+        "aliases": {"de": ["x\0y"]}, "claims": {"P1": [claim], "P2": [id]}});
+    let mut old = draft(PAYLOAD_CHANGESET, "Q6", &content, None, Some(6));
+    old.revid = Some(902);
+    old.body = Body::core(
+        &Value::from_json(&content),
+        &Value::text("why\0"),
+        &Value::map(vec![(Value::text("actor"), Value::text("local:\0"))]),
+    )
+    .unwrap();
+    // As a restore brings it back, and as the append that an earlier release made left it.
+    let at = store.head(LOCAL).await.unwrap().size;
+    let refused = store.append(LOCAL, old.clone()).await.unwrap_err();
+    assert!(refused.to_string().contains("U+0000"), "{refused}");
+    store
+        .append_slot(LOCAL, Slot::Record(old.seal(LOCAL, at)))
+        .await
+        .unwrap();
+    p.catch_up(&backend, &store, LOCAL, 2).await.unwrap();
+    let holding =
+        "SELECT entity_id FROM view.graph_state WHERE position('\\\\u0000'::bytea IN state) > 0";
+    {
+        let client = store.client();
+        let terms = "SELECT kind || '|' || text FROM view.term
+                     WHERE tenant = 'librarybase' AND entity_id = 'Q6' AND lang = 'de'";
+        assert_eq!(
+            sorted(client, terms).await,
+            ["1|a\u{fffd}b", "3|x\u{fffd}y"]
+        );
+        let comments = "SELECT comment FROM view.activity WHERE revid = 902";
+        assert_eq!(sorted(client, comments).await, ["why\u{fffd}"]);
+        let keys =
+            "SELECT value_key FROM view.identifier WHERE entity_id = 'Q6' AND property = 'P2'";
+        let keys = sorted(client, keys).await;
+        assert!(keys.iter().any(|k| k.ends_with("i\u{fffd}d")), "{keys:?}");
+        // What an earlier release stored of it: the character itself, escaped.
+        for table in ["graph_state", "entity_revision"] {
+            let state =
+                format!("SELECT state, \"offset\" FROM view.{table} WHERE entity_id = 'Q6'");
+            for row in client.query(&state, &[]).await.unwrap() {
+                let (state, offset): (Vec<u8>, i64) = (row.get(0), row.get(1));
+                let text = String::from_utf8(state).unwrap();
+                let was = text.replace('\u{fffd}', "\\u0000").into_bytes();
+                let update = format!(
+                    "UPDATE view.{table} SET state = $1 WHERE entity_id = 'Q6' AND \"offset\" = $2"
+                );
+                client.execute(&update, &[&was, &offset]).await.unwrap();
+            }
+        }
+        let held = sorted(client, holding).await;
+        assert!(held.contains(&"Q6".to_string()), "{held:?}");
+    }
+    let mut next = draft(
+        PAYLOAD_CHANGESET,
+        "Q6",
+        &json!({"op": "add", "id": "Q6", "labels": {"fr": "six"}}),
+        None,
+        Some(6),
+    );
+    next.revid = Some(903);
+    store.append(LOCAL, next).await.unwrap();
+    p.catch_up(&backend, &store, LOCAL, 2).await.unwrap();
+    assert!(sorted(store.client(), holding).await.is_empty());
+    // The states of the revisions are left as they were, and read as what the rebuild writes.
+    let states = async |client: &Client| {
+        let rows = client
+            .query(
+                "SELECT revid, state FROM view.entity_revision WHERE state IS NOT NULL ORDER BY 1",
+                &[],
+            )
+            .await
+            .unwrap();
+        rows.iter()
+            .map(|r| {
+                let state = revision_state::decode(r.get(1)).unwrap();
+                (r.get::<_, i64>(0), revision_state::encode(&state))
+            })
+            .collect::<Vec<_>>()
+    };
+    let rest = |rows: Vec<String>| {
+        let old = |r: &String| !r.starts_with("(librarybase,90");
+        rows.into_iter().filter(old).collect::<Vec<_>>()
+    };
+    let (read, live) = (
+        states(store.client()).await,
+        rest(snapshot(store.client()).await),
+    );
+    p.rebuild(&backend, &store, &ALL, 3).await.unwrap();
+    assert_eq!(states(store.client()).await, read);
+    assert_eq!(rest(snapshot(store.client()).await), live);
+}
+
+/// `n` digits that do not compress: an index takes more of a text that does.
+fn digits(seed: u64, n: usize) -> String {
+    let mut x = seed;
+    let mut next = || {
+        x = x
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695);
+        char::from(b'1' + u8::try_from((x >> 33) % 9).unwrap())
+    };
+    (0..n).map(|_| next()).collect()
+}
+
+// 03 §4.3: a value that a record holds and an index cannot is in no row whole, so that it
+// stops neither composition nor a rebuild: a label's row has the start of it, and a code no
+// language has, and an identifier and an entity ID over the limit, have none. What is under
+// the limit by itself and over it beside what else the index holds has none either.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_value_no_index_can_hold_stops_no_projection() {
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let client = seed(client).await;
+    more_partitions(&client).await;
+    // The stream of updates is on, so composition queues what it writes.
+    let on = "INSERT INTO ops.tenant_epoch (tenant, rendering_version)
+              VALUES ('librarybase', 1), ('', 1)";
+    client.execute(on, &[]).await.unwrap();
+    let (text, wide) = (digits(1, 20_000), "\u{23a}".repeat(4_000));
+    let mut n = 0;
+    let mut sid = || {
+        n += 1;
+        format!("Q6$00000000-0000-0000-0000-0000000001{n:02}")
+    };
+    let item = |id: &str| {
+        json!({"snaktype": "value", "property": "P7", "datatype": "wikibase-item",
+            "datavalue": {"value": {"entity-type": "item", "id": id}, "type": "wikibase-entityid"}})
+    };
+    // Each ID over the limit by itself, and then under it, where only what is beside it in
+    // the index puts the two over.
+    let mut claims = json!({"P2": [string_statement("P2", &text, &sid(), "external-id")],
+        "P7": [item_statement("P7", "XDQ10", &sid())]});
+    for (start, size) in [(10, 5_000), (20, 1_990)] {
+        let id = |prefix: &str, n: u64| format!("{prefix}{}", digits(start + n, size));
+        let mut foreign = item_statement("P7", &id("WDQ", 1), &sid());
+        foreign["qualifiers"] = json!({"P7": [item(&id("WDQ", 2))]});
+        foreign["references"] = json!([{"snaks": {"P7": [item(&id("WDQ", 3))]}}]);
+        let local = item_statement("P7", &id("Q", 4), &sid());
+        let unit = format!("http://www.wikidata.org/entity/{}", id("Q", 5));
+        let quantity = json!({"type": "statement", "rank": "normal", "id": sid(),
+            "mainsnak": {"snaktype": "value", "property": "P10", "datatype": "quantity",
+                "datavalue": {"type": "quantity", "value": {"amount": "+1", "unit": unit}}}});
+        let (used, named) = (id("WDP", 6), id("WDP", 7));
+        let value = string_statement(&used, &digits(start, 1_900), &sid(), "external-id");
+        let none = json!({"type": "statement", "rank": "normal", "id": sid(),
+            "mainsnak": {"snaktype": "novalue", "property": named}});
+        let claims = claims.as_object_mut().unwrap();
+        let of = |p: &str| claims.get(p).and_then(|v| v.as_array().cloned());
+        let (mut items, mut quantities) =
+            (of("P7").unwrap_or_default(), of("P10").unwrap_or_default());
+        items.extend([foreign, local]);
+        quantities.push(quantity);
+        claims.insert("P7".into(), items.into());
+        claims.insert("P10".into(), quantities.into());
+        claims.insert(used, json!([value]));
+        claims.insert(named, json!([none]));
+    }
+    let far = |n: u64| format!("WDQ{}", digits(n, 5_000));
+    let near = |p: &str, n: u64| format!("{p}{}", digits(n, 1_200));
+    // An ID that the tables of an append hold, whose entity the log has.
+    let held = format!("WDQ{}", digits(40, 2_640));
+    let url = |n: u64| format!("https://museum.example/{}", digits(n, 1_970));
+    let site = |n: u64| json!({"museum.example": {"title": "/", "url": url(n)}});
+    let badged = json!({"enwiki": {"title": "Six", "badges": [far(41)]},
+        "museum.example": site(42)["museum.example"]});
+    // A lexeme, a form of one and a sense, as values: the types whose IDs have parts.
+    let part = |n: u64, kind: &str, end: &str| {
+        let id = format!("WDL{}{end}", digits(n, 5_000));
+        json!({"type": "statement", "rank": "normal",
+            "id": format!("M5$00000000-0000-0000-0000-0000000000{n}"),
+            "mainsnak": {"snaktype": "value", "property": "P11", "datatype": format!("wikibase-{kind}"),
+                "datavalue": {"value": {"entity-type": kind, "id": id}, "type": "wikibase-entityid"}}})
+    };
+    let parts = [
+        part(43, "lexeme", ""),
+        part(44, "form", "-F1"),
+        part(45, "sense", "-S1"),
+    ];
+    let media = json!({"type": "mediainfo", "id": "M5", "labels": {"en": label("en", &text)},
+        "statements": {"P11": parts,
+            "P7": [item_statement("P7", &far(47), "M5$00000000-0000-0000-0000-000000000001")]}});
+    // `P7` has an inverse, so each entity it names would get a statement (06 §7); and so has
+    // a property whose ID is over with its inverse's.
+    let inverse = |of: &str, id: &str| {
+        json!({"P12": [{"type": "statement", "rank": "normal",
+            "id": format!("{of}$00000000-0000-0000-0000-000000000001"),
+            "mainsnak": {"snaktype": "value", "property": "P12", "datatype": "wikibase-property",
+                "datavalue": {"value": {"entity-type": "property", "id": id}, "type": "wikibase-entityid"}}}]})
+    };
+    let long = |prefix: &str, n: u64| format!("{prefix}{}", digits(n, 1_400));
+    let (one, other) = (long("P", 60), long("P", 67));
+    let property = |id: &str, claims: serde_json::Value| {
+        json!({"op": "create", "id": id, "entity": {"type": "property", "id": id,
+            "datatype": "wikibase-item", "labels": {"en": label("en", id)}, "claims": claims}})
+    };
+    let edits = [
+        ("P13", 13, property("P13", json!({}))),
+        ("P7", 7, property("P7", inverse("P7", "P13"))),
+        (&other, 14, property(&other, json!({}))),
+        (&one, 15, property(&one, inverse(&one, &other))),
+        (
+            "Q6",
+            6,
+            json!({"op": "add", "id": "Q6", "sitelinks": badged, "claims": claims,
+            "labels": {"de": text, "fr": wide, digits(2, 5_000): "x"}, "descriptions": {"de": text}}),
+        ),
+        (
+            "M5",
+            9,
+            json!({"op": "create", "id": "M5", "entity": media}),
+        ),
+        (
+            &held,
+            10,
+            json!({"op": "add", "id": held, "labels": {"de": "held", digits(61, 100): "held"}, "sitelinks": site(48),
+            "claims": {"P2": [string_statement("P2", "a", &format!("{held}$00000000-0000-0000-0000-000000000001"), "external-id")]}}),
+        ),
+        (
+            "Q6",
+            6,
+            json!({"op": "same-as", "id": "Q6", "ids": ["Q6", far(50)]}),
+        ),
+        (
+            "Q6",
+            6,
+            json!({"op": "different-from", "id": "Q6", "ids": ["Q6", far(51)]}),
+        ),
+        (
+            "P7",
+            7,
+            json!({"op": "equivalent-property", "id": "P7", "ids": ["P7", format!("WDP{}", digits(52, 5_000))]}),
+        ),
+        (
+            "OAW1",
+            11,
+            json!({"op": "same-as", "id": "OAW1", "ids": [near("OAW", 53), near("WDQ", 54)]}),
+        ),
+        (
+            "OAW1",
+            11,
+            json!({"op": "different-from", "id": "OAW1", "ids": [near("OAW", 55), near("WDQ", 56)]}),
+        ),
+        (
+            "Q9",
+            12,
+            json!({"op": "redirect", "from": "Q9", "to": format!("Q{}", digits(57, 5_000))}),
+        ),
+        (
+            "Q9",
+            12,
+            json!({"op": "redirect", "from": "Q9", "to": format!("Q{}", digits(62, 5_000))}),
+        ),
+    ];
+    // What the last record of a key says is taken from it below: what was before it stands.
+    let last = |key: &str| edits.iter().rposition(|(k, ..)| *k == key).unwrap() as u64;
+    let erased = [last("Q6"), last("Q9")];
+    let mut store = PgLog::new(client);
+    let role = json!({"kind": "role", "name": "inverse-property", "properties": ["P12"]});
+    let role = draft(PAYLOAD_CONFIG, "role:inverse-property", &role, None, None);
+    store.append(TENANT_LOG, role).await.unwrap();
+    let links = json!({"links": {"XD": [{"property": "P9", "target": "WD"}]}, "infer": ["WDP356"]});
+    store
+        .append(CONFIG_PARTITION, reconcile(&links))
+        .await
+        .unwrap();
+    let mut first = None;
+    for (revid, (key, page, content)) in (902..).zip(edits) {
+        let mut edit = draft(PAYLOAD_CHANGESET, key, &content, None, Some(page));
+        edit.revid = Some(revid);
+        let at = store.append(LOCAL, edit).await.unwrap();
+        first.get_or_insert(at.offset);
+    }
+    // A mirror's entity whose sitelink, identifier and reference are each over with its ID.
+    let mut whole = site(58);
+    whole["museum.example"]["site"] = json!("museum.example");
+    let mirrored = json!({"type": "item", "id": "XDQ11", "labels": {"en": label("en", &text)},
+        "sitelinks": whole, "claims": {"P7": [
+            item_statement("P7", &far(59), "XDQ11$00000000-0000-0000-0000-000000000001")],
+            "XDP9": [string_statement("XDP9", &format!("Q{}", digits(63, 5_000)),
+                "XDQ11$00000000-0000-0000-0000-000000000009", "external-id")]}});
+    let put = json!({"op": "put", "id": "XDQ11", "entity": mirrored, "upstream": {"revid": 57}, "size": 90});
+    let put = draft(PAYLOAD_CHANGESET, "XDQ11", &put, Some(7), Some(111));
+    store.append(MIRROR, put).await.unwrap();
+    // Two entities that share an identifier, and whose IDs are over together.
+    for (partition, id, page) in [
+        (WIKIDATA, long("WDQ", 64), 142),
+        (MIRROR, long("XDQ", 65), 143),
+    ] {
+        let put = mirror_put(&id, &doi(&id, "10.1/x"), 1, page);
+        store.append(partition, put).await.unwrap();
+    }
+
+    let p = pipeline();
+    let worker = Worker::new().with_all(p.consumers()).unwrap();
+    let all: Vec<u64> = ALL.into_iter().chain([WIKIDATA]).collect();
+    for &partition in &all {
+        p.catch_up(&backend, &store, partition, 2).await.unwrap();
+    }
+    for rebuilt in [false, true] {
+        if rebuilt {
+            p.rebuild(&backend, &store, &all, 3).await.unwrap();
+        }
+        worker.run_until_idle(&backend, 100).await.unwrap();
+        let client = store.client();
+        let terms = "SELECT kind || '|' || octet_length(text) FROM view.term
+                     WHERE tenant = 'librarybase' AND entity_id = 'Q6' AND kind < 3 AND lang <> 'en'";
+        assert_eq!(sorted(client, terms).await, ["1|1500", "1|1500", "2|20000"]);
+        // A database whose locale is plain `C` folds ASCII alone, and has no lower case of `wide`.
+        let folds = "SELECT lower('\u{23a}') = '\u{2c65}'";
+        let folds: bool = client.query_one(folds, &[]).await.unwrap().get(0);
+        let wide = folds.then_some(("fr", &wide));
+        for (lang, label) in wide.into_iter().chain([("de", &text)]) {
+            let (chain, types) = ([lang.to_string()], ["item".to_string()]);
+            let hidden = Hidden::default();
+            let (found, _) = hits(client, TENANT, &hidden, &chain, label, &types, 5, 0)
+                .await
+                .unwrap();
+            let ids: Vec<&str> = found.iter().map(|h| h.id.as_str()).collect();
+            assert_eq!(ids, ["Q6"], "found by its whole label");
+        }
+        let refs =
+            "SELECT count(*) FROM view.entity_ref WHERE source_id = 'Q6' AND target_id = 'P7'";
+        assert_eq!(count(client, refs).await, 1);
+        for (rows, text) in [
+            ("view.identifier", "property || value_key || entity_id"),
+            ("view.entity_ref", "target_id || source_id"),
+            ("view.entity_ref_count", "target_id"),
+            ("view.link", "a || b || source"),
+            ("view.different_from", "a || b"),
+            ("view.projected_statement", "target_id || statement_id"),
+            ("view.retired", "entity_id || coalesce(target, '')"),
+            ("view.activity", "target_id"),
+            ("view.projection_rule", "property || other"),
+            ("ops.entity_fetch", "entity_id"),
+            ("ops.projection_work", "key"),
+        ] {
+            let over = format!("SELECT count(*) FROM {rows} WHERE octet_length({text}) > 2000");
+            assert_eq!(count(client, &over).await, 0, "{rows}");
+        }
+        let projected = "SELECT target_id FROM view.projected_statement";
+        assert_eq!(sorted(client, projected).await, ["XDQ10"]);
+        // A URL of the greatest length a write takes is held beside an ordinary ID.
+        let links = "SELECT entity_id FROM view.sitelink WHERE octet_length(url_key) > 1900";
+        assert_eq!(sorted(client, links).await, ["Q6", "XDQ11"]);
+        let retired = "SELECT entity_id FROM view.retired WHERE target IS NULL";
+        assert_eq!(sorted(client, retired).await, ["Q9"]);
+        let composed = "SELECT count(*) FROM view.entity WHERE octet_length(id) > 2000";
+        assert_eq!(count(client, composed).await, 1);
+    }
+
+    // An erasure writes again what the records before the one it takes said.
+    for n in erased {
+        let at = first.unwrap() + n;
+        let parts = [scatter_log::body::CONTENT];
+        store.erase_parts(LOCAL, at, &parts).await.unwrap();
+        let mut cx = scatter_projection::Backend::begin(&backend).await.unwrap();
+        triplespace_projections::erasure::rederive(&mut cx, TENANT, LOCAL, &[at], 1_000 + n)
+            .await
+            .unwrap();
+        scatter_projection::Backend::commit(&backend, cx)
+            .await
+            .unwrap();
+    }
+    let client = store.client();
+    let retired = "SELECT entity_id FROM view.retired WHERE target IS NULL";
+    assert_eq!(sorted(client, retired).await, ["Q9"]);
+
+    // What a fetched entity names is queued where the queue can hold it.
+    let named = ["Q1".to_string(), digits(66, 5_000)].map(|id| (id.clone(), id));
+    let queued = triplespace_projections::fetch_queue::enqueue_closure(
+        client,
+        "",
+        "wikidata",
+        "mirror/wikidata",
+        &named,
+        1,
+    )
+    .await
+    .unwrap();
+    assert_eq!(queued, 1);
 }
 
 // 04 §4.1–§4.3, §4.11 (0004 §1–3, §10): a tenant's own `same-as` and `different-from`

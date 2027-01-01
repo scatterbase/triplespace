@@ -869,7 +869,7 @@ pub async fn listen(l0: L0, database: String) {
 }
 
 async fn listen_once(l0: &L0, database: &str) -> Result<(), String> {
-    let config: tokio_postgres::Config = database.parse().map_err(|e| format!("{e}"))?;
+    let config = triplespace_db::pool::config(database).map_err(|e| format!("{e}"))?;
     let (client, mut connection) = config
         .connect(tokio_postgres::NoTls)
         .await

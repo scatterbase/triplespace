@@ -229,6 +229,33 @@ pub async fn recorded<C: GenericClient>(
     Ok(None)
 }
 
+/// What the names of the tenant that has `slug` are told from another's by, where nothing is
+/// kept but a hash (19 §2.3; 0111 A8): the slug, for the first tenant that had it, and the
+/// issuer code for a later one, which is another wiki with names of its own. Read from the
+/// log, since the registry holds no earlier tenant, and may be behind ([`recorded`]).
+///
+/// # Errors
+///
+/// The database's, or an undecodable record.
+pub async fn names_under<C: GenericClient>(client: &C, slug: &str) -> Result<String, String> {
+    let key = format!("tenant:{slug}");
+    let records = scatter_log_postgres::log::read_by_key(client.client(), CONFIG_PARTITION, &key)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut issuers = Vec::new();
+    for (_, record) in &records {
+        if let Some(v) = crate::common::content(record)?
+            && let Some(t) = TenantEntry::from_config(slug.to_owned(), &crate::common::to_jsonb(&v))
+        {
+            issuers.push(t.issuer);
+        }
+    }
+    Ok(match (issuers.first(), issuers.last()) {
+        (Some(first), Some(last)) if first != last => last.clone(),
+        _ => slug.to_owned(),
+    })
+}
+
 /// The tenant whose actor keys carry `issuer`, if it is one of this instance's.
 pub async fn by_issuer<C: GenericClient>(
     client: &C,

@@ -13,6 +13,7 @@
 use std::time::SystemTime;
 
 use tokio_postgres::GenericClient;
+use triplespace_projections::common::indexable;
 
 /// Why an entity was queued (03 §4.12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,8 +51,8 @@ impl Reason {
 }
 
 /// Queues `ids`, upstream IDs of the provider or source `provider`, for `tenant` (`""` for
-/// a registry provider), at closure depth 0. An ID already queued keeps its row. Returns
-/// how many were queued now.
+/// a registry provider), at closure depth 0. An ID already queued keeps its row, and one that
+/// the queue's index cannot hold is no entity's (03 §4.3). Returns how many were queued now.
 ///
 /// # Errors
 ///
@@ -63,6 +64,7 @@ pub async fn enqueue<C: GenericClient>(
     ids: &[String],
     reason: Reason,
 ) -> Result<u64, tokio_postgres::Error> {
+    let ids: Vec<&String> = ids.iter().filter(|i| indexable(&[i])).collect();
     if ids.is_empty() {
         return Ok(0);
     }

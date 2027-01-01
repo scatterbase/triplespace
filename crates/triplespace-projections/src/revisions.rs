@@ -185,7 +185,13 @@ pub async fn local_state_at<C: Partitions>(
         return Ok(Some((revision, state)));
     }
     let revisions = local_revisions(client, tenant, id).await?;
-    Ok(fold_to(&revisions, offset))
+    Ok(match fold_to(&revisions, offset) {
+        Some((revision, state)) => Some((
+            revision,
+            revision_state::typed(client, tenant, state).await?,
+        )),
+        None => None,
+    })
 }
 
 /// The state just before and just after one revision, with the revision itself: two
@@ -223,7 +229,14 @@ pub async fn local_change_at<C: Partitions>(
         }
     }
     let revisions = local_revisions(client, tenant, id).await?;
-    Ok(change_at(&revisions, offset))
+    Ok(match change_at(&revisions, offset) {
+        Some(c) => Some(Change {
+            before: revision_state::typed(client, tenant, c.before).await?,
+            after: revision_state::typed(client, tenant, c.after).await?,
+            ..c
+        }),
+        None => None,
+    })
 }
 
 /// A revision with the states on either side of it.

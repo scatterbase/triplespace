@@ -25,6 +25,7 @@ use triplespace_api_action::entity_json::iso8601;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::pages::Site;
 use triplespace_api_action::watching;
+use triplespace_projections::common::indexable;
 
 use crate::acl::{accounts_context as context, ok, refused, write_body};
 use crate::entity_route::error;
@@ -63,15 +64,17 @@ fn holder(ctx: &Ctx, right: &str) -> Result<String, Response> {
     Ok(h)
 }
 
+fn unwatchable(kind: &str, id: &str) -> Response {
+    error(
+        StatusCode::BAD_REQUEST,
+        "bad-target",
+        format!("\"{kind}/{id}\" is not a watchable target"),
+    )
+}
+
 /// What a route's `{kind}/{id}` is watched as.
 async fn target_of(ctx: &Ctx, kind: &str, id: &str) -> Result<(i16, String), Response> {
-    let bad = || {
-        error(
-            StatusCode::BAD_REQUEST,
-            "bad-target",
-            format!("\"{kind}/{id}\" is not a watchable target"),
-        )
-    };
+    let bad = || unwatchable(kind, id);
     let none = || {
         error(
             StatusCode::NOT_FOUND,
@@ -175,6 +178,10 @@ pub async fn put(
         Ok(t) => t,
         Err(r) => return r,
     };
+    // It could not be stored (03 §4.3). One that an earlier release stored can still be ended.
+    if !indexable(&[&target.1]) {
+        return unwatchable(&kind, &id);
+    }
     let expires = match b.get("expires").and_then(Value::as_str) {
         Some(e) => match triplespace_api_action::modules::moderation::expiry(e) {
             Ok(t) => t.map(|t| i64::try_from(t.0).unwrap_or(i64::MAX)),

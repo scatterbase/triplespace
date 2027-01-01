@@ -46,8 +46,8 @@ use scatter_wikibase_resolve::{Contribution, Correction, Resolved, resolve, reso
 
 use crate::backend::PgCx;
 use crate::common::{
-    PAYLOAD_CHANGESET, Partitions, header_key_for, operation, parse_surrogate_key, partition_info,
-    partition_of, time_of,
+    PAYLOAD_CHANGESET, Partitions, header_key_for, indexable, operation, parse_surrogate_key,
+    partition_info, partition_of, time_of,
 };
 use crate::sources::entity_subject;
 use scatter_wikibase_ids::TriplespaceId as _;
@@ -380,6 +380,7 @@ impl EntityProjection {
             local.shown = Some(shown_time(record.header(), &op));
         }
         local.single_whole = applied == 1 && whole == 1;
+        local.state = crate::revision_state::typed(client, tenant, local.state).await?;
         Ok(local)
     }
 
@@ -480,9 +481,9 @@ impl EntityProjection {
                 });
             }
         }
-        // A local state made for a foreign or a source's ID by a link or a correction has
-        // the type its ID implies, which for a source's ID is the source's name
-        // (`lb:Q1` as `lb`). The graph that holds the entity says what it is.
+        // A local state made for a foreign or a source's ID by an edit, a link or a
+        // correction has the type its ID implies or its source declares (05 §6.2). The
+        // graph that holds the entity says what it is.
         if id.form() != IdForm::Local
             && let Some(kind) = contributions
                 .iter()
@@ -826,11 +827,12 @@ impl EntityProjection {
         let canonical_id = membership.as_ref().map(|m| m.canonical.as_str());
         let entity_row = async {
             cx.execute(
+                &format!(
                 "INSERT INTO view.entity (tenant, id, type, page_id, surrogate, cluster_id, canonical_id, retention,
                                           first_seen, local_offset, local_revid, resolved_version, generation,
                                           resolved_kind, resolved, resolved_size, deleted)
                  VALUES ($1, $2, $3, $4, $5, $13, COALESCE($14, $2), $6, $7, $8, $9,
-                         nextval('view.resolved_version_seq'), 0, $10, $11, $12, false)
+                         nextval('view.resolved_version_seq'), 0, $10, $11, $12, {})
                  ON CONFLICT (tenant, id) DO UPDATE SET
                    type = EXCLUDED.type, page_id = EXCLUDED.page_id, surrogate = EXCLUDED.surrogate,
                    cluster_id = EXCLUDED.cluster_id, canonical_id = EXCLUDED.canonical_id,
@@ -838,6 +840,8 @@ impl EntityProjection {
                    local_offset = EXCLUDED.local_offset, local_revid = EXCLUDED.local_revid,
                    resolved_version = EXCLUDED.resolved_version,
                    resolved_kind = EXCLUDED.resolved_kind, resolved = EXCLUDED.resolved, resolved_size = EXCLUDED.resolved_size",
+                    crate::moderation::entity_deleted("$1", "$2")
+                ),
                 &[
                     &tenant,
                     &id_text,
@@ -1497,11 +1501,12 @@ async fn write_local_rows(cx: &PgCx, tenant: &str, rows: &[LocalRows]) -> Result
     }
     let entity_rows = async {
         cx.execute(
+            &format!(
             "INSERT INTO view.entity (tenant, id, type, page_id, surrogate, cluster_id, canonical_id, retention,
                                       first_seen, local_offset, local_revid, resolved_version, generation,
                                       resolved_kind, resolved, resolved_size, deleted)
              SELECT $1, t.id, t.type, t.page_id, NULL, NULL, t.id, t.retention, t.first_seen, t.local_offset,
-                    t.local_revid, nextval('view.resolved_version_seq'), 0, t.kind, t.resolved, t.size, false
+                    t.local_revid, nextval('view.resolved_version_seq'), 0, t.kind, t.resolved, t.size, {}
              FROM unnest($2::text[], $3::text[], $4::bigint[], $5::text[], $6::timestamptz[], $7::bigint[],
                          $8::bigint[], $9::text[], $10::bytea[], $11::int[])
                   AS t(id, type, page_id, retention, first_seen, local_offset, local_revid, kind, resolved, size)
@@ -1511,6 +1516,8 @@ async fn write_local_rows(cx: &PgCx, tenant: &str, rows: &[LocalRows]) -> Result
                local_offset = EXCLUDED.local_offset, local_revid = EXCLUDED.local_revid,
                resolved_version = EXCLUDED.resolved_version,
                resolved_kind = EXCLUDED.resolved_kind, resolved = EXCLUDED.resolved, resolved_size = EXCLUDED.resolved_size",
+                crate::moderation::entity_deleted("$1", "t.id")
+            ),
             &[
                 &tenant, &ids, &types, &pages, &retentions, &first, &offsets, &revids, &kinds,
                 &blobs, &sizes,
@@ -1905,8 +1912,11 @@ async fn write_shared_rows(cx: &PgCx, rows: &[SharedRows]) -> Result<u64, String
 }
 
 /// An entity's `view.term` rows before the language test of [`SHARED_TERM_LANGUAGES`]:
-/// `(kind, lang, ordinal, text)`, kind 1 a label, 2 a description, 3 an alias.
+/// `(kind, lang, ordinal, text)`, kind 1 a label, 2 a description, 3 an alias. What an index
+/// cannot take is not in them (03 §4.3): a label's or an alias's row holds the start of it, and
+/// a code no language has, or an alias past the last ordinal, has none.
 fn term_rows(e: &Entity) -> Vec<(i16, &str, i16, &str)> {
+    const LANG_BYTES: usize = 100;
     let mut out = Vec::new();
     for (lang, text) in &e.labels {
         out.push((1, lang.as_str(), 0, text.as_str()));
@@ -1916,21 +1926,29 @@ fn term_rows(e: &Entity) -> Vec<(i16, &str, i16, &str)> {
     }
     for (lang, values) in &e.aliases {
         for (i, v) in values.iter().enumerate() {
-            out.push((
-                3,
-                lang.as_str(),
-                i16::try_from(i).unwrap_or(i16::MAX),
-                v.as_str(),
-            ));
+            let Ok(ordinal) = i16::try_from(i) else { break };
+            out.push((3, lang.as_str(), ordinal, v.as_str()));
         }
     }
+    out.retain(|row| row.1.len() <= LANG_BYTES && indexable(&[e.id.as_str(), row.1]));
+    for row in out.iter_mut().filter(|row| row.0 != 2) {
+        row.3 = term_start(row.3);
+    }
     out
+}
+
+/// What a label's or an alias's row holds of its text: all of it, or the start of one that
+/// `term_prefix` could not hold (03 §4.3). Text that is searched for is cut the same.
+pub(crate) fn term_start(text: &str) -> &str {
+    // The index holds the text in lower case, which can be half as long again.
+    &text[..text.floor_char_boundary(1_500)]
 }
 
 /// A resolved state's `view.identifier` rows: `(property, value key, graph)` to the
 /// statement ID, the value keyed by the resolver bound to its property where one is
 /// ([`crate::resolvers::bound`]; 06 §3.1). The same `(property, value, graph)` asserted twice keeps the
-/// later statement's ID.
+/// later statement's ID. A value that the index cannot hold beside its property and its entity
+/// has no row: nothing is found by it.
 fn identifier_rows(resolved: &Resolved) -> BTreeMap<(&str, ValueKey, &str), &str> {
     let mut rows = BTreeMap::new();
     for (s, prov) in resolved.entity.all_statements().zip(&resolved.statements) {
@@ -1945,11 +1963,12 @@ fn identifier_rows(resolved: &Resolved) -> BTreeMap<(&str, ValueKey, &str), &str
             &s.mainsnak.property,
             crate::resolvers::bound(),
         );
+        let property = s.mainsnak.property.as_str();
+        if !indexable(&[property, key.as_str(), resolved.entity.id.as_str()]) {
+            continue;
+        }
         for graph in &prov.graphs {
-            rows.insert(
-                (s.mainsnak.property.as_str(), key.clone(), graph.as_str()),
-                sid.as_str(),
-            );
+            rows.insert((property, key.clone(), graph.as_str()), sid.as_str());
         }
     }
     rows
@@ -2185,4 +2204,22 @@ pub(crate) async fn reset_first_seen(
     )
     .await
     .map_err(|e| sql(&e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 03 §4.3: an alias's ordinal is a smallint, and one past the last has no row: two rows
+    // of one ordinal would be refused, and composition would stop there.
+    #[test]
+    fn no_two_aliases_have_one_ordinal() {
+        let alias = |n: u32| serde_json::json!({"language": "en", "value": n.to_string()});
+        let aliases: Vec<_> = (0..40_000).map(alias).collect();
+        let entity = serde_json::json!({"type": "item", "id": "Q1", "aliases": {"en": aliases}});
+        let entity = Entity::from_value(entity).unwrap().entity;
+        let rows = term_rows(&entity);
+        let ordinals: BTreeSet<i16> = rows.iter().map(|r| r.2).collect();
+        assert_eq!((rows.len(), ordinals.len()), (32_768, 32_768));
+    }
 }

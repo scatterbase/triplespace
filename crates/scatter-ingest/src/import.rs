@@ -307,6 +307,15 @@ pub struct PageReport {
     pub restored: bool,
 }
 
+/// Whether what a revision would be written as holds a null character ([`crate::null`]).
+fn holds_null(r: &ImportRevision) -> bool {
+    let author = match &r.author {
+        Author::Actor(text) | Author::Surrogate { raw: text, .. } => Some(text),
+        Author::Job | Author::Hidden => None,
+    };
+    crate::null::holds(&(&r.source_time, &r.model, &r.text, &r.comment, author))
+}
+
 /// The content part of a `create` or `edit`, as `scatter-pages` encodes it (10 §3.2):
 /// the source fields flattened in, empty ones left out.
 fn content(
@@ -614,6 +623,14 @@ async fn import_page<S: IngestStore, H: ImportHost<S>>(
         return Ok(PageOutcome::Rejected(format!(
             "`{}` (ns {}) has no revisions",
             page.title, page.ns
+        )));
+    }
+    if page.title.contains('\0') || page.revisions.iter().any(holds_null) {
+        return Ok(PageOutcome::Rejected(format!(
+            "`{}` (ns {}): {}",
+            page.title,
+            page.ns,
+            crate::null::REASON
         )));
     }
     let mut revisions: Vec<&ImportRevision> = page.revisions.iter().collect();

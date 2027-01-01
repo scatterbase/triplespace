@@ -142,8 +142,19 @@ pub async fn title_of(
     let db = ctx.db();
     let tenant = &ctx.tenant.slug;
     Ok(match w.kind {
-        watch::kind::ENTITY => triplespace_projections::acl_read::entity_namespace(&w.id)
-            .map(|ns| (ns, site.prefixed(ns, &w.id))),
+        watch::kind::ENTITY => {
+            // By the ID alone, but for a source's entity, whose type its source declares
+            // (05 §6.2): only an ID with a colon is asked about.
+            let held = if w.id.contains(':') {
+                pages::Held::read(db, tenant, &w.id)
+                    .await
+                    .map_err(ApiError::internal)?
+            } else {
+                pages::Held::default()
+            };
+            let ns = held.namespace(&w.id);
+            Some((ns, site.prefixed(ns, &w.id)))
+        }
         watch::kind::PAGE => {
             let Ok(id) = w.id.parse::<u64>() else {
                 return Ok(None);

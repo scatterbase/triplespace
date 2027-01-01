@@ -2084,7 +2084,7 @@ pub(super) async fn upload(
 }
 
 /// Binds `property` to `role` on the tenant.
-async fn bind(database: &str, role: &str, property: &str) {
+pub(super) async fn bind(database: &str, role: &str, property: &str) {
     use triplespace_cli::role;
     role::run(role::RoleCommand::Set(role::Set {
         at: role::At {
@@ -2863,6 +2863,17 @@ pub(super) async fn load_source(
     version: &str,
     items: &[(&str, &str)],
 ) {
+    load_from_source(database, tenant, version, items, false).await;
+}
+
+/// [`load_source`], or a snapshot, which deletes what the source had and the dump has not.
+pub(super) async fn load_from_source(
+    database: &str,
+    tenant: &str,
+    version: &str,
+    items: &[(&str, &str)],
+    snapshot: bool,
+) {
     use triplespace_cli::sync;
     let lines: Vec<String> = items
         .iter()
@@ -2897,7 +2908,7 @@ pub(super) async fn load_source(
         source: Some("lb".into()),
         dump: Some(dump.clone()),
         version: Some(version.into()),
-        snapshot: false,
+        snapshot,
         threshold: 100,
         batch: 50,
         rejects: None,

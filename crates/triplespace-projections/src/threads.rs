@@ -28,9 +28,11 @@ use scatter_threads::{
     ImportedFrom, Minted, NS_THREAD, PAYLOAD_THREAD, TEXT_PART, Target, ThreadOp,
 };
 use scatter_titles::Namespaces;
+use scatter_wikibase_model::id::EntityId;
 
+use crate::acl_read::Held;
 use crate::backend::PgCx;
-use crate::common::{attestation, attested, content, partition_info, time_of, to_jsonb};
+use crate::common::{attestation, attested, content, indexable, partition_info, time_of, to_jsonb};
 
 fn sql(e: &tokio_postgres::Error) -> String {
     crate::common::describe(e)
@@ -108,6 +110,15 @@ pub fn text(record: &Record) -> Option<String> {
             Value::Text(t) => Some(t),
             _ => None,
         })
+}
+
+/// How many bytes the record's text is in the log, which is what was counted when it was
+/// appended: one that holds a null character is read as longer (01 §3.5).
+pub(crate) fn text_len(record: &Record) -> Option<usize> {
+    match record.body().part(TEXT_PART)?.exact().ok()?? {
+        Value::Text(t) => Some(t.len()),
+        _ => None,
+    }
 }
 
 fn i64_of(n: u64) -> Result<i64, String> {
@@ -237,7 +248,7 @@ pub fn post_links(
     let namespaces = Namespaces::embedded();
     titles
         .into_iter()
-        .filter(|t| t.interwiki.is_none() && !t.text.is_empty())
+        .filter(|t| t.interwiki.is_none() && !t.text.is_empty() && indexable(&[&t.text]))
         .map(|t| {
             match namespaces
                 .get(t.namespace)
@@ -384,7 +395,7 @@ pub(crate) async fn clear(
 ) -> Result<(Vec<i64>, std::collections::BTreeSet<String>), String> {
     let id = i64_of(thread)?;
     let mut reported = std::collections::BTreeSet::new();
-    let talks: Vec<i64> = cx
+    let mut talks: Vec<i64> = cx
         .query(
             "DELETE FROM view.talk_page_thread WHERE tenant = $1 AND thread_id = $2
              RETURNING talk_page_id",
@@ -395,6 +406,7 @@ pub(crate) async fn clear(
         .iter()
         .map(|r| r.get(0))
         .collect();
+    let mut named = Vec::new();
     for talk in &talks {
         let newest = cx
             .query_opt(
@@ -417,9 +429,10 @@ pub(crate) async fn clear(
             )
             .await
             .map_err(|e| sql(&e))?;
-            crate::pages::drop_talk(cx, tenant, *talk).await?;
+            named.extend(untitle(cx, tenant, *talk).await?);
         }
     }
+    talks.extend(named);
     for q in [
         "DELETE FROM view.post WHERE tenant = $1 AND thread_id = $2",
         "DELETE FROM view.thread_attachment WHERE tenant = $1 AND thread_id = $2",
@@ -429,6 +442,110 @@ pub(crate) async fn clear(
     }
     reported.extend(crate::pages::clear(cx, tenant, thread).await?);
     Ok((talks, reported))
+}
+
+/// Takes the title of the talk page of a page that an erasure took whole: it was the page's,
+/// so it goes with it, as a rebuild, which does not know it, leaves the talk page with none
+/// (0126 A85). The threads stay, each at its own title, and so does what the talk page is
+/// home to; where it stood is in `view.gone`. Returns the pages whose answers showed the
+/// title, the talk page's own and those of its threads, and the keys of the stored reports
+/// that listed it. A board, which is its own talk page, went with its row.
+pub(crate) async fn clear_talk_of(
+    cx: &PgCx,
+    tenant: &str,
+    subject: u64,
+) -> Result<(Vec<u64>, std::collections::BTreeSet<String>), String> {
+    let mut reported = std::collections::BTreeSet::new();
+    let talk = cx
+        .query_opt(
+            "SELECT page_id FROM view.talk_page
+             WHERE tenant = $1 AND target_kind = $2 AND target_id = $3
+               AND target_id <> page_id::text",
+            &[&tenant, &TARGET_PAGE, &subject.to_string()],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    let Some(talk) = talk.map(|r| r.get::<_, i64>(0)) else {
+        return Ok((Vec::new(), reported));
+    };
+    reported.extend(crate::reports::keys_of_page(cx, tenant, talk).await?);
+    let mut shown = vec![talk];
+    shown.extend(untitle(cx, tenant, talk).await?);
+    let threads = cx
+        .query(
+            "SELECT thread_id FROM view.thread_attachment
+             WHERE tenant = $1 AND talk_page_id = ANY($2)",
+            &[&tenant, &shown],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    shown.extend(threads.iter().map(|r| r.get::<_, i64>(0)));
+    let shown = shown.into_iter().filter_map(|p| u64::try_from(p).ok());
+    Ok((shown.collect(), reported))
+}
+
+/// Takes a talk page's row, and gives its title to the first talk page that waits for it: a
+/// user's, whose title the talk page of their user page had, or that of a page which had the
+/// title of this one's page when it was begun, whatever its title is now. A rebuild, in which
+/// this one never had it, gives it there (01 §5.3). Returns the talk page that got it, if any.
+async fn untitle(cx: &PgCx, tenant: &str, talk: i64) -> Result<Option<i64>, String> {
+    let title = cx
+        .query_opt(
+            "SELECT ns, title FROM view.page WHERE tenant = $1 AND page_id = $2",
+            &[&tenant, &talk],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    if crate::pages::drop_talk(cx, tenant, talk).await? == 0 {
+        return Ok(None);
+    }
+    let Some((ns, title)) = title.map(|r| (r.get::<_, i32>(0), r.get::<_, String>(1))) else {
+        return Ok(None);
+    };
+    let next = cx
+        .query_opt(
+            "SELECT k.page_id, l.latest_offset, l.latest_revid, l.latest_at
+             FROM view.gone g
+             JOIN view.talk_page k ON k.tenant = g.tenant AND k.page_id::text = g.id
+             JOIN LATERAL (SELECT t.latest_offset, t.latest_revid, t.latest_at
+                           FROM view.talk_page_thread t
+                           WHERE t.tenant = k.tenant AND t.talk_page_id = k.page_id
+                           ORDER BY t.latest_offset DESC LIMIT 1) l ON true
+             WHERE g.tenant = $1 AND g.waits = $2
+             ORDER BY k.page_id LIMIT 1",
+            &[&tenant, &talk],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    let Some(r) = next else {
+        return Ok(None);
+    };
+    let next: i64 = r.get(0);
+    let latest = (r.get(1), r.get(2), r.get(3));
+    // Another may have got the title meanwhile, where this one was deleted and had it still.
+    if entitle(cx, tenant, next, (ns, &title), latest).await? == 0 {
+        return Ok(None);
+    }
+    crate::gone::named(cx, tenant, next).await?;
+    Ok(Some(next))
+}
+
+/// Gives a talk page its row, with its title, unless another page has that. A deletion that came
+/// while it had none is in the row it gets: in a rebuild the thread that began the talk page may
+/// have been erased since, and the row comes with a later one. Returns the rows written.
+async fn entitle(
+    cx: &PgCx,
+    tenant: &str,
+    talk: i64,
+    named: (i32, &str),
+    latest: crate::pages::Latest,
+) -> Result<u64, String> {
+    let put = crate::pages::put_talk(cx, tenant, talk, named, latest).await?;
+    let page = u64::try_from(talk).map_err(|e| e.to_string())?;
+    if put > 0 && crate::moderation::is_deleted(cx, tenant, page).await? {
+        crate::pages::set_deleted(cx, tenant, talk, true).await?;
+    }
+    Ok(put)
 }
 
 /// The talk pages that list a thread, or ever did (`view.thread_attachment`,
@@ -891,9 +1008,9 @@ async fn post(
 }
 
 /// The namespace and title of a target's talk page, where it can be named: the subject's
-/// title in the paired talk namespace, an entity's ID in its namespace's talk namespace, or
-/// the actor's name in `User talk`. `None` for a page that is its own talk page, and for an
-/// unknown target.
+/// title in the paired talk namespace, an entity's beside the namespace the read model has
+/// it in ([`Held::talk`]), or the actor's name in `User talk`. `None` for a page that is its
+/// own talk page, and for an unknown target.
 pub async fn talk_title<C: scatter_log_postgres::PgClient>(
     client: &C,
     tenant: &str,
@@ -915,28 +1032,25 @@ pub async fn talk_title<C: scatter_log_postgres::PgClient>(
                         .filter(|t| *t != ns)
                         .map(|t| (t, r.get::<_, String>(1)))
                 });
-            match document {
-                Some(d) => Some(d),
-                // An entity's talk page is its namespace's talk namespace and its ID
-                // (`Item talk:Q42`; 14 §1.3): the namespace whose pages have the entity
-                // type's model.
-                None => client
-                    .query_opt(
-                        "SELECT type, id FROM view.entity
-                         WHERE tenant IN ($1, '') AND page_id = $2
-                         ORDER BY (tenant = $1) DESC LIMIT 1",
-                        &[&tenant, &page],
-                    )
-                    .await
-                    .map_err(|e| sql(&e))?
-                    .and_then(|r| {
-                        let model = format!("wikibase-{}", r.get::<_, String>(0));
-                        Namespaces::embedded()
-                            .iter()
-                            .find(|n| n.default_model.as_deref() == Some(model.as_str()))
-                            .and_then(|n| n.talk.filter(|t| *t != n.id))
-                            .map(|t| (t, r.get::<_, String>(1)))
-                    }),
+            if document.is_some() {
+                return Ok(document);
+            }
+            let entity: Option<String> = client
+                .query_opt(
+                    "SELECT id FROM view.entity
+                     WHERE tenant IN ($1, '') AND page_id = $2
+                     ORDER BY (tenant = $1) DESC LIMIT 1",
+                    &[&tenant, &page],
+                )
+                .await
+                .map_err(|e| sql(&e))?
+                .map(|r| r.get(0));
+            match entity {
+                Some(id) => Held::own(client, tenant, &id)
+                    .await?
+                    .talk(&id)
+                    .map(|(ns, title)| (ns, title.to_string())),
+                None => None,
             }
         }
         Target::Actor(key) => client
@@ -950,8 +1064,57 @@ pub async fn talk_title<C: scatter_log_postgres::PgClient>(
     })
 }
 
+/// Names the talk page of an entity that has no name yet, and returns the rows written. A
+/// rebuild that comes to a thread on an entity whose change sets have lost their content
+/// does not know which entity it is about; the `erase` record that took them names them,
+/// and they the entity ([`crate::gone`]; 0126 A85). Its ID is no content, so the talk page
+/// stays as it was. For a shared mirror, whose tenant is `""`, every tenant's talk page.
+pub(crate) async fn name_entity_talk(
+    cx: &PgCx,
+    owner: &str,
+    page: u64,
+    id: &EntityId,
+) -> Result<u64, String> {
+    let talks = cx
+        .query(
+            "SELECT k.tenant, k.page_id, l.latest_offset, l.latest_revid, l.latest_at
+             FROM view.talk_page k
+             JOIN LATERAL (SELECT t.latest_offset, t.latest_revid, t.latest_at
+                           FROM view.talk_page_thread t
+                           WHERE t.tenant = k.tenant AND t.talk_page_id = k.page_id
+                           ORDER BY t.latest_offset DESC LIMIT 1) l ON true
+             WHERE k.tenant IN (SELECT $1 UNION ALL
+                                SELECT r.code FROM view.registry r
+                                WHERE $1 = '' AND r.tenant = '' AND r.kind = 'tenant')
+               AND k.target_kind = $2 AND k.target_id = $3
+               AND NOT EXISTS (SELECT 1 FROM view.page p
+                               WHERE p.tenant = k.tenant AND p.page_id = k.page_id)",
+            &[&owner, &TARGET_PAGE, &page.to_string()],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    let mut rows = 0;
+    for r in &talks {
+        let (tenant, talk): (String, i64) = (r.get(0), r.get(1));
+        let held = Held::own(cx, &tenant, id.as_str()).await?;
+        if let Some(named) = held.talk(id.as_str()) {
+            let latest = (r.get(2), r.get(3), r.get(4));
+            let put = entitle(cx, &tenant, talk, named, latest).await?;
+            let page = u64::try_from(talk).map_err(|e| e.to_string())?;
+            rows += if put > 0 {
+                put
+            } else {
+                crate::gone::unnamed(cx, &tenant, page, Some(named), None).await?
+            };
+        }
+    }
+    Ok(rows)
+}
+
 /// Records a talk page for a target, and its `view.page` row where its title can be named:
 /// the subject's title in the paired talk namespace, or the actor's name in `User talk`.
+/// One that gets no row, since another page has the title or the user has no name, has where
+/// it stands written beside ([`crate::gone::unnamed`]), so that what encloses it is known.
 async fn talk_page(
     cx: &PgCx,
     tenant: &str,
@@ -972,18 +1135,26 @@ async fn talk_page(
         return Ok(n);
     }
     let named = talk_title(cx, tenant, target).await?;
-    let Some((ns, title)) = named else {
-        return Ok(n);
+    let named = named.as_ref().map(|(ns, title)| (*ns, title.as_str()));
+    let page = u64::try_from(talk).map_err(|e| e.to_string())?;
+    if let Target::Page(subject) = target {
+        crate::gone::begun(cx, tenant, page, *subject, named.map(|(ns, _)| ns)).await?;
+    }
+    if let Some(named) = named {
+        let latest = (at.offset, at.revid, at.time);
+        let m = entitle(cx, tenant, talk, named, latest).await?;
+        if m > 0 {
+            return Ok(n + m + crate::gone::titled(cx, tenant, talk, named.0).await?);
+        }
+    }
+    let actor = match target {
+        Target::Actor(key) => Some(key.as_str()),
+        Target::Page(_) => None,
     };
-    let m = crate::pages::put_talk(
-        cx,
-        tenant,
-        talk,
-        (ns, &title),
-        (at.offset, at.revid, at.time),
-    )
-    .await?;
-    Ok(n + m)
+    if named.is_none() && actor.is_none() {
+        return Ok(n);
+    }
+    Ok(n + crate::gone::unnamed(cx, tenant, page, named, actor).await?)
 }
 
 /// The most user pages a post's mentions address (16 §5.2): Echo's `$wgEchoMaxMentionsCount`.
@@ -1236,6 +1407,17 @@ mod tests {
             ),
             vec!["Gil"]
         );
+    }
+
+    // 03 §4.3: a title that no index can hold is no page's, and the post links to none.
+    #[test]
+    fn a_link_no_index_can_hold_is_none() {
+        let config = crate::pages::wikitext_config();
+        let page = scatter_wikitext::Title::new(NS_THREAD, "2026-10-25/Scope");
+        let text = format!("[[Soup]] [[{}]]", "a".repeat(3_000));
+        let links = post_links(&text, scatter_threads::WIKITEXT, config, &page);
+        let soup = (crate::common::target_kind::TITLE, "0:Soup".to_string());
+        assert_eq!(links.into_iter().collect::<Vec<_>>(), [soup]);
     }
 
     #[test]

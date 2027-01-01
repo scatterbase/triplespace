@@ -157,6 +157,11 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   so a crate built from one tree is reused, stale, for the other whenever its sources there
   are older: a test then passes or fails against the other tree's code, and a build fails
   on items "missing" from a crate that has them. Give each worktree its own `target/`.
+  A copy of one made with hard links (`cp -al`) is shared as well: cargo and rustc write
+  `.fingerprint/` and the `.d` files in place, so a build in one worktree tells cargo in
+  another that what it has not rebuilt is fresh, and a test passes on code that is no longer
+  there (2027-01-01). Copy those files for real before the first build, and the rest may be
+  linked.
 - Two checkouts must not run the database tests against one Postgres at the same time. Each
   test binary drops and creates a scratch database of a fixed name (`tsmoderation_test_marker`,
   `tsstrict_test`, …) under `TRIPLESPACE_TEST_DATABASE_URL`, so a second run from another
@@ -446,10 +451,11 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   each answer by the `status` it carries, counts nothing unless every answer is of the waiting
   job, and submits another job when the runner was first (`waiting_form`).
 - A test that changes a table (a trigger, a constraint) while something migrates the same database
-  races the migrator's grants: `GRANT … ON ALL TABLES` changes each table's row in `pg_class` and
-  takes no lock on the table, so the later of the two fails with "tuple concurrently updated"
-  (`XX000`), and that can be the migration. Trying the test's own statement again mends only half
-  of it: hold the other side at a lock it takes after its grants, as `restoring` in
+  races the grants of the migrations, and the migrator's own where one is missing (0013 A142):
+  `GRANT … ON ALL TABLES` changes each table's row in `pg_class` and takes no lock on the table,
+  so the later of the two fails with "tuple concurrently updated" (`XX000`), and that can be the
+  migration. Trying the test's own statement again mends only half of it: hold the other side at a
+  lock it takes after its grants, as `restoring` in
   `triplespace-server/tests/moderation/rebuild.rs` does (2027-01-01).
 - A test that writes `view.acl` directly (bypassing records) calls `write_acl` and `remove_acl`
   in `triplespace-server/tests/common/mod.rs` (`mod common;`), which move the tenant's L0

@@ -57,7 +57,11 @@ fn one(v: &Value) -> Result<ClientSignature, ApiError> {
 ///
 /// `ts-bad-signature` for a value that is not that.
 pub fn parse(value: &str) -> Result<Vec<ClientSignature>, ApiError> {
-    match serde_json::from_str::<Value>(value) {
+    signatures(crate::params::json(value))
+}
+
+fn signatures(value: serde_json::Result<Value>) -> Result<Vec<ClientSignature>, ApiError> {
+    match value {
         Ok(Value::Array(a)) if !a.is_empty() => a.iter().map(one).collect(),
         Ok(v @ Value::Object(_)) => Ok(vec![one(&v)?]),
         _ => Err(bad(
@@ -73,7 +77,7 @@ pub fn parse(value: &str) -> Result<Vec<ClientSignature>, ApiError> {
 /// As [`parse`].
 pub fn submitted(ctx: &Ctx) -> Result<Vec<ClientSignature>, ApiError> {
     match ctx.params.get(PARAM).filter(|v| !v.trim().is_empty()) {
-        Some(v) => parse(v),
+        Some(v) => signatures(ctx.params.json(PARAM, v)),
         None => Ok(Vec::new()),
     }
 }

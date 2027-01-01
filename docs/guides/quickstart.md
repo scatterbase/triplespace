@@ -276,6 +276,14 @@ run the server with `--ui off` and `triplespace-web --api http://api.svc:8080` b
 `triplespace-web routes --format caddy` (or `nginx`, `haproxy`) prints which paths go where.
 Chapter [18](../architecture/18-api.md) and the `--help` of each binary have the details.
 
+## Updating
+
+To move the instance to a newer version, build it as in steps 1 to 3, stop the server and the
+provisioner, take a backup, run `triplespace migrate` with the new binary, and start both again.
+The server refuses to start until `migrate` has run. Where something still has the database
+open, `migrate` waits for it, names it, and gives up after a minute; stop what it names and run it
+again. [Updating automatically](updating-automatically.md) does all of this on a timer.
+
 ## Next
 
 - [Hosting several wikis](hosting-several-wikis.md) on one instance in production: host names,

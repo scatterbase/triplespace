@@ -46,8 +46,8 @@ use scatter_wikibase_model::id::{EntityId, Subject};
 
 use crate::backend::PgCx;
 use crate::common::{
-    PAYLOAD_CHANGESET, PAYLOAD_LOGEVENT, PAYLOAD_RECLAIM, attested, comment, content, operation,
-    partition_info, target_kind, time_of, to_jsonb,
+    PAYLOAD_CHANGESET, PAYLOAD_LOGEVENT, PAYLOAD_RECLAIM, attested, comment, content, indexable,
+    operation, partition_info, target_kind, time_of, to_jsonb,
 };
 use scatter_log_postgres::PgClient;
 
@@ -660,7 +660,7 @@ fn thread_columns(record: &Record) -> Result<Columns, String> {
         summary_op: Some(rec.op.name().to_string()),
         summary_args: args,
         new: Some(matches!(rec.op, ThreadOp::Create { .. })),
-        size: crate::threads::text(record).map(|t| i32_of(t.len() as u64)),
+        size: crate::threads::text_len(record).map(|n| i32_of(n as u64)),
         log_type: log.map(|(t, _)| t.to_string()),
         log_action: log.map(|(_, a)| a.to_string()),
         params,
@@ -1609,6 +1609,8 @@ pub(crate) async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, 
             .transpose()
             .map_err(|e: std::num::TryFromIntError| e.to_string())
     };
+    // The row of a target whose ID no index can hold names none (03 §4.3).
+    let target_id = columns.target.id.as_ref().filter(|id| indexable(&[id]));
     let n = cx.execute(
             "INSERT INTO view.activity
                (tenant, time, partition, \"offset\", kind, source, revid, logid, target_kind, target_id, target_member,
@@ -1633,7 +1635,7 @@ pub(crate) async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, 
                 &as_i64(h.revid)?,
                 &as_i64(h.logid)?,
                 &columns.target.kind,
-                &columns.target.id,
+                &target_id,
                 &columns.target.member,
                 &attested.actor,
                 &as_i64(attested.job)?,
@@ -1944,6 +1946,28 @@ pub(crate) async fn set_visibility(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // 01 §3.5: a post that the log took with a null character has the size it had then, and
+    // not that of what is read in the character's place, so that a rebuild leaves its row.
+    #[test]
+    fn a_post_has_the_size_it_was_appended_with() {
+        use scatter_log::body::{Body, Part};
+        let op = Value::from_json(&json!({"op": "post", "parent": 7}));
+        let mut body = Body::core(&op, &Value::Null, &Value::map(Vec::new())).unwrap();
+        body.push(Part::of(&Value::text("p\0p")).unwrap()).unwrap();
+        let record = scatter_log::store::Draft {
+            appended_at: 1,
+            payload_type: crate::threads::PAYLOAD.into(),
+            key: Some("7".into()),
+            revid: Some(8),
+            logid: None,
+            page_id: Some(7),
+            body,
+        }
+        .seal(1, 0);
+        assert_eq!(crate::threads::text(&record).as_deref(), Some("p\u{fffd}p"));
+        assert_eq!(thread_columns(&record).unwrap().size, Some(3));
+    }
 
     // 09 §9.7; 0118 A24, A25: an ACL record withdraws dumps when it puts something behind
     // a confidential restriction that was not behind one before.

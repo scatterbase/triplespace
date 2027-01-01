@@ -22,6 +22,7 @@
 use scatter_log_postgres::PgClient;
 
 use crate::backend::PgCx;
+use crate::common::indexable;
 
 /// The consumer's name in `ops.projection_work`.
 pub const CONSUMER: &str = "rdf_delta";
@@ -51,12 +52,14 @@ impl Change {
     }
 }
 
-/// Queues `ids` on `tenant` for the delta consumer, if the tenant's stream is on.
+/// Queues `ids` on `tenant` for the delta consumer, if the tenant's stream is on. An ID that
+/// the queue's index cannot hold is not in the stream (03 §4.3).
 ///
 /// # Errors
 ///
 /// The database's.
 pub async fn queue(cx: &PgCx, tenant: &str, ids: &[&str]) -> Result<u64, String> {
+    let ids: Vec<&str> = ids.iter().copied().filter(|i| indexable(&[i])).collect();
     if ids.is_empty() {
         return Ok(0);
     }
@@ -66,7 +69,7 @@ pub async fn queue(cx: &PgCx, tenant: &str, ids: &[&str]) -> Result<u64, String>
            FROM unnest($3::text[]) id
           WHERE EXISTS (SELECT 1 FROM ops.tenant_epoch
                          WHERE tenant = $2 AND enabled AND NOT loading)",
-        &[&CONSUMER, &tenant, &ids.to_vec()],
+        &[&CONSUMER, &tenant, &ids],
     )
     .await
     .map_err(|e| e.to_string())

@@ -22,7 +22,9 @@ use scatter_log::hash::Hash;
 use scatter_log::header::Header;
 use scatter_log::record::Record;
 use scatter_log::registry::HASH_SHA256;
-use scatter_log::store::{Appended, Draft, Head, LogStore, Slot, StoreError, check_restorable};
+use scatter_log::store::{
+    Appended, Draft, Head, LogStore, Slot, StoreError, check_appendable, check_restorable,
+};
 use scatter_log::tree::{Frontier, Segments};
 use tokio_postgres::{Client, Transaction};
 
@@ -601,7 +603,9 @@ pub async fn written_head<C: PgClient>(
     Ok((head, sealed))
 }
 
-/// Asks `policy` about a record before it is written at `offset` (01 §1.4).
+/// Whether a record may be written at `offset`: its text holds no U+0000 (01 §3.5), and
+/// `policy` takes it (01 §1.4). Every append, a block's and a bootstrap's too, asks here
+/// about each record before it writes any.
 #[allow(clippy::too_many_arguments)]
 async fn judge<C: PgClient>(
     client: &C,
@@ -613,6 +617,7 @@ async fn judge<C: PgClient>(
     key: Option<&str>,
     body: &Body,
 ) -> Result<(), StoreError> {
+    check_appendable(payload_type, key, body)?;
     let appending = Appending {
         partition,
         tenant: row.tenant.as_deref(),

@@ -1067,10 +1067,13 @@ const DELETED_TARGETS_LEFT_OUT: &str = "
                   WHERE a.target_kind = 2 AND dp.tenant = a.tenant AND dp.deleted
                     AND dp.page_id = CASE WHEN a.target_kind = 2 THEN a.target_id::bigint END)
        OR EXISTS (SELECT 1 FROM view.thread ht
-                  JOIN view.page hp ON hp.tenant = ht.tenant AND hp.page_id = ht.talk_page_id
+                  LEFT JOIN view.page hp
+                    ON hp.tenant = ht.tenant AND hp.page_id = ht.talk_page_id
+                  LEFT JOIN view.gone hg ON hp.page_id IS NULL AND hg.tenant = ht.tenant
+                    AND hg.kind = 2 AND hg.id = ht.talk_page_id::text
                   WHERE a.target_kind = 2 AND ht.tenant = a.tenant
                     AND ht.page_id = CASE WHEN a.target_kind = 2 THEN a.target_id::bigint END
-                    AND hp.page_id <> ht.page_id AND hp.deleted)
+                    AND ht.talk_page_id <> ht.page_id AND coalesce(hp.deleted, hg.deleted))
        OR EXISTS (SELECT 1 FROM view.entity de
                   WHERE a.target_kind = 1 AND de.tenant = a.tenant AND de.id = a.target_id
                     AND de.deleted)))";
@@ -1914,7 +1917,7 @@ mod tests {
             "{sql}"
         );
         assert!(
-            sql.contains("x.type = ANY($4)"),
+            sql.contains("FROM view.entity x") && sql.contains(" = ANY($4)"),
             "an entity namespace, by type: {sql}"
         );
         assert!(sql.contains("named_p.name = ANY($5)"), "{sql}");

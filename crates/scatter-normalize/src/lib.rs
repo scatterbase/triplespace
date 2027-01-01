@@ -12,7 +12,8 @@
 //!   property, the registry embedded from `registry/resolvers.toml` and the normalizers of its
 //!   defaults (`doi`, `url`), whose case rule is the rule for every property bound to the
 //!   resolver's role.
-//! - The text normalizations the others share: NFC and Unicode case folding.
+//! - The text normalizations the others share: NFC and Unicode case folding; and the
+//!   characters no text of a wiki can keep ([`text`]).
 //!
 //! Policy is data (0005 §3, rule 3): a registry is a value a caller passes in, with the
 //! embedded file as the default.
@@ -26,6 +27,7 @@ struct ReadmeDoctests;
 
 pub mod domain;
 pub mod resolver;
+pub mod text;
 pub mod url;
 pub mod value;
 

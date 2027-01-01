@@ -30,7 +30,25 @@ Every ten minutes, `triplespace-update.timer` runs one script, as a user of its 
 5. **Check** that `/healthz` and `Special:Version` answer 200 and that the provisioner is
    running.
 6. **Roll back** if the migration or the check failed: put the copied database back, point
-   `current` at the previous release, start again and mark the commit as failed.
+   `current` at the previous release, start again and mark the commit as failed. The database it
+   replaces is kept as `<database>_undone` until the next update.
+
+Everything that uses the database has to be stopped for this, a server on another machine too,
+which the script does not know of. What is still connected when the copy is made stops the
+update there: the services start again and the next look tries the same commit. What connects
+later, and keeps a transaction open, holds up `triplespace migrate`. It waits a moment at a time,
+says so in the journal, and fails after a minute with the name and process of what it waited for.
+The script then rolls back, but the copied database cannot be put back either until that
+connection is closed: the wiki stays down, and the journal says why every ten seconds. Stop what
+it names and the rollback ends by itself. A server of the older release that was not stopped and
+gets by all this composes some entities again as the older release did: `triplespace migrate`
+notes that something was connected, and `triplespace rebuild` puts them right once it is stopped.
+
+The script may be stopped at any line, by a reboot for one, and the next run ends what it began.
+Where the database was being migrated or put back, it puts it back. Where nothing was migrated
+yet, it starts the update again. Where the new release was in place and not checked yet, it makes
+the check; if that fails then, it says so and leaves it to you to [undo the
+update](#undoing-an-update-by-hand), since people may have written to the wiki in between.
 
 The instance is down from step 4 to step 5, which is about as long as Postgres takes to copy the
 database. The copy stays until the next update replaces it, so the last update can always be
@@ -190,7 +208,7 @@ set -euo pipefail
 
 HOME_DIR=/var/lib/triplespace-update
 SRC=$HOME_DIR/src                  # the checkout it builds
-STATE=$HOME_DIR/state              # lock, DEPLOYED, failed
+STATE=$HOME_DIR/state              # lock, DEPLOYED, failed, undo
 RELEASES=/srv/triplespace/releases # one directory per release, and `current`
 DB=triplespace                     # the instance's database
 HEALTH_HOST=wiki.example.org       # one of its wikis' host names
@@ -202,6 +220,47 @@ GITHUB=scatterbase/triplespace
 . "$HOME_DIR/owner.env"            # OWNER_URL, MAINTENANCE_URL
 exec 9>"$STATE/lock"
 flock -n 9 || exit 0
+
+start() { sudo systemctl start triplespace-server triplespace-provision; }
+stop() { sudo systemctl stop triplespace-provision triplespace-server; }
+point() { ln -sfn "$1" "$RELEASES/current.new" && mv -T "$RELEASES/current.new" "$RELEASES/current"; }
+applied() { psql -At "$OWNER_URL" -c 'SELECT count(*) FROM ops.migration'; }
+# `undo` names the release that an update leaves and the commit it moves to, from the copying on:
+# with the number of migrations the database had then, until the new release is `current`, and
+# without it once the update is to be undone. Written in one step, so that it is whole or not there.
+note() { echo "$*" >"$STATE/undo.new" && mv "$STATE/undo.new" "$STATE/undo"; }
+# Puts back the copied database and the release $PREV, and starts the services. The two
+# databases change names together, so that there is always a whole one. The one that was replaced
+# stays as ${DB}_undone until the next update.
+undo() {
+  local copy
+  stop || true
+  while true; do
+    copy=$(psql -At "$MAINTENANCE_URL" -c "SELECT 1 FROM pg_database WHERE datname = '${DB}_predeploy'") || exit 1
+    [ -n "$copy" ] || break # it has its old name again
+    dropdb --if-exists --maintenance-db="$MAINTENANCE_URL" "${DB}_undone"
+    psql -q -1 -v ON_ERROR_STOP=1 "$MAINTENANCE_URL" -c "ALTER DATABASE \"$DB\" RENAME TO \"${DB}_undone\"" \
+      -c "ALTER DATABASE \"${DB}_predeploy\" RENAME TO \"$DB\"" && break
+    echo "the database cannot be put back while something else is connected to it; trying again"
+    sleep 10
+  done
+  point "$PREV"
+  start
+}
+if [ -e "$STATE/undo" ]; then
+  echo "the last run was stopped in the middle; ending what it began"
+  read -r PREV SHA HAD <"$STATE/undo"
+  NOW=$(applied)
+  if [ -n "$HAD" ] && { [ "$NOW" = "$HAD" ] || [ "$(readlink -e "$RELEASES/current")" != "$PREV" ]; }; then
+    # Nothing was migrated yet, or all of it was and the new release is in place: whichever
+    # release is `current` fits the database, and may have taken writes since.
+    start
+  else
+    undo
+    [ -n "$HAD" ] || echo "$SHA" >>"$STATE/failed"
+  fi
+  rm "$STATE/undo"
+fi
 
 cd "$SRC"
 git fetch -q origin main
@@ -247,30 +306,31 @@ whole() {
 }
 whole || { no=$?; echo "$SHORT: trying again later; its release is $NEW"; exit $((no - 1)); }
 
-start() { sudo systemctl start triplespace-server triplespace-provision; }
-stop() { sudo systemctl stop triplespace-provision triplespace-server; }
-point() { ln -sfn "$1" "$RELEASES/current.new" && mv -T "$RELEASES/current.new" "$RELEASES/current"; }
 rollback() {
-  echo "$SHORT: $1; rolling back to $(basename "$PREV")"
-  stop || true
-  dropdb --maintenance-db="$MAINTENANCE_URL" "$DB"
-  psql -q "$MAINTENANCE_URL" -c "ALTER DATABASE \"${DB}_predeploy\" RENAME TO \"$DB\""
-  point "$PREV"
-  start
-  trap - EXIT
+  echo "$SHORT: $1; rolling back to $(basename "$PREV"), and keeping the database it leaves as ${DB}_undone"
+  trap - EXIT # the release before cannot run on this database
+  undo
   echo "$SHA" >>"$STATE/failed"
+  rm -f "$STATE/undo"
   exit 1
 }
 
-stop
-trap start EXIT # whatever happens from here, the services start again
-dropdb --if-exists --maintenance-db="$MAINTENANCE_URL" "${DB}_predeploy"
-if ! createdb --maintenance-db="$MAINTENANCE_URL" -T "$DB" "${DB}_predeploy"; then
-  echo "$SHORT: could not copy the database (is something else connected?); trying again later"
-  exit 1
+# It is `current` already where a run was stopped between moving to it and checking it.
+if [ "$PREV" != "$NEW" ]; then
+  stop
+  trap start EXIT # whatever happens from here, the services start again
+  dropdb --if-exists --maintenance-db="$MAINTENANCE_URL" "${DB}_predeploy"
+  dropdb --if-exists --maintenance-db="$MAINTENANCE_URL" "${DB}_undone"
+  if ! createdb --maintenance-db="$MAINTENANCE_URL" -T "$DB" "${DB}_predeploy"; then
+    echo "$SHORT: could not copy the database (is something else connected?); trying again later"
+    exit 1
+  fi
+  HAD=$(applied)
+  note "$PREV" "$SHA" "$HAD"
+  "$NEW/triplespace" migrate --database "$OWNER_URL" || rollback "migrate failed"
+  point "$NEW"
+  rm "$STATE/undo"
 fi
-"$NEW/triplespace" migrate --database "$OWNER_URL" || rollback "migrate failed"
-point "$NEW"
 start
 trap - EXIT
 
@@ -285,7 +345,14 @@ done
 if [ -z "$ok" ]; then
   # A rebuild that began since the cut-over: nothing to roll back for, or to roll back under.
   whole && no=0 || no=$?
-  [ "$no" = 1 ] || rollback "the health check failed (healthz $h, Special:Version $p)"
+  if [ "$no" != 1 ] && [ "$PREV" = "$NEW" ]; then
+    # Time has passed since the move, and the copy has nothing of what was written in it.
+    echo "$SHORT: the health check failed (healthz $h, Special:Version $p); undo the update by hand if it stays so"
+    exit 1
+  elif [ "$no" != 1 ]; then
+    note "$PREV" "$SHA" || true # a full disk does not stop the rollback
+    rollback "the health check failed (healthz $h, Special:Version $p)"
+  fi
   echo "$SHORT: runs, and could not be checked (healthz $h, Special:Version $p)"
 fi
 
@@ -392,8 +459,10 @@ it, so updates go on by themselves once the views are whole.
 Fix what the error named and run `rebuild` again, as above. If the error is a fault of
 Triplespace that a newer commit fixes, move the instance to that commit by hand, since the timer
 waits. The script has already built it, in the directory it names in the journal. Stop the timer
-as an administrator (`sudo systemctl stop triplespace-update.timer`), and then, as
-`triplespace-update` (`sudo -iu triplespace-update`):
+and the script as an administrator (`sudo systemctl stop triplespace-update.timer
+triplespace-update.service`). If there is a file `state/undo` in the update user's home, a
+rollback has not ended: start the service once and let it end, since the next step drops the
+copy it needs. Then, as `triplespace-update` (`sudo -iu triplespace-update`):
 
 ```sh
 . ~/owner.env
@@ -401,7 +470,7 @@ new=/srv/triplespace/releases/<commit>
 sudo systemctl stop triplespace-provision triplespace-server
 dropdb --if-exists --maintenance-db="$MAINTENANCE_URL" triplespace_predeploy
 createdb --maintenance-db="$MAINTENANCE_URL" -T triplespace triplespace_predeploy
-$new/triplespace migrate --database "$OWNER_URL"
+$new/triplespace migrate --database "$OWNER_URL"     # must succeed before you go on
 ln -sfn $new /srv/triplespace/releases/current
 echo <commit> > ~/state/DEPLOYED
 sudo systemctl start triplespace-server triplespace-provision
@@ -418,13 +487,13 @@ rebuild ends it: restore again, into an empty database
 ## Undoing an update by hand
 
 The script rolls back on its own only when the migration or the health check fails. If a release
-passes both and turns out wrong later, put the previous one back by hand. **This throws away every
-write made since that update**, because it restores the copy taken just before it.
+passes both and turns out wrong later, put the previous one back by hand. **The wiki then has
+nothing that was written since that update**, because this restores the copy taken just before it.
 
-Stop the timer first, as an administrator:
+Stop the timer first, and the script, as an administrator:
 
 ```sh
-sudo systemctl stop triplespace-update.timer
+sudo systemctl stop triplespace-update.timer triplespace-update.service
 ```
 
 Then, as `triplespace-update` (`sudo -iu triplespace-update`), whose sudoers rule allows the two
@@ -433,14 +502,19 @@ Then, as `triplespace-update` (`sudo -iu triplespace-update`), whose sudoers rul
 ```sh
 sudo systemctl stop triplespace-provision triplespace-server
 . ~/owner.env
-dropdb --maintenance-db="$MAINTENANCE_URL" triplespace
-psql "$MAINTENANCE_URL" -c 'ALTER DATABASE triplespace_predeploy RENAME TO triplespace'
+# Both or neither; it must succeed before you go on. If there is no triplespace_predeploy, or
+# there is a triplespace_undone, the script has rolled back already.
+psql -1 -v ON_ERROR_STOP=1 "$MAINTENANCE_URL" \
+  -c 'ALTER DATABASE triplespace RENAME TO triplespace_undone' \
+  -c 'ALTER DATABASE triplespace_predeploy RENAME TO triplespace'
 ln -sfn /srv/triplespace/releases/<previous commit> /srv/triplespace/releases/current
 cat ~/state/DEPLOYED >> ~/state/failed
 echo <previous commit> > ~/state/DEPLOYED
+rm -f ~/state/undo
 sudo systemctl start triplespace-server triplespace-provision
 ```
 
+What was written since the update is still in `triplespace_undone`, which the next update drops.
 Resume the timer once `main` has a fix. To keep the writes instead, leave the database alone and
 wait for that fix: the binaries alone cannot go back to a release older than the database's schema.
 

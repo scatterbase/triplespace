@@ -41,6 +41,8 @@ mod erasure_basis;
 mod erasure_copies;
 #[path = "moderation/gone.rs"]
 mod gone;
+#[path = "moderation/gone_talk.rs"]
+mod gone_talk;
 #[path = "moderation/hidden_authors.rs"]
 mod hidden_authors;
 #[path = "moderation/hidden_posts.rs"]
@@ -49,6 +51,8 @@ mod hidden_posts;
 mod hiding;
 #[path = "moderation/imported_again.rs"]
 mod imported_again;
+#[path = "moderation/index_limits.rs"]
+mod index_limits;
 #[path = "moderation/integrity.rs"]
 mod integrity;
 #[path = "moderation/l1.rs"]
@@ -65,6 +69,8 @@ mod new_partitions;
 mod no_entity;
 #[path = "moderation/not_composed.rs"]
 mod not_composed;
+#[path = "moderation/null_characters.rs"]
+mod null_characters;
 #[path = "moderation/put_back.rs"]
 mod put_back;
 #[path = "moderation/queues.rs"]
@@ -77,6 +83,8 @@ mod reserved_titles;
 mod short_view;
 #[path = "moderation/shown_text.rs"]
 mod shown_text;
+#[path = "moderation/source_types.rs"]
+mod source_types;
 #[path = "moderation/undeletion.rs"]
 mod undeletion;
 #[path = "moderation/viewer.rs"]

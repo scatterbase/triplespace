@@ -15,6 +15,7 @@
 
 use serde_json::{Map, Value, json};
 use triplespace_accounts::watch;
+use triplespace_projections::common::indexable;
 
 use crate::api::Ctx;
 use crate::entity_json::iso8601;
@@ -70,7 +71,12 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let yes = if v2 { json!(true) } else { json!("") };
     let mut out = Vec::new();
     for title in titles(ctx, &site).await? {
-        let Some(target) = watching::target_of_title(ctx, &site, &title).await? else {
+        // A watch of a name too long for its index could not be stored (03 §4.3); one that was,
+        // by an earlier release, ends as any other.
+        let target = watching::target_of_title(ctx, &site, &title)
+            .await?
+            .filter(|(_, id)| unwatch || indexable(&[id]));
+        let Some(target) = target else {
             out.push(json!({"title": title, "invalid": yes}));
             continue;
         };

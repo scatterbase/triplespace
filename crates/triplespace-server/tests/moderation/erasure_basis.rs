@@ -89,10 +89,33 @@ pub(super) struct Old<'a> {
     pub(super) page_id: Option<u64>,
 }
 
+impl Old<'_> {
+    fn targets(&self) -> Value {
+        self.key
+            .map_or_else(|| json!({"offsets": self.offsets}), |k| json!({"key": k}))
+    }
+}
+
 /// Erases as it was done before the basis had a part: an `erase` record of three parts, the
 /// reason class and the authority in its content, appended straight to the log; the
 /// targets' parts taken; and the views brought to it.
 pub(super) async fn erased_as_before(database: &str, app: &App, old: Old<'_>) -> (u64, u64) {
+    let content = json!({"targets": old.targets(), "parts": old.parts,
+                         "reason": REASON, "authority": AUTHORITY});
+    erased_as(database, app, old, |public, attestation| {
+        RecordBody::core(&Cbor::from_json(&content), public, attestation).unwrap()
+    })
+    .await
+}
+
+/// Erases by an `erase` record that `body` makes of its public reason and its attestation,
+/// appended straight to the log; the targets' parts taken; and the views brought to it.
+pub(super) async fn erased_as(
+    database: &str,
+    app: &App,
+    old: Old<'_>,
+    body: impl FnOnce(&Cbor, &Cbor) -> RecordBody,
+) -> (u64, u64) {
     use triplespace_projections::erasure::{Gone, dispatch, part_index};
     let actor: String = direct(database)
         .await
@@ -103,11 +126,6 @@ pub(super) async fn erased_as_before(database: &str, app: &App, old: Old<'_>) ->
         .await
         .unwrap()
         .get(0);
-    let targets = old
-        .key
-        .map_or_else(|| json!({"offsets": old.offsets}), |k| json!({"key": k}));
-    let content = json!({"targets": targets, "parts": old.parts,
-                         "reason": REASON, "authority": AUTHORITY});
     let store = app.store();
     let mut cx = scatter_projection::Backend::begin(store).await.unwrap();
     let (record, _) = scatter_ingest::write::append_projected(
@@ -122,12 +140,10 @@ pub(super) async fn erased_as_before(database: &str, app: &App, old: Old<'_>) ->
             revid: None,
             logid: None,
             page_id: old.page_id,
-            body: RecordBody::core(
-                &Cbor::from_json(&content),
+            body: body(
                 &Cbor::text(PUBLIC),
                 &Cbor::map(vec![(Cbor::text("actor"), Cbor::text(&actor))]),
-            )
-            .unwrap(),
+            ),
         },
         scatter_projection::Budget::NONE,
     )
@@ -136,6 +152,15 @@ pub(super) async fn erased_as_before(database: &str, app: &App, old: Old<'_>) ->
     let at = record.header().offset;
     let parts: Vec<usize> = old.parts.iter().filter_map(|n| part_index(n)).collect();
     for &offset in old.offsets {
+        let slot = scatter_log_postgres::log::read(cx.conn(), old.partition, offset);
+        let slot = slot.await.unwrap();
+        // A move of a page has no text.
+        let body = slot.record().expect("a record").body();
+        let parts: Vec<usize> = parts
+            .iter()
+            .copied()
+            .filter(|p| body.part(*p).is_some())
+            .collect();
         scatter_log_postgres::log::erase_parts(cx.conn(), old.partition, offset, &parts, Some(at))
             .await
             .unwrap();

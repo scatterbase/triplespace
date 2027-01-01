@@ -353,11 +353,16 @@ pub(crate) async fn enclosed(
         .into_iter()
         .map(|(_, sub)| sub)
         .collect();
-    let homes: Vec<i64> = pages
+    let mut homes: Vec<i64> = pages
         .iter()
         .chain(&found)
         .filter_map(|p| i64::try_from(*p).ok())
         .collect();
+    // A talk page that has no title may be home to threads still (0126 A85).
+    for (page, _) in crate::gone::under(cx, tenant, &homes, &homes, &[]).await? {
+        homes.extend(i64::try_from(page).ok());
+        found.push(page);
+    }
     let threads = cx
         .query(
             "SELECT page_id FROM view.thread WHERE tenant = $1 AND talk_page_id = ANY($2)",
@@ -370,8 +375,6 @@ pub(crate) async fn enclosed(
             .iter()
             .filter_map(|r| u64::try_from(r.get::<_, i64>(0)).ok()),
     );
-    let gone = crate::gone::under(cx, tenant, &homes, &homes, &[]).await?;
-    found.extend(gone.into_iter().map(|(page, _)| page));
     for page in found.into_iter().map(Subject::Page) {
         if !subjects.contains(&page) {
             subjects.push(page);

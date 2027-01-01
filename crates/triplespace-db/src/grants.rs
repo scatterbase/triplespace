@@ -1,7 +1,8 @@
 //! The roles and grants that enforce `private`'s privacy (0013 §4), applied so that they
-//! converge: [`ensure`] creates any role that is missing and gives every grant the
-//! migrations give, then each partition's, and the migration runner calls it on every run.
-//! A database restored from `pg_dump` onto another server, which has none of the roles,
+//! converge: [`ensure`] creates any role that is missing and gives what is missing of the
+//! grants the migrations give and of each partition's, and the migration runner calls it on
+//! every run. It asks before it changes anything, so where nothing is missing it locks
+//! nothing that a running server would notice (A142). A database restored from `pg_dump` onto another server, which has none of the roles,
 //! or restored with `--no-privileges`, is made whole by `triplespace migrate` (08 §6.7).
 //!
 //! A log partition's child table is created when the partition is, so its grant is given
@@ -114,9 +115,10 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA log REVOKE UPDATE, DELETE ON TABLES FROM ts_s
 /// The row-level security of `log.record` that `0034_record_policies` and
 /// `0105_private_partitions` give, each policy created only where it is missing: a restore
 /// onto a server without the roles a policy names leaves it out, and the table, its
-/// security enabled, then shows the public roles nothing. Creating a policy locks
-/// `log.record`, so one that exists is left alone, and a migration that changes one gives it
-/// a new name. A migration that adds or changes a policy adds it here too:
+/// security enabled, then shows the public roles nothing. Each statement locks `log.record`,
+/// which every reader and writer of the log then waits behind, so [`ensure`] asks first
+/// whether anything of it is missing ([`POLICY_NAMES`]). A policy that exists is left alone,
+/// and a migration that changes one gives it a new name. A migration that adds or changes a policy adds it here too:
 /// `every_migration_grant_is_ensured` fails until it does.
 pub const POLICIES: &str = "
 ALTER TABLE log.record ENABLE ROW LEVEL SECURITY;
@@ -130,13 +132,19 @@ END IF;
 END $$;
 ";
 
+/// The policies of [`POLICIES`].
+pub const POLICY_NAMES: [&str; 2] = ["ts_accounts_reads_all", "ts_public_skips_private"];
+
 /// What [`ensure`] did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Ensured {
     /// The roles it created, which the server did not have.
     pub created_roles: Vec<String>,
-    /// The partitions whose record tables it granted.
-    pub partitions: usize,
+    /// What it gave, or took back, because it was missing or should not be there: each
+    /// statement. Empty where the database had everything.
+    pub given: Vec<String>,
+    /// Whether `log.record` lacked its row-level security or a policy, and was given it.
+    pub policies: bool,
 }
 
 /// Creates every role in [`role::ALL`] the server lacks, returning those it created.
@@ -174,33 +182,52 @@ pub async fn ensure_roles<C: GenericClient>(
     Ok(created)
 }
 
-/// Creates every role the server lacks ([`ensure_roles`]), then gives [`GRANTS`], any
-/// missing policy of [`POLICIES`], and each partition's grant. Idempotent; run by the migration runner after every run, so that a
-/// database restored without its roles or its grants regains them (0013 §4; 08 §6.7).
+/// Creates every role the server lacks ([`ensure_roles`]), then gives what the database
+/// lacks of [`GRANTS`], of each partition's grant and of [`POLICIES`]. Idempotent; run by the
+/// migration runner after every run, so that a database restored without its roles or its
+/// grants regains them (0013 §4; 08 §6.7). Where nothing is missing it only reads (A142).
 ///
 /// Granting needs to own the objects, as the role that ran the migrations, or restored the
 /// database with `--no-owner`, does. Default privileges are set for the role that runs
 /// it, which is the one that will create later tables and partitions.
 pub async fn ensure<C: GenericClient>(client: &C) -> Result<Ensured, tokio_postgres::Error> {
-    let mut out = Ensured {
-        created_roles: ensure_roles(client).await?,
-        partitions: 0,
-    };
-    client.batch_execute(GRANTS).await?;
-    client.batch_execute(POLICIES).await?;
-    let rows = client
+    let created_roles = ensure_roles(client).await?;
+    let mut wanted = GRANTS.to_owned();
+    for row in client
         .query(
             "SELECT partition, export FROM log.partition ORDER BY partition",
             &[],
         )
-        .await?;
-    for row in &rows {
+        .await?
+    {
         let partition = partition_from_db(row.get::<_, i64>(0));
         let export: String = row.get(1);
-        grant_partition(client, partition, export == PRIVATE_EXPORT).await?;
-        out.partitions += 1;
+        wanted += &partition_grants(partition, export == PRIVATE_EXPORT);
     }
-    Ok(out)
+    let given = crate::acl::missing(client, &role::ALL, &wanted).await?;
+    if !given.is_empty() {
+        client.batch_execute(&given.join(";\n")).await?;
+    }
+    let policies: bool = client
+        .query_one(
+            "SELECT NOT c.relrowsecurity OR (SELECT count(*) FROM pg_policy p
+                                              WHERE p.polrelid = c.oid AND p.polname = ANY($1)) < $2
+             FROM pg_class c WHERE c.oid = 'log.record'::regclass",
+            &[
+                &POLICY_NAMES.as_slice(),
+                &i64::try_from(POLICY_NAMES.len()).unwrap_or(i64::MAX),
+            ],
+        )
+        .await?
+        .get(0);
+    if policies {
+        client.batch_execute(POLICIES).await?;
+    }
+    Ok(Ensured {
+        created_roles,
+        given,
+        policies,
+    })
 }
 
 /// Grants a partition's record table to the roles that may see it. A private partition
@@ -214,8 +241,15 @@ pub async fn grant_partition<C: GenericClient>(
     partition: u64,
     private: bool,
 ) -> Result<(), tokio_postgres::Error> {
+    client
+        .batch_execute(&partition_grants(partition, private))
+        .await
+}
+
+/// The statements of [`grant_partition`].
+pub(crate) fn partition_grants(partition: u64, private: bool) -> String {
     let table = record_table(partition);
-    let sql = if private {
+    if private {
         format!(
             "REVOKE ALL ON {table} FROM {}, {}, {}, {};
              GRANT SELECT, INSERT ON {table} TO {};
@@ -239,8 +273,7 @@ pub async fn grant_partition<C: GenericClient>(
             role::VERIFY,
             role::SERVER
         )
-    };
-    client.batch_execute(&sql).await
+    }
 }
 
 #[cfg(test)]
@@ -302,6 +335,17 @@ mod tests {
     /// private, and the accounts and the logins are among them (0013 A139).
     #[test]
     fn the_policies_hide_the_private_partitions() {
+        // Each is asked for by its name before any is made (A142).
+        assert_eq!(
+            POLICIES.matches("CREATE POLICY ").count(),
+            POLICY_NAMES.len()
+        );
+        for name in POLICY_NAMES {
+            assert!(
+                POLICIES.contains(&format!("CREATE POLICY {name} ON")),
+                "{name}"
+            );
+        }
         assert!(POLICIES.contains(&format!("p.export = '{PRIVATE_EXPORT}'")));
         assert_eq!(
             scatter_log::registry::Export::Private.as_str(),

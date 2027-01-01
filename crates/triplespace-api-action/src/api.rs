@@ -176,6 +176,15 @@ fn with_unchanged(ctx: &Ctx, response: &mut ApiResponse) {
     }
 }
 
+/// Warns of each parameter whose text was not read as it was sent ([`crate::params`]), as
+/// MediaWiki does, under the action's name.
+fn with_changed(ctx: &Ctx, response: &mut ApiResponse) {
+    let action = ctx.params.get("action").unwrap_or("help");
+    for name in ctx.params.changed() {
+        response.warn(action, ApiError::warning("apiwarn-badutf8", &[&name]));
+    }
+}
+
 /// What a write tells its answer beside its body: that it wrote nothing, that it was
 /// patched around a stale base, and the batch it joined.
 fn with_write_notes(ctx: &Ctx, response: &mut ApiResponse) {
@@ -362,6 +371,7 @@ pub async fn handle(
         Err(e) => ApiResponse::err(e),
     };
     response.warnings.append(&mut ctx.warnings);
+    with_changed(&ctx, &mut response);
     with_write_notes(&ctx, &mut response);
     if response.set_cookie.is_none() {
         response.set_cookie = ctx.set_cookie.take();

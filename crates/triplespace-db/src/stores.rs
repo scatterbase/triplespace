@@ -74,6 +74,20 @@ pub enum Hide {
     Expires(String),
 }
 
+/// How the erasure of a whole tenant takes its accounts' rows from a table of `private`
+/// (08 §6.6; 0111 A8).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EraseTenant {
+    /// By the table's `tenant` column alone.
+    Tenant,
+    /// By the column that holds an account's key, whose issuer code is the tenant's, and by
+    /// a `tenant` column where there is one.
+    Account(String),
+    /// It does not: the rows are no tenant's, and `why` says whose they are.
+    Kept,
+}
+
 /// Who an output is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -244,6 +258,8 @@ pub struct Table {
     pub erase: Option<Erase>,
     /// How hiding reaches it; present exactly where `holds` is not empty.
     pub hide: Option<Hide>,
+    /// How the erasure of a tenant takes its accounts' rows; present exactly in `private`.
+    pub erase_tenant: Option<EraseTenant>,
     /// Why it holds nothing, or a note on what it holds.
     pub why: Option<String>,
 }
@@ -294,6 +310,21 @@ pub enum StoreError {
     /// nothing may write a table with no owner, so it has no row to hold one in.
     #[error("{0} names no owner, so nothing writes it: it holds nothing")]
     Unowned(String),
+    /// A table of `private` that does not say how the erasure of a tenant reaches it, one
+    /// that says it is kept and not why, or a table elsewhere that says either.
+    #[error(
+        "{0}: a table of `private` says in `erase_tenant` how the erasure of a tenant takes \
+         its accounts' rows, and why where they are kept; no other table says it"
+    )]
+    Tenant(String),
+    /// A table of `private` whose `erase_tenant` is not true of its columns.
+    #[error("{table}: {why}")]
+    TenantColumn {
+        /// The table.
+        table: String,
+        /// What is wrong.
+        why: String,
+    },
     /// A table named by two entries.
     #[error("{0} is named twice")]
     Twice(String),
@@ -355,6 +386,15 @@ pub fn parse(schema: &'static str, toml: &str) -> Result<Declared, StoreError> {
         if schema != "ops" && table.owner.is_none() && !table.holds.is_empty() {
             return Err(StoreError::Unowned(name()));
         }
+        match &table.erase_tenant {
+            Some(EraseTenant::Kept) if table.why.is_none() => {
+                return Err(StoreError::Tenant(name()));
+            }
+            said if said.is_some() != (schema == "private") => {
+                return Err(StoreError::Tenant(name()));
+            }
+            _ => {}
+        }
     }
     Ok(Declared {
         schema,
@@ -375,8 +415,27 @@ pub fn declared() -> Result<[Declared; 3], StoreError> {
     ])
 }
 
+/// The tables of `private` whose rows are an account's and not by a `tenant` column a
+/// tenant's, each with the column that holds the account's key: what the erasure of a
+/// tenant deletes from by the tenant's issuer code (08 §6.6; 0111 A8).
+///
+/// # Errors
+///
+/// As [`parse`].
+pub fn of_accounts() -> Result<Vec<(String, String)>, StoreError> {
+    Ok(parse("private", PRIVATE_TABLES_TOML)?
+        .tables
+        .into_iter()
+        .filter_map(|t| match t.erase_tenant {
+            Some(EraseTenant::Account(column)) => Some((t.name, column)),
+            _ => None,
+        })
+        .collect())
+}
+
 /// Checks that every table of `view`, `private` and `ops` in a migrated database is declared,
-/// and that every name in the registry is a table.
+/// that every name in the registry is a table, and that what a table of `private` says of a
+/// tenant's erasure is true of its columns.
 ///
 /// # Errors
 ///
@@ -419,6 +478,64 @@ pub async fn check_schema<C: GenericClient>(
     for name in known {
         if !live.iter().any(|t| t == name) {
             return Err(StoreError::Missing(format!("{}.{name}", declared.schema)));
+        }
+    }
+    check_erase_tenant(client, declared).await
+}
+
+/// The columns of `private` that hold the key of the account a row is about, by the names
+/// they have. A table with one says so, also where it has a `tenant` column: a later tenant
+/// may have the slug, and none has the issuer code (0111 A8).
+const OF_AN_ACCOUNT: [&str; 2] = ["actor_key", "holder"];
+
+async fn check_erase_tenant<C: GenericClient>(
+    client: &C,
+    declared: &Declared,
+) -> Result<(), StoreError> {
+    let rows = client
+        .query(
+            "SELECT table_name::text, column_name::text, data_type = 'text'
+             FROM information_schema.columns WHERE table_schema = $1",
+            &[&declared.schema],
+        )
+        .await
+        .map_err(|e| StoreError::Sql(e.to_string()))?;
+    let columns: Vec<(String, String, bool)> = rows
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .collect();
+    for table in &declared.tables {
+        let has = |column: &str| {
+            columns
+                .iter()
+                .any(|(t, c, text)| *t == table.name && c == column && *text)
+        };
+        let wrong = |why: String| {
+            Err(StoreError::TenantColumn {
+                table: format!("{}.{}", declared.schema, table.name),
+                why,
+            })
+        };
+        match &table.erase_tenant {
+            Some(EraseTenant::Account(column)) if !has(column) => {
+                return wrong(format!("it has no text column `{column}`"));
+            }
+            Some(EraseTenant::Tenant) if !has("tenant") => {
+                return wrong("it has no text column `tenant`".into());
+            }
+            Some(said @ (EraseTenant::Tenant | EraseTenant::Kept)) => {
+                if let Some(column) = OF_AN_ACCOUNT.iter().find(|c| has(c)) {
+                    let said = if *said == EraseTenant::Kept {
+                        "kept"
+                    } else {
+                        "tenant"
+                    };
+                    return wrong(format!(
+                        "it is `{said}`, and `{column}` holds an account's key"
+                    ));
+                }
+            }
+            _ => {}
         }
     }
     Ok(())
@@ -510,6 +627,39 @@ mod tests {
             parse("ops", &entry(" ")),
             Err(StoreError::Expires("ops.q".into()))
         );
+    }
+
+    // 08 §6.6; 0111 §10 (A8): every table of `private` says how the erasure of a tenant takes
+    // its accounts' rows, and no other table does.
+    #[test]
+    fn a_private_table_says_how_a_tenants_erasure_reaches_it() {
+        let [view, private, ops] = declared().unwrap();
+        assert!(private.tables.iter().all(|t| t.erase_tenant.is_some()));
+        assert!(
+            [view, ops]
+                .iter()
+                .all(|s| s.tables.iter().all(|t| t.erase_tenant.is_none()))
+        );
+        let kept: Vec<_> = private
+            .tables
+            .iter()
+            .filter(|t| t.erase_tenant == Some(EraseTenant::Kept))
+            .map(|t| t.name.as_str())
+            .collect();
+        assert_eq!(kept, ["login", "name_tombstone"]);
+
+        let entry =
+            |rest: &str| format!("[[table]]\nname = \"t\"\nholds = []\nwhy = \"x\"\n{rest}");
+        let silent = Err(StoreError::Tenant("private.t".into()));
+        assert_eq!(parse("private", &entry("")), silent);
+        for said in ["\"tenant\"", "{ account = \"actor_key\" }", "\"kept\""] {
+            let toml = entry(&format!("erase_tenant = {said}"));
+            assert!(parse("private", &toml).is_ok(), "{said}");
+            assert_eq!(
+                parse("view", &toml),
+                Err(StoreError::Tenant("view.t".into()))
+            );
+        }
     }
 
     // 0129 §1 (A6); 22 §1.2 rule 13: a table's erasure and hiding handler is its owner's

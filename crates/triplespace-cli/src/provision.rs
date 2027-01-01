@@ -39,7 +39,7 @@ use scatter_log::header::CONFIG_PARTITION;
 use scatter_log_postgres::{log, sequences};
 use scatter_projection::Backend as _;
 use tokio_postgres::Client;
-use triplespace_api_ingest::address::Earlier;
+use triplespace_api_ingest::address::{self, Earlier, Use};
 use triplespace_api_ingest::instance_act::{check_key, hold_key};
 use triplespace_api_ingest::tenant_requests;
 use triplespace_projections::Farm;
@@ -48,10 +48,10 @@ use triplespace_projections::tenants;
 
 use crate::common::{
     connect, connect_to_log, draft_attested, farm_of, listen, now, past_rebuilds, store,
-    views_whole,
+    store_unaddressed, views_whole,
 };
 use crate::tenant::{
-    Attester, Created, Spec, check_base, check_free, create, current_key, host_of, project,
+    Attester, Created, Spec, check_base, check_free, create, current_key, host_of, project_over,
     provision, transaction,
 };
 
@@ -132,7 +132,8 @@ pub enum Outcome {
 pub struct Provisioner {
     /// The URL of the provisioner's own login (`ts_provision`).
     pub database: String,
-    /// The URL of the accounts service's login, for the owner's binding.
+    /// The URL of the accounts service's login, for the owner's binding and for deleting what
+    /// an erased tenant has in `private`.
     pub accounts_database: String,
     /// The instance key, held as the current one by every unit of work that signs with it
     /// (`instance_act::hold_key`; 01 §4.3).
@@ -211,6 +212,7 @@ impl Provisioner {
             // anything, its requests still pending (0006 A70); each unit of work below
             // checks again under the lock.
             check_key(&client, &self.key).await?;
+            self.forget_lately(&client).await;
             for request in pending(&client).await? {
                 match self.carry_out(&client, &request).await {
                     // Nothing was done: the request is pending still.
@@ -221,12 +223,86 @@ impl Provisioner {
                 }
             }
             let farm = farm_of(&client).await?;
-            for slug in self.erase_due(&client, &farm).await? {
-                out.push((slug, Outcome::Erased));
+            let erased = self.erase_due(&client, &farm).await?;
+            if !erased.is_empty() {
+                // The server answered for them until now, and their members have written in
+                // `private` since it was emptied of them (0111 A8).
+                tokio::time::sleep(crate::lifecycle::UNDER_WAY).await;
+                self.forget_lately(&client).await;
             }
+            out.extend(erased.into_iter().map(|slug| (slug, Outcome::Erased)));
             Ok(out)
         })
         .await
+    }
+
+    /// What a provisioner does once, as it begins: deletes what is left in `private` of every
+    /// erased tenant, however long ago it was erased, and says so where there was any.
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn begin(&self) -> Result<()> {
+        let client = connect_to_log(&self.database).await?;
+        let erased = address::erased(&client, 0)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        self.forget(erased).await
+    }
+
+    /// What every pass does for the tenants that were erased lately, for which a request may
+    /// still be under way. A failure is said, and stops nothing: the next pass does it.
+    async fn forget_lately(&self, client: &Client) {
+        let since = now().saturating_sub(crate::lifecycle::STILL_WRITING);
+        let done = async {
+            let erased = address::erased(client, since)
+                .await
+                .map_err(anyhow::Error::msg)?;
+            // A login that may not was said as the provisioner began.
+            if !erased.is_empty() && self.writes_private().await? {
+                self.forget(erased).await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        };
+        if let Err(e) = done.await {
+            eprintln!("provisioner: {}", crate::lifecycle::left(&e));
+        }
+    }
+
+    /// [`crate::lifecycle::forget`] on the accounts service's connection, with what it did
+    /// said.
+    async fn forget(&self, erased: Vec<Use>) -> Result<()> {
+        if erased.is_empty() {
+            return Ok(());
+        }
+        let accounts = connect_to_log(&self.accounts_database).await?;
+        let gone = crate::lifecycle::forget(&accounts, erased).await?;
+        if gone > 0 {
+            eprintln!("provisioner: {}", crate::lifecycle::forgotten(gone));
+        }
+        Ok(())
+    }
+
+    /// Whether the login given for the accounts service may write `private`. Without it an
+    /// erasure, and a request that needs `private`, wait, and the rest goes on.
+    pub(crate) async fn writes_private(&self) -> Result<bool> {
+        let accounts = connect_to_log(&self.accounts_database).await?;
+        crate::lifecycle::writes_private(&accounts).await
+    }
+
+    /// Projects what the provisioner wrote, the partitions of `first` first, on the accounts
+    /// service's connection: the pipeline ends in addressing, which writes `private.inbox`,
+    /// as the server's does on a login that may (0013 §4). A login that may not addresses
+    /// nothing, and the server does, as it does behind every write.
+    pub(crate) async fn project(&self, farm: &Farm, first: &[u64]) -> Result<()> {
+        let projector = connect_to_log(&self.accounts_database).await?;
+        let stores = if crate::lifecycle::writes_private(&projector).await? {
+            store(&self.accounts_database, farm)?
+        } else {
+            store_unaddressed(&self.accounts_database, farm)?
+        };
+        // On the heap, as in [`transaction`].
+        Box::pin(project_over(stores, projector, first)).await
     }
 
     /// Checks a request and carries it out, or refuses it (0111 §4). The caller is
@@ -252,9 +328,16 @@ impl Provisioner {
                         spec.slug
                     )));
                 }
-                if earlier.slug.is_some() {
+                if (earlier.slug.is_some() || request.ask.owner_login_source.is_some())
+                    && !self.writes_private().await?
+                {
+                    return Ok(Outcome::Waits(crate::lifecycle::NO_PRIVATE.to_owned()));
+                }
+                if let Some(before) = &earlier.slug {
                     // Where the one before it was still being answered as it was erased.
                     let accounts = connect(&self.accounts_database).await?;
+                    let issuer = std::slice::from_ref(&before.issuer);
+                    crate::lifecycle::delete_accounts(&accounts, issuer).await?;
                     crate::lifecycle::delete_rows(&accounts, &["private"], &spec.slug, &[]).await?;
                 }
                 let t = now();
@@ -276,17 +359,8 @@ impl Provisioner {
                 // The request is carried out, and is not looked at again: where a rebuild
                 // has begun since, what is left of it waits for its end (0013 A134).
                 past_rebuilds("provisioner", &self.database, async || {
-                    // Projected on the accounts service's connection: the pipeline ends in
-                    // addressing, which writes `private.inbox`, as the server's does on a
-                    // login that may (0013 §4).
-                    let projector = connect_to_log(&self.accounts_database).await?;
-                    project(
-                        &self.accounts_database,
-                        &farm,
-                        projector,
-                        &[CONFIG_PARTITION, created.config],
-                    )
-                    .await?;
+                    self.project(&farm, &[CONFIG_PARTITION, created.config])
+                        .await?;
                     if let Some(source) = &request.ask.owner_login_source
                         && let Err(e) = self.bind_owner(client, &farm, &created, source, t).await
                     {
@@ -351,8 +425,10 @@ impl Provisioner {
         if let Err((code, why)) = earlier.check(ask.new_use.as_deref()) {
             return Ok(Err(Refusal(code, why)));
         }
-        // 3. The owner login source is an account with a login.
+        // 3. The owner login source is an account with a login, which only a login that may
+        // read `private` can tell: the request waits for one.
         if let Some(source) = &ask.owner_login_source
+            && self.writes_private().await?
             && self.login_of_source(client, source).await?.is_none()
         {
             return Ok(Err(Refusal(
@@ -519,8 +595,8 @@ pub struct Provision {
     /// The provisioner's Postgres URL: a login granted `ts_provision` (0111 §3).
     #[arg(long, env = "TRIPLESPACE_DATABASE_URL")]
     pub database: String,
-    /// The accounts service's Postgres URL, for binding a new owner to a login; the one
-    /// above by default.
+    /// The accounts service's Postgres URL, for binding a new owner to a login and deleting
+    /// what an erased tenant has in `private`; the one above by default.
     #[arg(long, env = "TRIPLESPACE_ACCOUNTS_DATABASE_URL")]
     pub accounts_database: Option<String>,
     /// The instance signing key, which must be the instance's current key.
@@ -553,7 +629,7 @@ pub fn print_outcome(slug: &str, outcome: &Outcome) {
 pub async fn run(args: Provision) -> Result<()> {
     let provisioner = async || {
         let client = connect(&args.database).await?;
-        Ok::<_, anyhow::Error>(Provisioner {
+        let provisioner = Provisioner {
             accounts_database: args
                 .accounts_database
                 .clone()
@@ -561,7 +637,12 @@ pub async fn run(args: Provision) -> Result<()> {
             key: current_key(&client, &args.key_file).await?,
             auth_base: args.auth_base.clone(),
             database: args.database.clone(),
-        })
+        };
+        // What it is asked to do does not wait for this, which the next start does as well.
+        if let Err(e) = provisioner.begin().await {
+            eprintln!("provisioner: {}", crate::lifecycle::left(&e));
+        }
+        Ok::<_, anyhow::Error>(provisioner)
     };
     if args.once {
         for (slug, outcome) in provisioner().await?.pass().await? {

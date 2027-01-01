@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2027-01-01 (A117)
+- **Updated:** 2027-01-01 (A118)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -1022,3 +1022,12 @@ Replaced text: none.
 - **Summary:** The last 141 places that reported `rawmessage` have keys, which ends A108's stages, and the code can no longer make an error without one. Codes do not change. Blocks, one of the refusals of a rollback, one of an undeletion and an unknown protection type took MediaWiki's keys, with its parameters; the others are `ts-apierror-…`, one for each thing said, so that one code may have several. Where what is wrong is found below the API and said there in English, as for `modification-failed`, `protectedpage` and a title that is not valid, the English is the key's parameter: a client can branch on the key, but the text cannot be translated until those checks say what they find as keys too. A block or an unblock that is refused names whom the request named, and an account given by its ID by that ID, since its name may be hidden from the caller. Since `rawmessage` was MediaWiki's sign for a text that is no message, a client that looked for it here finds it no more. Chapter text: 18 §2.6.
 
 Replaced text: 18 §2.6.
+
+### A118. The text of a request is read without what a wiki cannot keep
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the handling of the null character, 2027-01-01; unconfirmed
+- **Change:** extends §4
+- **Summary:** Before any handler sees a request, U+FFFD is read for a control character other than tab, line feed and carriage return, and for U+FFFE and U+FFFF, in every parameter of the Action API and in REST's JSON bodies; in a REST query or form it is read for U+0000 alone, which is all that no store can hold. These calls are made here. (1) **The whole set and not U+0000 alone**, because MediaWiki replaces these, clients know its warning `badutf8`, and an XML export can carry none of them. (2) **No NFC**, which MediaWiki also does there: it would change what a client reads back of text it sent, in a wiki that keeps text as sent and folds values by their key, and a null character does not need it. (3) **REST replaces as the Action API does, and does not answer `400`**, so that one text makes one record by either way. A `400` would name the fault, where REST has no warning to give, but it would lose an edit for a character that nobody sees. A path with one is `404`, since nothing has such a name. (4) **No new name or address has U+FFFD**: a title, as in MediaWiki, an account's name, a thread's subject, the wiki's name, an e-mail address, a keyed ID. Otherwise one with a null character, refused until now, would make a page, a person or an address that nobody typed. What has such a name from before keeps it, can be renamed, and its export is not taken in again. (5) **A password is not changed**, the route of REST that sets one refuses what it would change, and a client's signature over such a character does not verify. Chapter text: 18 §1.9. MediaWiki's reading is in mediawiki-compat §2.3.
+
+Replaced text: none.

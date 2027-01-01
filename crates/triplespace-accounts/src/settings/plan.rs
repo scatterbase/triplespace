@@ -202,8 +202,9 @@ fn namespace_names() -> &'static BTreeSet<String> {
 }
 
 /// Checks a site name as a namespace name (0085 §7): one line, no title separators or
-/// forbidden characters, and no clash with a registered namespace's name or with the
-/// `{name} talk` the Project talk namespace would take.
+/// forbidden characters, which U+FFFD is among as in a title (18 §1.9), and no clash with a
+/// registered namespace's name or with the `{name} talk` the Project talk namespace would
+/// take.
 pub fn check_site_name(name: &str) -> Result<(), String> {
     if name.trim() != name || name.is_empty() {
         return Err("a site name has no leading or trailing space".into());
@@ -212,7 +213,11 @@ pub fn check_site_name(name: &str) -> Result<(), String> {
         return Err("a site name has single spaces and no underscores".into());
     }
     if let Some(c) = name.chars().find(|c| {
-        c.is_control() || matches!(c, ':' | '#' | '<' | '>' | '[' | ']' | '|' | '{' | '}' | '/')
+        c.is_control()
+            || matches!(
+                c,
+                ':' | '#' | '<' | '>' | '[' | ']' | '|' | '{' | '}' | '/' | '\u{fffd}'
+            )
     }) {
         return Err(format!("a site name cannot contain `{c}`"));
     }
@@ -1171,5 +1176,6 @@ mod tests {
         assert!(check_site_name("A:B").is_err());
         assert!(check_site_name(" X").is_err());
         assert!(check_site_name("A_B").is_err());
+        assert!(check_site_name("A\u{1}B").is_err() && check_site_name("A\u{fffd}B").is_err());
     }
 }

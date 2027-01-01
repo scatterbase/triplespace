@@ -2922,6 +2922,7 @@
 	"wikibase-api-param-invalid": "\"data\" names a different entity than \"id\".",
 	"wikibase-api-param-missing": "Either the entity parameter or the claim parameter need to be set",
 	"wikibase-conflict-patched": "Your edit was patched into the latest version.",
+	"apiwarn-badutf8": "The value passed for \"$1\" contains invalid data, which was replaced. Textual data should be valid Unicode without C0 control characters other than HT (\\t), LF (\\n), and CR (\\r).",
 	"apiwarn-deprecation-missingparam": "Because \"$1\" was not specified, a legacy format has been used for the output. This format is deprecated, and in the future the new format will always be used.",
 	"apiwarn-tokens-origin": "Tokens may not be obtained when the same-origin policy is not applied.",
 	"apiwarn-validationfailed": "Validation error for \"$1\": $2",

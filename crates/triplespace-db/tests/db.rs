@@ -2,6 +2,7 @@
 //! (a role that may create databases and roles). Without it they pass vacuously.
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use scatter_log::conformance::draft;
 use scatter_log::registry::{Export, GraphRegistry};
@@ -9,8 +10,9 @@ use scatter_log::store::LogStore;
 use scatter_log::tree::Segments;
 use scatter_log_postgres::{Migration, PartitionInfo, PgLog};
 use tokio_postgres::{Client, Config, NoTls};
-use triplespace_db::grants::{CREATE_RECORD_TABLE, grant_partition, role};
-use triplespace_db::migrate::MigrateError;
+use triplespace_db::grants::{CREATE_RECORD_TABLE, Ensured, grant_partition, role};
+use triplespace_db::migrate::{self, Beside, MigrateError};
+use triplespace_db::rebuild::Patience;
 use triplespace_db::routing::{Lsn, Route, current_lsn, replay_lsn, route};
 use triplespace_db::{Migrator, migrator, private, projection_state};
 
@@ -230,6 +232,42 @@ async fn a_table_with_no_erasure_declaration_is_caught() {
             .batch_execute(&format!("DROP TABLE {schema}.stray"))
             .await
             .unwrap();
+    }
+    // 08 §6.6; 0111 §10 (A8): what a table of `private` says of the erasure of a tenant is
+    // true of its columns, so that an account's key is not overlooked where it is `kept`.
+    for (change, table, why) in [
+        (
+            "ALTER TABLE private.api_key RENAME COLUMN actor_key TO whose",
+            "private.api_key",
+            "no text column `actor_key`",
+        ),
+        (
+            "ALTER TABLE private.rate_event RENAME COLUMN tenant TO wiki",
+            "private.rate_event",
+            "no text column `tenant`",
+        ),
+        // A later tenant may have the slug, and the account's key is then what tells.
+        (
+            "ALTER TABLE private.rate_event ADD COLUMN actor_key text",
+            "private.rate_event",
+            "it is `tenant`, and `actor_key` holds an account's key",
+        ),
+        (
+            "ALTER TABLE private.name_tombstone ADD COLUMN actor_key text",
+            "private.name_tombstone",
+            "`actor_key` holds an account's key",
+        ),
+    ] {
+        client
+            .batch_execute(&format!("BEGIN; {change}"))
+            .await
+            .unwrap();
+        let Err(StoreError::TenantColumn { table: of, why: w }) = stores::check(&client).await
+        else {
+            panic!("{change}");
+        };
+        assert!(of == table && w.contains(why), "{of}: {w}");
+        client.batch_execute("ROLLBACK").await.unwrap();
     }
     client
         .batch_execute("DROP TABLE view.site_stats")
@@ -737,6 +775,28 @@ async fn ts_grants(client: &Client) -> Vec<(String, String, String, String)> {
         .collect()
 }
 
+/// The version of every row of the catalogue that a grant or a change to a table rewrites.
+async fn catalogue(client: &Client) -> Vec<(String, String, String)> {
+    client
+        .query(
+            "SELECT 'table', c.oid::regclass::text, c.xmin::text FROM pg_class c
+             UNION ALL SELECT 'column', a.attrelid::regclass::text || '.' || a.attname, a.xmin::text
+               FROM pg_attribute a
+             UNION ALL SELECT 'schema', n.nspname::text, n.xmin::text FROM pg_namespace n
+             UNION ALL SELECT 'function', p.oid::text, p.xmin::text FROM pg_proc p
+             UNION ALL SELECT 'default', d.oid::text, d.xmin::text FROM pg_default_acl d
+             UNION ALL SELECT 'policy', p.polname::text, p.xmin::text FROM pg_policy p
+             UNION ALL SELECT 'migration', m.name, m.xmin::text FROM ops.migration m
+             ORDER BY 1, 2, 3",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .collect()
+}
+
 /// 0013 §4, 08 §6.7: a database restored with `pg_restore --no-owner --no-privileges` has
 /// its `ops.migration` rows and none of its grants; the next migration run gives back
 /// every grant the migrations and the partitions' creation gave, accounts partition
@@ -757,6 +817,12 @@ async fn ensure_restores_what_migrations_granted() {
     grant_partition(&client, 7, false).await.unwrap();
     grant_partition(&client, 8, true).await.unwrap();
     let granted = ts_grants(&client).await;
+    // 0013 §4 (A142): what the migrations and the partitions' creation gave is found to be
+    // all there, and nothing is given again.
+    let before = catalogue(&client).await;
+    let applied = migrator().apply(&mut client).await.unwrap();
+    assert_eq!(applied.grants, Some(Ensured::default()));
+    assert_eq!(catalogue(&client).await, before);
     assert!(granted.contains(&(
         "object".into(),
         "private.email".into(),
@@ -805,12 +871,311 @@ async fn ensure_restores_what_migrations_granted() {
     let applied = migrator().apply(&mut client).await.unwrap();
     assert!(applied.applied.is_empty(), "nothing to migrate");
     let ensured = applied.grants.expect("the migrator ensures grants");
-    assert_eq!(ensured.partitions, 2);
+    assert!(ensured.policies && !ensured.given.is_empty());
     assert_eq!(ts_grants(&client).await, granted);
 
-    // A second run changes nothing.
-    migrator().apply(&mut client).await.unwrap();
+    // A second run changes nothing, and one thing missing is all that is given: a policy, a
+    // column's grant, and what a role should not have.
+    let second = migrator().apply(&mut client).await.unwrap();
+    assert_eq!(second.grants, Some(Ensured::default()));
+    client
+        .batch_execute(
+            "REVOKE UPDATE (next_offset) ON log.partition FROM ts_server;
+             GRANT DELETE ON log.record_0000000000000007 TO ts_notify;
+             GRANT SELECT ON log.record_0000000000000008 TO ts_server;",
+        )
+        .await
+        .unwrap();
+    let third = migrator().apply(&mut client).await.unwrap().grants.unwrap();
+    assert_eq!(
+        third.given,
+        [
+            "REVOKE DELETE ON TABLE log.record_0000000000000007 FROM ts_notify",
+            "REVOKE SELECT ON TABLE log.record_0000000000000008 FROM ts_server",
+            "GRANT UPDATE (next_offset) ON TABLE log.partition TO ts_server",
+        ]
+    );
+    assert!(!third.policies);
     assert_eq!(ts_grants(&client).await, granted);
+}
+
+/// A server's connection in the middle of something: the log, read in a transaction that
+/// stays open until the client is told to end it.
+async fn reading(client: &Client) -> Client {
+    let reader = another(client).await;
+    reader
+        .batch_execute(
+            "SET application_name = 'a busy server'; BEGIN; SELECT 1 FROM log.record LIMIT 1",
+        )
+        .await
+        .unwrap();
+    reader
+}
+
+/// One more connection to the database of `client`.
+async fn another(client: &Client) -> Client {
+    let name: String = client
+        .query_one("SELECT current_database()::text", &[])
+        .await
+        .unwrap()
+        .get(0);
+    let mut config = admin_config().unwrap();
+    config.dbname(&name);
+    connect(&config).await
+}
+
+/// Returns once the process `pid` waits for a lock.
+async fn until_it_waits(watch: &Client, pid: i32) {
+    let waits = "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted)";
+    let waiting = async || -> bool { watch.query_one(waits, &[&pid]).await.unwrap().get(0) };
+    soon("for the process to wait", async {
+        while !waiting().await {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+}
+
+async fn pid(client: &Client) -> i32 {
+    client
+        .query_one("SELECT pg_backend_pid()", &[])
+        .await
+        .unwrap()
+        .get(0)
+}
+
+/// What fails where something waits that should not, rather than hang.
+async fn soon<T>(what: &str, work: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_mins(1), work)
+        .await
+        .unwrap_or_else(|_| panic!("{what}: it waits"))
+}
+
+/// 03 §1.4; 0013 §4 (A142): a run with nothing to do locks nothing that a server beside it
+/// would notice: it ends while a transaction has the log open.
+#[tokio::test]
+async fn a_run_with_nothing_to_do_waits_for_nobody() {
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    migrator().apply(&mut client).await.unwrap();
+    let before = catalogue(&client).await;
+    let reader = reading(&client).await;
+    let none = migrator().with_patience(Patience {
+        each: Duration::from_mins(10),
+        whole: Duration::ZERO,
+    });
+    let applied = soon("nothing to do", none.apply(&mut client))
+        .await
+        .expect("a run with nothing to do");
+    assert!(applied.applied.is_empty());
+    assert_eq!(applied.grants, Some(Ensured::default()));
+    assert_eq!(catalogue(&client).await, before, "nothing is written");
+    reader.batch_execute("COMMIT").await.unwrap();
+}
+
+/// 03 §1.4 (0013 A142): a migration that needs a table others read waits for it a turn at a
+/// time, in between lets what came behind it go on, says what it waits for, and gives up
+/// with that; nothing of it is there then, and the next run applies it.
+#[tokio::test]
+async fn a_migration_does_not_keep_the_server_waiting() {
+    static NEEDS_THE_LOG: &[Migration] = &[
+        Migration {
+            name: "9998_before",
+            sql: "CREATE TABLE ops.before (a int);",
+        },
+        Migration {
+            name: "9999_needs_the_log",
+            sql: "CREATE TABLE ops.half (a int);
+                  ALTER TABLE log.record ADD COLUMN extra int;",
+        },
+    ];
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    migrator().apply(&mut client).await.unwrap();
+    let watch = another(&client).await;
+    let reader = reading(&client).await;
+    let behind = another(&client).await;
+    let (own, holder) = (pid(&client).await, pid(&reader).await);
+    let short = migrator()
+        .with("test", NEEDS_THE_LOG)
+        .with_patience(Patience {
+            each: Duration::from_secs(2),
+            whole: Duration::ZERO,
+        });
+    let mut said = Vec::new();
+    let mut say = |waits: &str| said.push(waits.to_owned());
+    let mut beside = Beside::new(&watch, &mut say);
+    let (done, ()) = tokio::join!(
+        soon(
+            "the migration",
+            short.apply_beside(&mut client, &mut beside)
+        ),
+        async {
+            // Who comes to the log as it waits is behind it, and is let go before its
+            // transaction, the one it waits for, has ended.
+            until_it_waits(&reader, own).await;
+            let read = behind.query("SELECT 1 FROM log.record LIMIT 1", &[]);
+            soon("a reader behind it", read).await.unwrap();
+        }
+    );
+    let Err(MigrateError::Held {
+        step, on, holders, ..
+    }) = &done
+    else {
+        panic!("{done:?}");
+    };
+    assert_eq!(step, "test/9999_needs_the_log");
+    assert_eq!(on, "log.record");
+    assert!(
+        holders.contains(&format!("process {holder} (a busy server), open for")),
+        "{holders}"
+    );
+    let why = done.unwrap_err().to_string();
+    for part in ["Stop the server and the provisioner", "run this again"] {
+        assert!(why.contains(part), "{why}");
+    }
+    assert!(
+        said.iter()
+            .any(|s| s.starts_with("log.record, held by process") && s.contains("a busy server")),
+        "{said:?}"
+    );
+
+    // What was before it is there, and nothing of it is.
+    let made = async |client: &Client| -> (bool, bool, Vec<String>) {
+        let row = client
+            .query_one(
+                "SELECT to_regclass('ops.before') IS NOT NULL, to_regclass('ops.half') IS NOT NULL,
+                        ARRAY(SELECT name FROM ops.migration WHERE crate_name = 'test' ORDER BY name)",
+                &[],
+            )
+            .await
+            .unwrap();
+        (row.get(0), row.get(1), row.get(2))
+    };
+    assert_eq!(
+        made(&client).await,
+        (true, false, vec!["9998_before".into()])
+    );
+
+    // The next run goes on from there. It is told to try for long: as soon as it says what
+    // it waits for, that ends, and it is applied.
+    let (told, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    let mut say = move |waits: &str| told.send(waits.to_owned()).unwrap();
+    let mut beside = Beside::new(&watch, &mut say);
+    let long = short.with_patience(Patience {
+        each: Duration::from_secs(2),
+        whole: Duration::from_hours(1),
+    });
+    let (done, ()) = tokio::join!(
+        soon("the migration", long.apply_beside(&mut client, &mut beside)),
+        async {
+            heard.recv().await.expect("it says what it waits for");
+            reader.batch_execute("COMMIT").await.unwrap();
+        }
+    );
+    assert_eq!(
+        done.unwrap().applied,
+        [("test".to_owned(), "9999_needs_the_log".to_owned())]
+    );
+    assert!(made(&client).await.1);
+}
+
+/// 03 §1.4 (0078 A13): what may be an older server's connection is counted beside a run, by a
+/// name of ours or none; this program's own and another's are not.
+#[tokio::test]
+async fn a_server_that_may_run_on_is_seen() {
+    if skipped() {
+        return;
+    }
+    let client = fresh().await;
+    let watch = another(&client).await;
+    let other = another(&client).await;
+    let call = async |c: &Client, name: &str| {
+        let named = format!("SET application_name = '{name}'");
+        c.batch_execute(&named).await.unwrap();
+    };
+    // The last is a name that the URL gives every program.
+    for (own, name, seen) in [
+        ("triplespace migrate", "", 1),
+        ("triplespace migrate", "triplespace-server", 1),
+        ("triplespace migrate", "triplespace migrate", 0),
+        ("triplespace migrate", "psql", 0),
+        ("wiki", "wiki", 1),
+    ] {
+        call(&client, own).await;
+        call(&watch, own).await;
+        call(&other, name).await;
+        let found = migrate::others(&client, &watch).await.unwrap();
+        assert_eq!(found, seen, "{own}, {name}");
+    }
+}
+
+/// 03 §1.4 (0013 A142): two runs at once, and a run beside a restore or an `instance
+/// create`, come one after the other, and the second finds applied what the first applied.
+#[tokio::test]
+async fn two_runs_at_once_come_one_after_the_other() {
+    if skipped() {
+        return;
+    }
+    let mut first = fresh().await;
+    let mut second = another(&first).await;
+    let watch = another(&first).await;
+    // Both are at the door before either is let in.
+    migrate::alone(&watch, &mut Beside::default())
+        .await
+        .unwrap();
+    let pids = (pid(&first).await, pid(&second).await);
+    let m = migrator();
+    let (one, other, ()) = tokio::join!(m.apply(&mut first), m.apply(&mut second), async {
+        until_it_waits(&watch, pids.0).await;
+        until_it_waits(&watch, pids.1).await;
+        migrate::release(&watch).await.unwrap();
+    });
+    let (one, other) = (one.expect("one run"), other.expect("the other"));
+    let all = m.migrations().count();
+    let mut applied = [one.applied.len(), other.applied.len()];
+    applied.sort_unstable();
+    assert_eq!(applied, [0, all]);
+
+    // One that waits says for what, and names who has it, not who waits for it as well.
+    let mut third = another(&first).await;
+    migrate::alone(&watch, &mut Beside::default())
+        .await
+        .unwrap();
+    let (told, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    let mut say = move |waits: &str| told.send(waits.to_owned()).unwrap();
+    let eyes = another(&first).await;
+    let mut beside = Beside::new(&eyes, &mut say);
+    let holder = pid(&watch).await;
+    let (ahead, waited, ()) = tokio::join!(
+        m.apply(&mut second),
+        async {
+            until_it_waits(&watch, pids.1).await;
+            m.apply_beside(&mut third, &mut beside).await
+        },
+        async {
+            let said = soon("what it waits for", heard.recv()).await.unwrap();
+            assert!(
+                said.starts_with("another run of the migrations, a restore or")
+                    && said.contains(&format!("held by process {holder} ("))
+                    && said.matches("process ").count() == 1,
+                "{said}"
+            );
+            migrate::release(&watch).await.unwrap();
+        }
+    );
+    assert!(ahead.unwrap().applied.is_empty() && waited.unwrap().applied.is_empty());
+
+    // The lock is given back, by a run that fails as well.
+    let edited = Migrator::new().with("scatter-log-postgres", EDITED);
+    edited.apply(&mut first).await.unwrap_err();
+    soon("the lock", migrate::alone(&watch, &mut Beside::default()))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

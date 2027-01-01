@@ -156,6 +156,14 @@ pub fn join(alias: &str, on: &str) -> String {
     format!("JOIN log.partition {alias} ON {alias}.partition = {on}")
 }
 
+/// The SQL that is true where a tenant has the slug that the expression `slug` gives: one has
+/// partitions from the unit of work that makes it until the one that erases it, whatever a
+/// projection says of it meanwhile.
+#[must_use]
+pub fn in_use(slug: &str) -> String {
+    format!("EXISTS (SELECT 1 FROM log.partition in_use WHERE in_use.tenant = {slug})")
+}
+
 /// The SQL that is true where the partition `on` names is registered under one of the
 /// names in the text array `names` (a parameter or an array expression).
 #[must_use]

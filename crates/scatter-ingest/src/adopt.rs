@@ -35,6 +35,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use scatter_log::cbor;
 use scatter_log::store::Draft;
 use scatter_projection::{Budget, Pipeline, par_map};
 use scatter_providers::Registry;
@@ -697,6 +698,28 @@ impl Revision {
         }
     }
 
+    /// Whether what it would be written as holds a null character ([`crate::null`]).
+    fn holds_null(&self) -> bool {
+        use crate::null::holds;
+        let (said, comment) = self.said();
+        let author = match self {
+            Self::Entity { author, .. } => author,
+            Self::Page(page) => &page.author,
+        };
+        let author = match author {
+            Author::Actor(text) | Author::Surrogate { raw: text, .. } => Some(text),
+            Author::Job | Author::Hidden => None,
+        };
+        let content = match said {
+            Said::Entity(op) => holds(op),
+            Said::Page(page) => {
+                let text = |v: &cbor::Value| v.encode().is_ok_and(|v| cbor::holds_null(&v));
+                holds(&page.content) || page.extra.iter().any(text)
+            }
+        };
+        content || holds(&(comment, author))
+    }
+
     /// The author, the comment and the mismatches, for the write.
     fn taken(&mut self) -> (Author, Option<String>, HashMismatches) {
         match self {
@@ -787,6 +810,15 @@ fn judge(
             (!problems.is_empty()).then(|| problems.join("; "))
         }
         _ => None,
+    };
+    let to_write = matches!(
+        standing,
+        Standing::New { .. } | Standing::Changed | Standing::Behind
+    );
+    let problems = if to_write && said.holds_null() {
+        Some(crate::null::REASON.to_string())
+    } else {
+        problems
     };
     Ok(Judged {
         line,

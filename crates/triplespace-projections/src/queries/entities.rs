@@ -11,7 +11,7 @@ use scatter_log_postgres::PgClient;
 use scatter_wikibase_changeset::Retention;
 use tokio_postgres::Error;
 
-use crate::acl_read::{Former, Hidden, former_type, held_in, taken_from};
+use crate::acl_read::{Former, Hidden, former_type, held_in, row_of_type, taken_from};
 use crate::activity::visibility;
 use crate::common::{describe, parse_surrogate_key, surrogate_key};
 use crate::revision_state::decode;
@@ -35,17 +35,15 @@ pub fn graph_filter(id: &str, graphs: &str) -> String {
 /// short of the tenant's and the entity namespaces' own restrictions, which empty the
 /// list before it is asked ([`Hidden::every_entity`]): it is not deleted, not hidden by
 /// ID or set, not of a hidden type nor what is left of an entity of one
-/// ([`crate::acl_read::Former`]), and held by no hidden graph. `ids`, `types` and
+/// ([`crate::acl_read::row_of_type`]), and held by no hidden graph. `ids`, `types` and
 /// `graphs` name the parameters that carry [`Hidden::entity_ids`],
 /// [`Hidden::entity_types`] and [`Hidden::graph_list`]; the tenant is `$1`.
 // implements 0056 §8 (A31)
 #[must_use]
 pub fn readable(alias: &str, ids: &str, types: &str, graphs: &str) -> String {
     format!(
-        "NOT {alias}.deleted AND NOT ({alias}.id = ANY({ids})) \
-         AND NOT ({alias}.type = ANY({types}) \
-                  OR (cardinality({types}::text[]) > 0 AND ({}) = ANY({types}))) AND {}",
-        former_type(&format!("{alias}.id"), "$1"),
+        "NOT {alias}.deleted AND NOT ({alias}.id = ANY({ids})) AND NOT {} AND {}",
+        row_of_type(alias, types),
         graph_filter(&format!("{alias}.id"), graphs)
     )
 }
@@ -333,7 +331,8 @@ pub const CANDIDATES: i64 = 2000;
 /// The entities of `types` this viewer may read with a label or alias that begins with
 /// `search` in a language of `chain`, from `offset`, at most `limit`; and whether there
 /// are more. One per cluster, the best first: an exact match, then the most referred to,
-/// then the shortest text.
+/// then the shortest text. A long text is found by the start of it, which is what its row
+/// holds (03 §4.3).
 ///
 /// The kinds are written out in the statement, not passed to it: `term_prefix` leaves
 /// descriptions out (03 §4.3; 0082 A3), and Postgres uses it only for a query it can see
@@ -356,6 +355,7 @@ pub async fn hits<C: PgClient>(
     if hidden.every_entity() || search.trim().is_empty() {
         return Ok((Vec::new(), false));
     }
+    let search = crate::entities::term_start(search);
     let (e, x) = (
         readable("e", "$7", "$8", "$11"),
         readable("x", "$7", "$8", "$11"),
@@ -582,6 +582,7 @@ pub async fn referrers<C: PgClient>(
         return Ok(Vec::new());
     }
     let graph = graph_filter("r.source_id", "$7");
+    let typed = row_of_type("e", "$6");
     let rows = client
         .query(
             &format!(
@@ -592,7 +593,7 @@ pub async fn referrers<C: PgClient>(
                    SELECT r.source_id, r.roles, e.type
                    FROM view.entity_ref r
                    JOIN LATERAL (
-                     SELECT x.type, x.deleted FROM view.entity x
+                     SELECT x.id, x.type, x.deleted FROM view.entity x
                      WHERE x.id = r.source_id AND x.tenant IN ($1, '')
                      ORDER BY (x.tenant = $1) DESC LIMIT 1) e ON true
                    WHERE r.tenant = ten.slug AND r.target_id = t.target AND r.source_id > $3
@@ -600,7 +601,7 @@ pub async fn referrers<C: PgClient>(
                      AND (r.tenant = $1 OR NOT EXISTS (
                        SELECT 1 FROM view.entity o WHERE o.tenant = $1 AND o.id = r.source_id))
                      AND NOT e.deleted
-                     AND NOT (r.source_id = ANY($5)) AND NOT (e.type = ANY($6)) AND {graph}
+                     AND NOT (r.source_id = ANY($5)) AND NOT {typed} AND {graph}
                    ORDER BY r.source_id
                    LIMIT $4) s
                  GROUP BY s.source_id

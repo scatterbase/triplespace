@@ -21,6 +21,7 @@
 //!
 //! Tests run against a real database named by `TRIPLESPACE_TEST_DATABASE_URL`.
 
+mod acl;
 pub mod grants;
 pub mod lease;
 pub mod migrate;
@@ -484,6 +485,14 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration {
         name: "0111_erased_scope",
         sql: include_str!("../migrations/0111_erased_scope.sql"),
+    },
+    Migration {
+        name: "0112_talk_untitled",
+        sql: include_str!("../migrations/0112_talk_untitled.sql"),
+    },
+    Migration {
+        name: "0113_source_types",
+        sql: include_str!("../migrations/0113_source_types.sql"),
     },
 ];
 

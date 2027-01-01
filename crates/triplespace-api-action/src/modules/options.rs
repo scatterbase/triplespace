@@ -23,17 +23,19 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let registry = PreferenceRegistry::embedded();
     let mut response = ApiResponse::default();
     let reset = ctx.params.flag("reset");
-    let mut pairs: Vec<(String, Option<String>)> = ctx
+    // Each with the parameter that gives its value.
+    let mut pairs: Vec<(&str, String, Option<String>)> = ctx
         .params
         .list("change")
         .into_iter()
         .map(|c| match c.split_once('=') {
-            Some((k, v)) => (k.to_string(), Some(v.to_string())),
-            None => (c, None),
+            Some((k, v)) => ("change", k.to_string(), Some(v.to_string())),
+            None => ("change", c, None),
         })
         .collect();
     if let Some(name) = ctx.params.get("optionname") {
         pairs.push((
+            "optionvalue",
             name.to_string(),
             ctx.params.get("optionvalue").map(str::to_owned),
         ));
@@ -42,7 +44,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         return Err(ApiError::says("nochanges", "apierror-nochanges", &[]));
     }
     let mut writes: Vec<(String, Option<Value>)> = Vec::new();
-    for (key, value) in pairs {
+    for (param, key, value) in pairs {
         let Some(def) = registry.lookup(&key) else {
             response.warn(
                 "options",
@@ -56,7 +58,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         match value {
             None => writes.push((key, None)),
             Some(text) => {
-                let v = from_mediawiki(def, &text);
+                let v = from_mediawiki(def, &text, |t| ctx.params.json(param, t));
                 match def.check(&v) {
                     Ok(()) => writes.push((key, Some(v))),
                     Err(e) => {

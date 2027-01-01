@@ -176,6 +176,10 @@ pub(crate) async fn available(
 ) -> Result<UserName, CreateError> {
     let name = UserName::normalize(name);
     name.check().map_err(CreateError::InvalidName)?;
+    // What stands for a character that could not be kept (18 §1.9): nobody chose that name.
+    if name.as_str().contains(char::REPLACEMENT_CHARACTER) {
+        return Err(CreateError::InvalidName("contains U+FFFD"));
+    }
     // Every OAuth issuer's `{label}-` is reserved for the names its usernames derive
     // (0102 §2): a subsidiary, a name the CLI makes or a chosen name never has one.
     if !derived && let Some(i) = registry().reserving(name.as_str()) {

@@ -20,7 +20,8 @@ use std::fmt;
 use std::future::Future;
 use std::ops::Range;
 
-use crate::body::{Body, BodyError};
+use crate::body::{ATTESTATION, Body, BodyError, COMMENT, CONTENT, Part};
+use crate::cbor::NULL;
 use crate::hash::Hash;
 use crate::header::{FORMAT_VERSION, Header, HeaderError};
 use crate::record::{Record, RecordError};
@@ -120,6 +121,31 @@ pub struct Head {
     pub root: Hash,
     /// The segment layout.
     pub segments: Segments,
+}
+
+/// Checks that a new record may be appended: that no text of it holds U+0000, in its
+/// payload type, its key or any part of its body (01 §3.5). Every store asks before it
+/// writes, whoever the writer is. A restored slot is not asked about: what a log holds
+/// already is read past it ([`crate::body::Part::value`]).
+pub fn check_appendable(
+    payload_type: &str,
+    key: Option<&str>,
+    body: &Body,
+) -> Result<(), StoreError> {
+    let found = if payload_type.contains(NULL) {
+        Some("payload type")
+    } else if key.is_some_and(|k| k.contains(NULL)) {
+        Some("key")
+    } else {
+        let held = |p: &Part| p.bytes().is_some_and(crate::cbor::holds_null);
+        body.parts().iter().position(held).map(|i| match i {
+            CONTENT => "content",
+            COMMENT => "comment",
+            ATTESTATION => "attestation",
+            _ => "text",
+        })
+    };
+    found.map_or(Ok(()), |place| Err(StoreError::NullCharacter(place)))
 }
 
 /// Checks that a slot may be restored at `offset` of `partition`.
@@ -318,6 +344,10 @@ pub enum StoreError {
     /// The caller's append policy refused the record: the backend wrote nothing.
     #[error("refused: {0}")]
     Refused(String),
+    /// A new record's text holds U+0000, which no record may (01 §3.5): the backend wrote
+    /// nothing. Names where: the record's key, its content, its comment.
+    #[error("refused: the record's {0} holds the null character (U+0000), which no record may")]
+    NullCharacter(&'static str),
 }
 
 impl From<std::io::Error> for StoreError {
