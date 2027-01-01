@@ -117,9 +117,10 @@ async fn side(ctx: &Ctx, site: &Site, prefix: &str) -> Result<Option<Rev>, ApiEr
     let hidden = pages::hidden(ctx).await?;
     let p = |name: &str| ctx.params.get(&format!("{prefix}{name}"));
     if p("text").is_some() || p("slots").is_some() {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-compare-text",
-            "Comparing supplied text is not supported yet; name two revisions.",
+            "ts-apierror-compare-text",
+            &[],
         ));
     }
     // A talk page shares its revisions with its threads: `{prefix}title` (or `id`) naming a
@@ -206,9 +207,10 @@ async fn side(ctx: &Ctx, site: &Site, prefix: &str) -> Result<Option<Rev>, ApiEr
         .ok_or_else(|| match revid {
             Some(r) => no_such_revid(r),
             // An entity with no local revision: its states are a mirror's.
-            None => ApiError::new(
+            None => ApiError::says(
                 "ts-no-local-revision",
-                format!("{} has no local revision to compare.", ask.title),
+                "ts-apierror-no-local-revision",
+                &[&ask.title],
             ),
         })?;
     Ok(Some(Rev { ask, row }))

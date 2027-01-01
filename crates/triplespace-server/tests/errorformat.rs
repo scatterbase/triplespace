@@ -405,6 +405,20 @@ async fn errors_and_warnings_are_said_as_asked() {
             "ts-apierror-sites-and-titles-uneven",
             json!([]),
         ),
+        // Triplespace's own (0012 A117): with a parameter of its own, with what is wrong in
+        // English as one, and under a key that is an interface message's too.
+        (
+            "action=query&list=recentchanges&rcstart=2026-01-01T00:00:00Z&rcend=2026-01-02T00:00:00Z",
+            "badvalue",
+            "ts-apierror-start-before-end",
+            json!([{"plaintext": "rc"}]),
+        ),
+        (
+            "action=parse&page=Item:Q1",
+            "ts-entity-page",
+            "ts-apierror-entity-page",
+            json!([]),
+        ),
     ] {
         let (r, header) = ask(&mut anon, &v2(&format!("{query}&errorformat=raw"))).await;
         let e = &r["errors"][0];

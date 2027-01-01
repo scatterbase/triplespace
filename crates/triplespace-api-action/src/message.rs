@@ -4,8 +4,8 @@
 //! The text of every format is made from the key, so there is one source for it: the build's
 //! messages (`i18n/en.json`), or with `errorsuselocal` the wiki's Interface pages over them. A
 //! message MediaWiki or Wikibase also has keeps the key it has there, and one that is only
-//! Triplespace's is `ts-apierror-…` or `ts-apiwarn-…`. An error with no key of its own yet
-//! says its English text through `rawmessage`, which is what MediaWiki does.
+//! Triplespace's is `ts-apierror-…` or `ts-apiwarn-…`. There is no error without a key. What
+//! is found wrong below the API is said in English, and is a parameter.
 
 use std::borrow::Cow;
 
@@ -14,9 +14,6 @@ use serde_json::{Map, Value, json};
 use crate::interface::Texts;
 use crate::params::Params;
 use crate::response::ApiError;
-
-/// The key of a text that is no message: its one parameter is the text.
-pub const RAW: &str = "rawmessage";
 
 /// A message's parameter, in the forms `errorformat=raw` tells apart.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,15 +74,6 @@ pub struct Message {
 }
 
 impl Message {
-    /// A text that is no message.
-    #[must_use]
-    pub fn raw(text: &str) -> Self {
-        Self {
-            key: RAW.into(),
-            params: vec![Param::Text(text.to_owned())],
-        }
-    }
-
     /// The message in English, as the build ships it.
     #[must_use]
     pub fn english(&self) -> String {
@@ -220,7 +208,7 @@ impl Form {
     /// finds wrong, and their own path for what MediaWiki checks for every module.
     #[must_use]
     pub fn module_of(&self, e: &ApiError) -> &str {
-        let key = e.message().key;
+        let key = &e.message().key;
         let shared = key.starts_with("paramvalidator-") || key.starts_with("apierror-");
         if self.module.starts_with("wb") && !shared {
             "main"
@@ -296,7 +284,7 @@ mod tests {
         keys_in(std::path::Path::new(src), &mut keys);
         assert!(keys.contains("paramvalidator-missingparam"), "{keys:?}");
         assert!(keys.contains("selfmove"), "{keys:?}");
-        keys.extend([RAW.into(), "and".into()]);
+        keys.insert("and".into());
         keys.insert("wikibase-conflict-patched".into());
         let documented: Map<String, Value> =
             serde_json::from_str(include_str!("../../../i18n/qqq.json")).unwrap();
@@ -378,16 +366,6 @@ mod tests {
                 ],
                 "data": data,
                 "module": "query+info",
-            })
-        );
-        let unkeyed = ApiError::new("ts-something", "Something is wrong.");
-        assert_eq!(
-            form("errorformat=raw").entry(&unkeyed, "edit"),
-            json!({
-                "code": "ts-something",
-                "key": "rawmessage",
-                "params": [{"plaintext": "Something is wrong."}],
-                "module": "edit",
             })
         );
     }

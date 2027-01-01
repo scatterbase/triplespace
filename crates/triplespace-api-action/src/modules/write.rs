@@ -264,9 +264,10 @@ fn canonical_scheme_statements(
                 continue;
             };
             let refuse = |why: String| {
-                ApiError::new(
+                ApiError::says(
                     "ts-key-scheme-invalid",
-                    format!("`{value}` is not a key scheme `{id}` can take: {why}"),
+                    "ts-apierror-key-scheme-invalid",
+                    &[&value, &id, &why],
                 )
             };
             let Some(keyed_type) = keyed_type else {
@@ -352,17 +353,18 @@ async fn canonical_keyed_values(ctx: &Ctx, entity: &mut Entity) -> Result<(), Ap
                 (Err(why), _) => return Err(refuse(&snak.property, &v.id, why)),
             };
             if !takes.is_empty() && !takes.iter().any(|s| wanted.in_scheme(key.key(), &s.scheme)) {
-                return Err(ApiError::new(
+                return Err(ApiError::says(
                     "ts-key-scheme",
-                    format!(
-                        "`{key}` is in none of the key schemes `{}` takes: {}",
-                        snak.property,
-                        takes
+                    "ts-apierror-key-scheme",
+                    &[
+                        &key,
+                        &snak.property,
+                        &takes
                             .iter()
                             .map(|s| s.scheme.as_str())
                             .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
+                            .join(", "),
+                    ],
                 ));
             }
             if key.to_string() != v.id.as_str() {
@@ -515,9 +517,10 @@ pub(super) async fn allowed(ctx: &Ctx) -> Result<EditMeta, ApiError> {
     ctx.caller.require("edit")?;
     // Nobody outside a private tenant writes to it (09 §4.7).
     if crate::pages::private_to(ctx).await? {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "permissiondenied",
-            "This wiki is private; only its readers may edit it.",
+            "ts-apierror-private-wiki",
+            &[],
         ));
     }
     let meta = EditMeta::from_params(ctx)?;
@@ -567,11 +570,10 @@ fn reserved_id(id: &str, entity_type: &EntityType) -> Result<EntityId, ApiError>
         .strip_prefix(letter)
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     if !numbered {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "param-illegal",
-            format!(
-                "With \"new\", \"id\" names a reserved ID of the new entity's type, as {letter}123."
-            ),
+            "ts-apierror-reserved-id-form",
+            &[&letter],
         ));
     }
     Ok(parsed)
@@ -623,8 +625,16 @@ pub async fn reserve(
     )
     .await
     .map_err(|e| match e {
-        ReservationError::Count => ApiError::new("ts-reservation-count", e.to_string()),
-        ReservationError::TooMany(_) => ApiError::new("ts-too-many-reservations", e.to_string()),
+        ReservationError::Count => ApiError::says(
+            "ts-reservation-count",
+            "ts-apierror-reservation-count",
+            &[&e],
+        ),
+        ReservationError::TooMany(_) => ApiError::says(
+            "ts-too-many-reservations",
+            "ts-apierror-too-many-reservations",
+            &[&e],
+        ),
         ReservationError::Type(_) | ReservationError::Store(_) => ApiError::internal(e),
     })?;
     Ok((ids, now + ttl))
@@ -787,9 +797,10 @@ async fn same_as_new(
         return Ok(None);
     };
     if !is_new || subject.base.entity_type != EntityType::Item {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "param-illegal",
-            "\"ts-sameas\" links a new item: it needs \"new=item\".",
+            "ts-apierror-sameas-needs-new",
+            &[],
         ));
     }
     let registry = ctx.registry().await?;
@@ -799,10 +810,7 @@ async fn same_as_new(
         .filter(|f| f.entity_type().entity_type == "item")
         .and_then(|f| EntityId::parse(&f.to_string()).ok())
         .ok_or_else(|| {
-            ApiError::new(
-                "ts-sameas-invalid",
-                format!("\"{raw}\" is not the ID of a provider's or source's item on this wiki."),
-            )
+            ApiError::says("ts-sameas-invalid", "ts-apierror-sameas-invalid", &[&raw])
         })?;
     let mut op = Operation::SameAs {
         id: None,
@@ -822,7 +830,7 @@ pub(super) async fn check_badges(ctx: &Ctx, named: &[EntityId]) -> Result<(), Ap
     let registry = triplespace_projections::badges::registry(&ctx.client, &ctx.tenant.slug)
         .await
         .map_err(ApiError::internal)?
-        .map_err(|e| ApiError::new("ts-badges-local", format!("badges.local: {e}")))?;
+        .map_err(|e| ApiError::says("ts-badges-local", "ts-apierror-badges-local", &[&e]))?;
     let allowed = registry.stored();
     match named.iter().find(|b| !allowed.contains(b)) {
         Some(badge) => Err(not_badge(badge.as_str())),
@@ -1278,9 +1286,10 @@ async fn set_term(ctx: &Ctx, meta: &EditMeta, which: &str) -> Result<ApiResponse
     let value = ctx.params.get("value").unwrap_or_default().to_string();
     let (subject, _) = subject_from_id_or_new(ctx).await?;
     if which == "labels" && subject.id.form() == IdForm::Keyed {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "derived-label",
-            "A keyed entity's label is derived from its key (0009 §5).",
+            "ts-apierror-derived-label",
+            &[],
         ));
     }
     let mut after = subject.base.clone();

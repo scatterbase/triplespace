@@ -161,15 +161,13 @@ async fn common(ctx: &Ctx, module: Module, feed: &mut Feed) -> Result<Vec<String
     if let (Some(s), Some(u)) = (feed.filters.since, feed.filters.until)
         && s > u
     {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "badvalue",
-            format!(
-                "{p}start has to be {} {p}end.",
-                match feed.direction {
-                    Direction::Older => "later than",
-                    Direction::Newer => "before",
-                }
-            ),
+            match feed.direction {
+                Direction::Older => "ts-apierror-start-before-end",
+                Direction::Newer => "ts-apierror-start-after-end",
+            },
+            &[&p],
         ));
     }
     feed.limit = limit_of(ctx, &format!("{p}limit"))?;
@@ -478,9 +476,10 @@ pub(crate) fn watch_holder(ctx: &Ctx) -> Result<String, ApiError> {
     };
     for p in ["wlowner", "wrowner"] {
         if ctx.params.get(p).is_some() {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-not-supported",
-                "Reading another account's watchlist by its token is not served yet.",
+                "ts-apierror-watchlist-token",
+                &[],
             ));
         }
     }

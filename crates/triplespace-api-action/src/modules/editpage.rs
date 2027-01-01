@@ -38,9 +38,10 @@ use crate::pages::{self, Page, Site};
 use crate::response::{ApiError, ApiResponse};
 
 fn no_direct_editing(title: &str) -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "no-direct-editing",
-        format!("Direct editing via API is not supported for content model of \"{title}\"."),
+        "ts-apierror-no-direct-editing",
+        &[&title],
     )
 }
 
@@ -209,20 +210,19 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .ok_or_else(|| ApiError::bad_title(&prefixed))?;
     if !site.holds_pages(ns) {
         if namespace.enabled_by.is_some() {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-namespace-disabled",
-                format!(
-                    "The {} namespace is disabled on this wiki.",
-                    namespace.canonical
-                ),
+                "ts-apierror-namespace-disabled",
+                &[&namespace.canonical],
             ));
         }
         return Err(no_direct_editing(&prefixed));
     }
     if ctx.params.get("section").is_some_and(|s| !s.is_empty()) {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-notsupported",
-            "Editing a section is not supported yet; send the whole text.",
+            "ts-apierror-section-not-supported",
+            &[],
         ));
     }
 
@@ -331,12 +331,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         }
         held("createpage")?;
         if ns == 2 && !owner_exists(ctx, &title).await? {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-no-such-user",
-                format!(
-                    "A user page can be created only for an existing user; there is no user \"{}\".",
-                    title.split('/').next().unwrap_or(&title)
-                ),
+                "ts-apierror-no-such-user",
+                &[&title.split('/').next().unwrap_or(&title)],
             ));
         }
         let op = PageOp::Create {
@@ -348,7 +346,8 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         };
         (op, None)
     };
-    validate(&op, Some(&text)).map_err(|e| ApiError::new("invalidtitle", e.to_string()))?;
+    validate(&op, Some(&text))
+        .map_err(|e| ApiError::says("invalidtitle", "ts-apierror-invalidtitle", &[&e]))?;
 
     // `createpage` on the chain read above, for a title no page holds.
     if existing.is_none() {
@@ -485,16 +484,14 @@ async fn table_text(ctx: &Ctx, tenant: &str, text: &str) -> Result<String, ApiEr
     }
     match Definition::parse(text, limits) {
         Ok(d) => Ok(d.canonical()),
-        Err(problems) => Err(ApiError::new(
+        Err(problems) => Err(ApiError::says(
             "ts-invalid-table",
-            format!(
-                "The table's definition is not valid: {}",
-                problems
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ),
+            "ts-apierror-invalid-table",
+            &[&problems
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ")],
         )),
     }
 }

@@ -119,9 +119,10 @@ pub async fn setnotificationtimestamp(ctx: &mut Ctx) -> Result<ApiResponse, ApiE
     ctx.caller.require("editmywatchlist")?;
     for p in ["timestamp", "torevid", "newerthanrevid"] {
         if ctx.params.get(p).is_some() {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-not-supported",
-                format!("\"{p}\" is not served: a watch's seen time moves only to now."),
+                "ts-apierror-watch-seen-time",
+                &[&p],
             ));
         }
     }

@@ -81,7 +81,7 @@ impl Stored {
 }
 
 pub(super) fn missing() -> ApiError {
-    ApiError::new("ts-no-credential", "There is no such credential.")
+    ApiError::says("ts-no-credential", "ts-apierror-no-credential", &[])
 }
 
 /// The tenant's settings the routes read: whether it is a registry, and its role map.

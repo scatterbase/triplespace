@@ -75,25 +75,22 @@ pub(crate) async fn groups(ctx: &Ctx) -> Result<(String, String), ApiError> {
 fn refused(e: AclWriteError) -> ApiError {
     match e {
         AclWriteError::Denied(right) => ApiError::permission_denied(right),
-        AclWriteError::LockedOut(g) => ApiError::new(
-            "ts-locked-out",
-            format!(
-                "A confidential restriction may be set, changed or lifted only by a member of {g}."
-            ),
-        ),
-        AclWriteError::Invalid(m) => ApiError::new("badvalue", m),
-        AclWriteError::Policy(m) => ApiError::new("ts-policy", m),
-        AclWriteError::NothingToRetire(t) => {
-            ApiError::new("cantundelete", format!("{t} is not restricted."))
+        AclWriteError::LockedOut(g) => {
+            ApiError::says("ts-locked-out", "ts-apierror-locked-out", &[&g])
         }
-        AclWriteError::Changed(t) => ApiError::new(
-            "editconflict",
-            format!("The restrictions of {t} were changed while this was being written."),
-        ),
-        AclWriteError::TitleTaken => ApiError::new(
-            "editconflict",
-            "A page or another protection took the title while this was being written.",
-        ),
+        AclWriteError::Invalid(m) => {
+            ApiError::says("badvalue", "ts-apierror-invalid-restriction", &[&m])
+        }
+        AclWriteError::Policy(m) => ApiError::says("ts-policy", "ts-apierror-policy", &[&m]),
+        AclWriteError::NothingToRetire(t) => {
+            ApiError::says("cantundelete", "ts-apierror-not-restricted", &[&t])
+        }
+        AclWriteError::Changed(t) => {
+            ApiError::says("editconflict", "ts-apierror-restrictions-changed", &[&t])
+        }
+        AclWriteError::TitleTaken => {
+            ApiError::says("editconflict", "ts-apierror-title-taken-meanwhile", &[])
+        }
         AclWriteError::Store(m) => ApiError::internal(m),
     }
 }
@@ -135,9 +132,10 @@ pub(crate) async fn enclosing(
 /// whether a reservation or a confidential page, which the refusal does not tell apart
 /// (09 §4.8, §5.3).
 pub(crate) fn restricted_title(title: &str) -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "ts-restricted-title",
-        format!("The title \"{title}\" is restricted; you cannot create a page there."),
+        "ts-apierror-restricted-title",
+        &[&title],
     )
 }
 
@@ -149,15 +147,13 @@ pub(crate) fn denied(e: &Denied) -> ApiError {
         Denied::Restricted { target, .. } | Denied::Nobody { target, .. }
             if target.starts_with("acl:namespace:") =>
         {
-            ApiError::new(
+            ApiError::says(
                 "protectednamespace",
-                format!("You're not allowed to edit pages in this namespace ({e})."),
+                "ts-apierror-protectednamespace",
+                &[&e],
             )
         }
-        _ => ApiError::new(
-            "protectedpage",
-            format!("This page has been protected to prevent editing or other actions ({e})."),
-        ),
+        _ => ApiError::says("protectedpage", "ts-apierror-protectedpage", &[&e]),
     }
 }
 
@@ -348,9 +344,10 @@ fn entity_of(site: &Site, title: &str) -> Result<Option<String>, ApiError> {
         return Ok(None);
     };
     if id.form() == scatter_wikibase_ids::IdForm::Foreign {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-not-supported",
-            "A mirrored entity is moderated by its provider, not here.",
+            "ts-apierror-mirrored-not-moderated",
+            &[],
         ));
     }
     Ok(Some(id.as_str().to_string()))
@@ -385,9 +382,10 @@ async fn page_of(ctx: &Ctx, site: &Site) -> Result<Page, ApiError> {
     }
     let name = ctx.params.required("title")?;
     if pages::names_entity(site, name) {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-not-supported",
-            "Deleting and protecting entity pages is not served here yet.",
+            "ts-apierror-entity-pages-not-moderated",
+            &[],
         ));
     }
     let t = pages::resolve_title(site, name).ok_or_else(|| ApiError::bad_title(name))?;
@@ -509,9 +507,10 @@ pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         Some(p) => {
             let n: u64 = p.parse().map_err(|_| ApiError::bad_value("pageid", p))?;
             if !ids.contains(&n) {
-                return Err(ApiError::new(
+                return Err(ApiError::says(
                     "cantundelete",
-                    format!("Page {n} is not a deleted page with this title."),
+                    "ts-apierror-not-deleted-page",
+                    &[&n],
                 ));
             }
             n
@@ -520,12 +519,10 @@ pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             [] => return Err(none()),
             [one] => *one,
             many => {
-                return Err(ApiError::new(
+                return Err(ApiError::says(
                     "ts-ambiguous-undelete",
-                    format!(
-                        "{} deleted pages had this title; say which with `pageid`.",
-                        many.len()
-                    ),
+                    "ts-apierror-ambiguous-undelete",
+                    &[&many.len()],
                 )
                 .with("pageids", json!(many)));
             }
@@ -590,10 +587,7 @@ pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
 
 /// The refusal of an undeletion whose title is another's by now.
 fn title_taken() -> ApiError {
-    ApiError::new(
-        "ts-title-taken",
-        "A new page or a reservation has taken this title; undeleting into it is refused.",
-    )
+    ApiError::says("ts-title-taken", "ts-apierror-title-taken", &[])
 }
 
 /// Writes an undeletion in one transaction: a `record` ACL that hides each of `kept` whole,
@@ -745,10 +739,7 @@ fn kept_back<'r>(
 }
 
 fn none_named() -> ApiError {
-    ApiError::new(
-        "cantundelete",
-        "None of the named revisions is a deleted revision of this page.",
-    )
+    ApiError::says("cantundelete", "apierror-cantundelete", &[])
 }
 
 /// The revisions `timestamps` or `revisions` name among a target's, or `None` when neither
@@ -781,10 +772,7 @@ fn partial_undelete(ctx: &Ctx, revisions: &[TargetRevision]) -> Result<Option<Ve
 }
 
 fn no_deleted_revisions() -> ApiError {
-    ApiError::new(
-        "cantundelete",
-        "There are no deleted revisions of this page.",
-    )
+    ApiError::says("cantundelete", "apierror-cantundelete", &[])
 }
 
 /// `action=undelete` on an entity: an entity has one page and one ID, so there is nothing
@@ -848,12 +836,10 @@ async fn undelete_entity(ctx: &Ctx, id: &str, title: &str) -> Result<ApiResponse
     if let (Some(latest), Some(last)) = (revisions.last(), kept.last())
         && latest.revid == last.revid
     {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "cantundelete",
-            format!(
-                "Revision {} is the latest of this entity, so it holds what the entity says: name it too, or undelete the entity whole, take the edit back and hide it.",
-                latest.revid
-            ),
+            "ts-apierror-undelete-latest",
+            &[&latest.revid],
         ));
     }
     let (delete_group, suppress_group) = groups(ctx).await?;
@@ -957,9 +943,10 @@ async fn protected_of(ctx: &Ctx, site: &Site) -> Result<Protected, ApiError> {
         };
     }
     if !site.holds_pages(t.namespace()) {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-not-supported",
-            "Only a title for a document page can be reserved.",
+            "ts-apierror-reserve-documents-only",
+            &[],
         ));
     }
     let reserved =
@@ -1019,9 +1006,10 @@ pub async fn protect(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     ctx.caller.check_csrf(&ctx.app, &ctx.params)?;
     ctx.caller.require_somewhere("protect")?;
     if ctx.params.flag("cascade") {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-no-cascade",
-            "There is no cascading protection.",
+            "ts-apierror-no-cascade",
+            &[],
         ));
     }
     let site = Site::load(ctx).await?;
@@ -1035,9 +1023,10 @@ pub async fn protect(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .filter(|p| !p.is_empty())
         .map(|p| match p.split_once('=') {
             Some((a, g)) => Ok((a.trim().to_string(), g.trim().to_string())),
-            None => Err(ApiError::new(
+            None => Err(ApiError::says(
                 "invalidprotection",
-                format!("Invalid protection \"{p}\"."),
+                "apierror-protect-invalidaction",
+                &[&p],
             )),
         })
         .collect::<Result<_, _>>()?;
@@ -1130,9 +1119,10 @@ pub async fn protect(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             .unwrap_or("infinite");
         let ex = expiry(ex_text)?;
         if permission == READ && acl.read_kind == Some(ReadKind::Moderation) {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-deleted",
-                "The page is deleted; undelete it before restricting who may read it.",
+                "ts-apierror-deleted-before-restricting",
+                &[],
             ));
         }
         if lift {
@@ -1265,9 +1255,10 @@ pub async fn revisiondelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let kind = ctx.params.required("type")?.to_string();
     if !matches!(kind.as_str(), "revision" | "archive" | "logging") {
         // `oldimage` and `filearchive` wait on files (0039).
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-not-supported",
-            format!("type={kind} is not served yet."),
+            "ts-apierror-revisiondelete-type",
+            &[&kind],
         ));
     }
     let logging = kind == "logging";

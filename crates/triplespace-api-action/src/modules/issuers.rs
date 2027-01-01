@@ -375,15 +375,17 @@ fn check_csrf_named(ctx: &Ctx, name: &str) -> Result<(), ApiError> {
 
 fn primary_account(ctx: &Ctx) -> Result<String, ApiError> {
     let Some(me) = ctx.caller.identity.actor_key.clone() else {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "notloggedin",
-            "Please log in to manage your sign-in methods.",
+            "ts-apierror-login-for-sign-in-methods",
+            &[],
         ));
     };
     if ctx.caller.identity.operator.is_some() || ctx.caller.identity.credential.is_some() {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-subsidiary",
-            "Subsidiary accounts have no sign-in methods.",
+            "ts-apierror-subsidiary",
+            &[],
         ));
     }
     Ok(me)
@@ -404,15 +406,17 @@ pub async fn linkaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     // Under strict names a login holds the one identity its name follows (0102 §4):
     // with `accounts::bind_external` this implements 0102 §4.
     if triplespace_accounts::logins::strict_names(ctx.db()).await? {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-strict-identity",
-            external::message("ts-strict-identity"),
+            "ts-strict-identity",
+            &[],
         ));
     }
     let Some(issuer) = pressed(ctx) else {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "missingparam",
-            "Press an issuer's button (tsissuer-{issuer}) or continue with linkcontinue.",
+            "ts-apierror-press-issuer",
+            &[],
         ));
     };
     redirect(
@@ -461,13 +465,11 @@ pub async fn unlinkaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             let _ = scatter_projection::Backend::rollback(store, cx).await;
             match e {
                 UnbindError::NotBound => Err(ApiError::bad_value("request", &request)),
-                UnbindError::Last => Err(ApiError::new(
-                    "ts-last-binding",
-                    external::message("ts-last-binding"),
-                )),
-                UnbindError::ExternalRequired => Err(ApiError::new(
+                UnbindError::Last => Err(ApiError::says("ts-last-binding", "ts-last-binding", &[])),
+                UnbindError::ExternalRequired => Err(ApiError::says(
                     "ts-external-required",
-                    external::message("ts-external-required"),
+                    "ts-external-required",
+                    &[],
                 )),
                 UnbindError::Store(m) => Err(ApiError::internal(m)),
             }

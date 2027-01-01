@@ -244,33 +244,34 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             };
             // Of a hidden author no more is said, not even that it is another than the
             // one named, who it may be.
-            let why = match by {
-                Some(by) => format!(
-                    "the latest revision is by {by}; someone else has edited or rolled back already."
+            let title = ctx.params.get("title").unwrap_or_default();
+            let refused = match by {
+                Some(by) => {
+                    ApiError::says("alreadyrolled", "alreadyrolled", &[&title, &from_name, &by])
+                }
+                None => ApiError::says(
+                    "alreadyrolled",
+                    "ts-apierror-alreadyrolled-hidden",
+                    &[&from_name],
                 ),
-                None => format!("the latest revision is by {HIDDEN_USER}."),
             };
-            return Err(ApiError::new(
-                "alreadyrolled",
-                format!("Cannot roll back the last edit by {from_name}: {why}"),
-            )
-            .with("currentrevid", json!(revid)));
+            return Err(refused.with("currentrevid", json!(revid)));
         }
         Err(RollbackError::Conflict) => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "alreadyrolled",
-                format!(
-                    "Cannot roll back the last edit by {from_name}: the page changed while the rollback ran."
-                ),
+                "ts-apierror-rollback-conflict",
+                &[&from_name],
             ));
         }
         Err(RollbackError::OnlyAuthor) => {
             return Err(ApiError::says("onlyauthor", "cantrollback", &[]));
         }
         Err(RollbackError::Thread) => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-rollback-thread",
-                "A thread cannot be rolled back: a post has no earlier state to return to. Hide the post instead.",
+                "ts-apierror-rollback-thread",
+                &[],
             ));
         }
         Err(RollbackError::Hidden) => {
@@ -280,9 +281,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             return Err(super::sitelinks::refusal(ctx, &taken).await?);
         }
         Err(RollbackError::NoState(why)) => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "ts-rollback-nostate",
-                format!("Cannot roll back: {why}."),
+                "ts-apierror-rollback-nostate",
+                &[&why],
             ));
         }
         Err(e @ RollbackError::ViewShort(_)) => {

@@ -71,17 +71,24 @@ use crate::api::Ctx;
 use crate::edit::now_micros;
 use crate::response::{ApiError, ApiResponse};
 
-fn refused(e: BlockError) -> ApiError {
+/// Whom a request names, as it names them: an ID stays one, since the account's name may be
+/// hidden from the caller.
+fn asked(ctx: &Ctx) -> String {
+    let id = |p| ctx.params.get(p).map(|id| format!("#{id}"));
+    id("id")
+        .or_else(|| id("userid"))
+        .or_else(|| ctx.params.get("user").map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn refused(ctx: &Ctx, e: BlockError) -> ApiError {
+    let who = asked(ctx);
     match e {
         BlockError::Denied => ApiError::permission_denied("block"),
-        BlockError::AlreadyBlocked => ApiError::new(
-            "alreadyblocked",
-            "The user you tried to block was already blocked.",
-        ),
-        BlockError::NotBlocked => ApiError::new(
-            "cantunblock",
-            "The block you specified was not found. It may have been unblocked already.",
-        ),
+        BlockError::AlreadyBlocked => {
+            ApiError::says("alreadyblocked", "ipb_already_blocked", &[&who])
+        }
+        BlockError::NotBlocked => ApiError::says("cantunblock", "ipb_cant_unblock", &[&who]),
         BlockError::Store(m) => ApiError::internal(m),
     }
 }
@@ -154,7 +161,7 @@ async fn save(
         }
         Err(e) => {
             let _ = store.rollback(cx).await;
-            Err(refused(e))
+            Err(refused(ctx, e))
         }
     }
 }
@@ -174,9 +181,10 @@ pub async fn block(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     }
     let (account, shown) = target(ctx).await?;
     if Some(account.as_str()) == ctx.caller.identity.actor_key.as_deref() {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "ts-cantblock-self",
-            "You cannot block yourself.",
+            "ts-apierror-cantblock-self",
+            &[],
         ));
     }
     let expiry_text = ctx.params.get("expiry").unwrap_or("infinite").to_string();
@@ -293,12 +301,12 @@ pub async fn unblock(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         if triplespace_accounts::ip_block::lift_id(ctx.db(), &ctx.tenant.slug, n).await? {
             return Ok(ApiResponse::ok(json!({"unblock": {"id": n}})));
         }
-        return Err(refused(BlockError::NotBlocked));
+        return Err(refused(ctx, BlockError::NotBlocked));
     }
     match ctx.params.get("user").map(Range::parse) {
         Some(Ok(range)) => {
             if !triplespace_accounts::ip_block::lift(ctx.db(), &ctx.tenant.slug, &range).await? {
-                return Err(refused(BlockError::NotBlocked));
+                return Err(refused(ctx, BlockError::NotBlocked));
             }
             return Ok(ApiResponse::ok(json!({"unblock": {
                 "user": triplespace_accounts::ip_block::shown(&range.sql()),
@@ -322,13 +330,13 @@ pub async fn unblock(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
 }
 
 fn too_wide() -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "rangeblock-toolarge",
-        format!(
-            "Range blocks wider than /{} (/{} in IPv6) are not allowed.",
-            triplespace_accounts::ip_block::WIDEST_V4,
-            triplespace_accounts::ip_block::WIDEST_V6
-        ),
+        "ip_range_toolarge",
+        &[
+            &triplespace_accounts::ip_block::WIDEST_V4,
+            &triplespace_accounts::ip_block::WIDEST_V6,
+        ],
     )
 }
 
@@ -381,7 +389,7 @@ async fn block_address(ctx: &Ctx, range: &Range) -> Result<ApiResponse, ApiError
         anononly,
     )
     .await?
-    .ok_or_else(|| refused(BlockError::AlreadyBlocked))?;
+    .ok_or_else(|| refused(ctx, BlockError::AlreadyBlocked))?;
     let mut out = json!({"block": {
         "user": triplespace_accounts::ip_block::shown(&range.sql()),
         "expiry": match expires {
@@ -769,10 +777,7 @@ fn at_farm(ctx: &Ctx) -> Result<(), ApiError> {
     if crate::tenant::at_farm(&ctx.app, &ctx.tenant) {
         Ok(())
     } else {
-        Err(ApiError::new(
-            "ts-farm-base",
-            "Farm-wide blocks are set and listed only at the farm base.",
-        ))
+        Err(ApiError::says("ts-farm-base", "ts-apierror-farm-base", &[]))
     }
 }
 
@@ -781,9 +786,10 @@ fn at_farm(ctx: &Ctx) -> Result<(), ApiError> {
 fn farm_target(target: &str) -> Result<Range, ApiError> {
     Range::parse(target).map_err(|e| match e {
         RangeError::TooWide => too_wide(),
-        RangeError::NotAnAddress => ApiError::new(
+        RangeError::NotAnAddress => ApiError::says(
             "ts-globalblock-address-only",
-            "Only an IP address or a range can be blocked farm-wide.",
+            "ts-apierror-globalblock-address-only",
+            &[],
         ),
     })
 }

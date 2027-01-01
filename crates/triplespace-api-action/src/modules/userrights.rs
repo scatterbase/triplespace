@@ -89,14 +89,13 @@ fn expiries(ctx: &Ctx, add: &[String]) -> Result<Vec<Option<Timestamp>>, ApiErro
 
 fn refused(e: MembershipError) -> ApiError {
     match e {
-        MembershipError::Refused(r) => ApiError::new("permissiondenied", r.to_string()),
+        MembershipError::Refused(r) => {
+            ApiError::says("permissiondenied", "ts-apierror-userrights-refused", &[&r])
+        }
         MembershipError::UnknownGroup(g) => ApiError::bad_value("add", &g),
-        MembershipError::LastOwner(p) => ApiError::new(
-            "ts-last-owner",
-            format!(
-                "The last member of owner may leave only once a group other than owner, with a member, holds \"{p}\"."
-            ),
-        ),
+        MembershipError::LastOwner(p) => {
+            ApiError::says("ts-last-owner", "ts-apierror-last-owner", &[&p])
+        }
         MembershipError::Store(m) => ApiError::internal(m),
     }
 }

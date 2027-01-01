@@ -171,18 +171,17 @@ pub fn guard_foreign(before: &Current, after: &Entity) -> Result<(), ApiError> {
         .find(|s| s.members.contains(statement))
         .map(|s| s.graphs.iter().map(String::as_str).collect())
         .unwrap_or_default();
-    Err(ApiError::new(
+    Err(ApiError::says(
         "ts-foreign-statement",
-        format!(
-            "Statement {statement} comes from {} and its value cannot be changed here. \
-             Remove it and add your own in the same edit, which hides it on this wiki and \
-             shows yours, or propose the change where it comes from. Its rank can be changed.",
-            if graphs.is_empty() {
+        "ts-apierror-foreign-statement",
+        &[
+            &statement,
+            &if graphs.is_empty() {
                 "a mirror".to_string()
             } else {
                 graphs.join(", ")
-            }
-        ),
+            },
+        ],
     )
     .with(
         "foreign",
@@ -197,13 +196,15 @@ pub fn guard_foreign(before: &Current, after: &Entity) -> Result<(), ApiError> {
 /// The refusal of a write to a projected statement (06 §7.6): the code names the
 /// statement it is projected from, where the change belongs.
 fn derived_refusal(statement: &StatementId, from: &Derived, what: &str) -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "ts-derived-statement",
-        format!(
-            "Statement {statement} is projected from statement {} on {} and {what}: change \
-             that statement, or override this one's rank.",
-            from.source_statement_id, from.source_id
-        ),
+        "ts-apierror-derived-statement",
+        &[
+            &statement,
+            &from.source_statement_id,
+            &from.source_id,
+            &what,
+        ],
     )
     .with(
         "derived",
@@ -377,15 +378,26 @@ async fn patch_base(
     Ok(latest)
 }
 
+/// The refusal of an edit whose result would not be a valid entity, or of an ID in it that is
+/// no entity's.
+fn not_valid(problems: &[scatter_wikibase_changeset::Problem]) -> ApiError {
+    let named = problems
+        .iter()
+        .find_map(crate::modules::entities::not_an_entity);
+    named.unwrap_or_else(|| {
+        let problems: Vec<String> = problems.iter().map(ToString::to_string).collect();
+        ApiError::says(
+            "modification-failed",
+            "ts-apierror-modification-failed",
+            &[&problems.join("; ")],
+        )
+    })
+}
+
 /// The refusal of a create under an ID the caller holds no reservation of (07 §5.4).
 pub(crate) fn not_reserved(id: &EntityId) -> ApiError {
-    ApiError::new(
-        "ts-id-not-reserved",
-        format!(
-            "{id} is not an ID reserved for this account: it was never reserved, was reserved for another account, has been used, or has lapsed."
-        ),
-    )
-    .with("id", json!(id.as_str()))
+    ApiError::says("ts-id-not-reserved", "ts-apierror-id-not-reserved", &[&id])
+        .with("id", json!(id.as_str()))
 }
 
 /// The reserved ID a create is made under (07 §5.4; 0024 A34): `id` beside `new`, where
@@ -531,19 +543,7 @@ pub async fn commit(
             }
             Err(IngestError::Invalid(problems)) => {
                 let _ = store.rollback(cx).await;
-                let named = problems
-                    .iter()
-                    .find_map(crate::modules::entities::not_an_entity);
-                return Err(named.unwrap_or_else(|| {
-                    ApiError::new(
-                        "modification-failed",
-                        problems
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join("; "),
-                    )
-                }));
+                return Err(not_valid(&problems));
             }
             Err(e) => {
                 let _ = store.rollback(cx).await;

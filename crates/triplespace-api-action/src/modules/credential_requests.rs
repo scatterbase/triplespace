@@ -23,7 +23,11 @@ use crate::response::ApiError;
 
 /// The refusal for a request that lacks what its `act` needs.
 fn invalid(e: &Malformed) -> ApiError {
-    ApiError::new("ts-credential-request-invalid", e.to_string())
+    ApiError::says(
+        "ts-credential-request-invalid",
+        "ts-apierror-credential-request-invalid",
+        &[&e],
+    )
 }
 
 /// The caller's account, or `notloggedin`.
@@ -32,7 +36,7 @@ fn account(ctx: &Ctx) -> Result<String, ApiError> {
         .identity
         .actor_key
         .clone()
-        .ok_or_else(|| ApiError::new("notloggedin", "A credential request is an account's."))
+        .ok_or_else(|| ApiError::says("notloggedin", "ts-apierror-credential-request-account", &[]))
 }
 
 /// Whether the caller is one of the registry's issuers now (25 §4.2).
@@ -321,9 +325,10 @@ pub(crate) async fn reserves(ctx: &Ctx, id: &str) -> Result<bool, ApiError> {
 /// The answer to an issuer's create under a request's ID that already has its award
 /// (25 §4.3): nothing is appended, and the issuer reads this as done.
 pub(crate) fn awarded(id: &str) -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "ts-credential-awarded",
-        format!("{id} is already written: the request it carries out is awarded."),
+        "ts-apierror-credential-awarded",
+        &[&id],
     )
     .with("id", json!(id))
 }
@@ -549,10 +554,10 @@ pub async fn refuse(ctx: &mut Ctx, id: &str, body: &Map<String, Value>) -> Resul
         (None, _) => {
             let bot = ctx.caller.identity.kind == Some(scatter_actors::actor::ActorKind::Bot);
             if bot && crate::signing::required(ctx).await? {
-                return Err(ApiError::new(
+                return Err(ApiError::says(
                     "ts-signature-required",
-                    "This wiki requires subsidiary accounts to sign their writes: give \
-                     `ts-signature` over the refusal's event and comment, and its `time`.",
+                    "ts-apierror-signature-required-request",
+                    &[],
                 ));
             }
             now

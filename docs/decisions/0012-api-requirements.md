@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2027-01-01 (A116)
+- **Updated:** 2027-01-01 (A117)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -1013,3 +1013,12 @@ Replaced text: none.
 - **Summary:** The third stage of A108's keys is the errors Wikibase has too, in 33 places in the code, and what `wbparsevalue` finds against a value. Codes do not change. The keys were read from Wikimedia Commons, whose Wikibase answers `wikibase-api-` and the code, with its English text as the one parameter where it has no such message (`wikibase-api-baddatavalue`, `wikibase-api-malformed-options`); these do the same here. Triplespace's texts stay where they say more than Wikibase's, which for a missing `entity` and `claim` shows an unfilled `$1`. Where Wikibase uses its general `param-illegal` message and Triplespace says which error it is, and where Wikibase has no message at all (`sites` and `titles` that do not pair up), the key is Triplespace's own, so a client that branches on `wikibase-api-param-illegal` must use the code instead. `failed-save` says `wikibase-api-failed-save` for pages, moves, uploads and rollbacks as for entities, one error under one key, and its text now begins "The save has failed:". `modification-failed` keeps `rawmessage`, since what it lists is found below the API and has no keys there yet, as do Triplespace's own errors. Chapter text: 18 §2.6.
 
 Replaced text: none.
+
+### A117. Keys for Triplespace's own errors, and no error without one
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while giving the Action API's errors their keys, last stage (SCA-271), 2027-01-01; unconfirmed
+- **Change:** amends §4
+- **Summary:** The last 141 places that reported `rawmessage` have keys, which ends A108's stages, and the code can no longer make an error without one. Codes do not change. Blocks, one of the refusals of a rollback, one of an undeletion and an unknown protection type took MediaWiki's keys, with its parameters; the others are `ts-apierror-…`, one for each thing said, so that one code may have several. Where what is wrong is found below the API and said there in English, as for `modification-failed`, `protectedpage` and a title that is not valid, the English is the key's parameter: a client can branch on the key, but the text cannot be translated until those checks say what they find as keys too. A block or an unblock that is refused names whom the request named, and an account given by its ID by that ID, since its name may be hidden from the caller. Since `rawmessage` was MediaWiki's sign for a text that is no message, a client that looked for it here finds it no more. Chapter text: 18 §2.6.
+
+Replaced text: 18 §2.6.
