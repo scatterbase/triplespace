@@ -204,6 +204,74 @@ async fn a_title_an_import_writes_to_is_held_before_its_authors_are_made() {
     assert_eq!(refused, "articleexists");
 }
 
+/// Converts the talk page of `who`, whom the tenant has not seen, as an import does.
+async fn talk_imported(database: &str, who: &str) {
+    use triplespace_api_ingest::talk_import::{TalkContext, Wiki, convert_all};
+    let mut revision = mwdump::Revision::default();
+    revision.id = 1;
+    revision.timestamp = "2005-01-01T00:00:00Z".into();
+    revision.user_id = Some(7);
+    revision.user_name = Some(who.into());
+    revision.model = Some("wikitext".into());
+    revision.text =
+        format!("== Hello ==\nWelcome. [[User:{who}|{who}]] 00:00, 1 January 2005 (UTC)");
+    let mut header = mwdump::PageHeader::default();
+    header.title = format!("User talk:{who}");
+    header.ns = 3;
+    header.id = 2;
+    let farm = triplespace_cli::common::farm_at(database).await.unwrap();
+    let (store, pipeline) = triplespace_cli::common::store(database, &farm).unwrap();
+    let accounts = std::collections::BTreeMap::new();
+    let wiki = Wiki::english();
+    let ctx = TalkContext {
+        tenant: TENANT,
+        source: "elsewhere",
+        authors: Authors::Imported {
+            issuer: None,
+            accounts: &accounts,
+            prefix: "elsewhere",
+        },
+        actor: "local:1",
+        job: None,
+        site: &wiki.site,
+        options: &wiki.options,
+    };
+    let page = mwdump::Page::new(header, vec![revision]);
+    let counts = convert_all(&store, &pipeline, &ctx, std::iter::once(page), now())
+        .await
+        .unwrap();
+    assert_eq!((counts.pages, counts.threads), (1, 1), "{counts:?}");
+}
+
+/// 03 §9.10; 0013 §2 (A137): the conversion of a talk page holds `actors` and `pages` before
+/// its first record, that of the user it is the talk page of among them, where nothing here
+/// has seen the name. What is written to `pages` meanwhile would be dated after the threads
+/// that follow it in the log.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_talk_page_is_held_before_its_user_is_made() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, alice, token, _) = moderated("clocktalk").await;
+    let converting = {
+        let database = database.clone();
+        Box::pin(async move { talk_imported(&database, "Someone").await })
+    };
+    let saving = {
+        let mut c = again(&alice);
+        async move { save(&mut c, &token, "Project:Beside", "Meanwhile.").await }
+    };
+    between(&database, "scatter:v0/actor", converting, saving).await;
+    let back = "SELECT count(*) FROM (SELECT appended_at,
+                         lag(appended_at) OVER (PARTITION BY partition ORDER BY \"offset\") AS before
+                    FROM log.record) r WHERE appended_at < before";
+    let db = direct(&database).await;
+    let back: i64 = db.query_one(back, &[]).await.unwrap().get(0);
+    assert_eq!(back, 0, "times that go back");
+    rebuilds_alike(&database).await;
+}
+
 /// 03 §9.10; 0013 §2 (A137); 0104 §1: an undeletion that opens a batch holds the page's
 /// title before the batch's record dates it.
 #[tokio::test(flavor = "multi_thread")]

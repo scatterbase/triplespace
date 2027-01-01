@@ -296,6 +296,9 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 "The last revision by a different user has been deleted.",
             ));
         }
+        Err(RollbackError::Taken(taken)) => {
+            return Err(super::sitelinks::refusal(ctx, &taken).await?);
+        }
         Err(RollbackError::NoState(why)) => {
             return Err(ApiError::new(
                 "ts-rollback-nostate",

@@ -12,7 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use futures_util::FutureExt as _;
-use scatter_ingest::{Attestation, SyncItem};
+use scatter_ingest::{Attestation, IngestStore as _, SyncItem};
+use scatter_log_postgres::PgClient as _;
 use scatter_projection::{Backend as _, Pipeline};
 use scatter_providers::Registry;
 use scatter_wikibase_changeset::{JobHeader, Mode, Upstream};
@@ -862,6 +863,74 @@ async fn a_takedown_at_the_end_of_a_load_holds_in_its_job_record() {
             "{writers} at once"
         );
         assert_eq!(rows(&database, &said("Q5: not a name")).await, ["1"]);
+    }
+}
+
+/// 03 §9.10; 0013 §2 (A137); 05 §3.8: a load takes its mirror before the start record of its
+/// job, one block at a time or several, and holds nothing of the `log` while it waits for
+/// it. With one writer that record dates the first block too, so what another wrote to the
+/// mirror meanwhile would otherwise be dated after records that follow it there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_load_takes_its_mirror_before_its_job_starts() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    for writers in [1, 4] {
+        let database = created(&format!("tsbootstrap_order_{writers}")).await;
+        let (store, _, operator) = store_of(&database).await;
+        let mut holder = store.begin().await.unwrap();
+        let mirror = store
+            .partition(&mut holder, "", "mirror/librarybase")
+            .await
+            .unwrap()
+            .unwrap();
+        let log = store
+            .partition(&mut holder, "", "log")
+            .await
+            .unwrap()
+            .unwrap();
+        store.lock_partition(&mut holder, mirror).await.unwrap();
+        let load = tokio::spawn(async move {
+            let (store, pipeline, _) = store_of(&database).await;
+            let outcome = Box::pin(scatter_ingest::run_bootstrap(
+                &store,
+                &pipeline,
+                JobHeader::mirror("librarybase", "20261001", Mode::Upsert),
+                Attestation::by(&operator),
+                Registry::default_registry(),
+                NOW,
+                7,
+                writers,
+                |prepare| (1..=20).map(move |q| prepare.item(state(1000 + q))),
+            ))
+            .await;
+            (database, outcome)
+        });
+        let waiting = "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        for _ in 0..400 {
+            let n: i64 = holder.query_one(waiting, &[]).await.unwrap().get(0);
+            if n > 0 || load.is_finished() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(!load.is_finished(), "{writers} at once: it waits");
+        holder
+            .batch_execute("SET LOCAL lock_timeout = '2s'")
+            .await
+            .unwrap();
+        let free = store.lock_partition(&mut holder, log).await;
+        store.rollback(holder).await.unwrap();
+        let (database, outcome) = load.await.unwrap();
+        let outcome = outcome.unwrap_or_else(|e| panic!("{writers} at once: the load ends: {e}"));
+        assert!(
+            free.is_ok(),
+            "{writers} at once: nothing holds the log that waits for the mirror"
+        );
+        assert_eq!(outcome.counts.created, 20, "{writers} at once");
+        assert_eq!(assert_log(&database).await, 20, "{writers} at once");
     }
 }
 

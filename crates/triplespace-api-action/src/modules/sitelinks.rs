@@ -16,6 +16,7 @@ use scatter_wikibase_model::entity::{Entity, EntityType, Sitelink};
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::sites::{Site, SiteRegistry};
 use serde_json::{Map, Value, json};
+use triplespace_api_ingest::sitelinks::Taken;
 use triplespace_projections::common::Partitions as _;
 use triplespace_projections::sitelinks::{Holder, MAX_KEY, holders};
 
@@ -335,24 +336,42 @@ pub(super) async fn settle(
         let Some(link) = moved.get(&key) else {
             continue;
         };
-        let url = served(link).url;
-        let page = format!("{}:{}", link.site, link.title);
-        // An item the caller may not read is not named (09 §5.3); the page is taken all
-        // the same.
-        return Err(match &other.shown {
-            Some(id) => ApiError::new(
-                "sitelink-conflict",
-                format!("The sitelink {page} is already used by item {id}. Perhaps the items should be merged."),
-            )
-            .with("conflict", json!({"entity": id, "site": link.site, "title": link.title, "url": url})),
-            None => ApiError::new(
-                "sitelink-conflict",
-                format!("The sitelink {page} is already used by another item."),
-            )
-            .with("conflict", json!({"site": link.site, "title": link.title, "url": url})),
-        });
+        return Err(conflict(link, other.shown.as_deref()));
     }
     Ok(())
+}
+
+/// The refusal of a link to a page that another item has. An item the caller may not read
+/// is not named (09 §5.3); the page is taken all the same.
+fn conflict(link: &Sitelink, shown: Option<&str>) -> ApiError {
+    let url = served(link).url;
+    let page = format!("{}:{}", link.site, link.title);
+    match shown {
+        Some(id) => ApiError::new(
+            "sitelink-conflict",
+            format!("The sitelink {page} is already used by item {id}. Perhaps the items should be merged."),
+        )
+        .with("conflict", json!({"entity": id, "site": link.site, "title": link.title, "url": url})),
+        None => ApiError::new(
+            "sitelink-conflict",
+            format!("The sitelink {page} is already used by another item."),
+        )
+        .with("conflict", json!({"site": link.site, "title": link.title, "url": url})),
+    }
+}
+
+/// [`conflict`], for a link that a write below this crate found taken, a rollback's.
+pub(super) async fn refusal(ctx: &Ctx, taken: &Taken) -> Result<ApiError, ApiError> {
+    let shown = match sites().sitelink_key(&taken.link) {
+        Some(key) => found(ctx, &[key])
+            .await?
+            .into_values()
+            .flatten()
+            .find(|h| h.entity_id == taken.by)
+            .and_then(|h| h.shown),
+        None => None,
+    };
+    Ok(conflict(&taken.link, shown.as_deref()))
 }
 
 /// [`holders`], for this request's caller.

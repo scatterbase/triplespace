@@ -135,6 +135,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0023 A31](0023-moderation.md#a31-an-undeletion-undoes-no-suppression-and-an-entity-is-undeleted-by-whoever-reads-in-the-deletions-group) | 2026-12-30 | An undeletion undoes no suppression, and an entity is undeleted by whoever reads in the deletion's group |
 | [0023 A32](0023-moderation.md#a32-an-entity-is-undeleted-in-part-but-for-its-latest-revision) | 2026-12-30 | An entity is undeleted in part, but for its latest revision |
 | [0023 A33](0023-moderation.md#a33-a-reservation-holds-its-title-or-is-not-written) | 2026-12-31 | A reservation holds its title, or is not written |
+| [0023 A34](0023-moderation.md#a34-a-reservation-ends-with-the-page-that-filled-it-erased-whole) | 2026-12-31 | A reservation ends with the page that filled it, erased whole |
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
@@ -148,8 +149,10 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0026 A11](0026-sitelinks.md#a11-the-sitelink-table-is-keyed-by-url-and-entity-and-a-lookup-decides-who-has-a-page) | 2026-12-31 | The sitelink table is keyed by URL and entity, and a lookup decides who has a page |
 | [0026 A12](0026-sitelinks.md#a12-a-link-in-the-log-keeps-a-url-its-site-and-title-do-not-give) | 2026-12-31 | A link in the log keeps a URL its site and title do not give |
 | [0026 A13](0026-sitelinks.md#a13-a-mirrors-sitelink-can-be-replaced-and-removing-it-is-refused) | 2026-12-31 | A mirror's sitelink can be replaced, and removing it is refused |
+| [0026 A14](0026-sitelinks.md#a14-a-rollback-and-a-jobs-revert-ask-who-has-the-page) | 2026-12-31 | A rollback and a job's revert ask who has the page |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
+| [0029 A13](0029-resolver-namespaces.md#a13-a-sitelinks-url-is-not-unique-in-the-table-the-lookup-gives-it-to-one-entity) | 2026-12-31 | A sitelink's URL is not unique in the table; the lookup gives it to one entity |
 | [0032 A23](0032-sparql-update-stream.md#a23-an-erased-entity-leaves-the-stream-as-a-hidden-one-does-in-the-erasures-unit-of-work) | 2026-12-24 | An erased entity leaves the stream as a hidden one does, in the erasure's unit of work |
 | [0032 A24](0032-sparql-update-stream.md#a24-an-erasure-reaches-the-stream-of-a-wiki-that-is-no-longer-public) | 2026-12-24 | An erasure reaches the stream of a wiki that is no longer public |
 | [0032 A25](0032-sparql-update-stream.md#a25-a-fill-records-the-shared-entities-the-tenant-hides) | 2026-12-26 | A fill records the shared entities the tenant hides |
@@ -286,6 +289,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0122 A12](0122-credential-registries.md#a12-what-the-server-checks-before-it-serves-a-stored-credential) | 2026-12-18 | What the server checks before it serves a stored credential |
 | [0122 A20](0122-credential-registries.md#a20-an-award-is-a-create-under-its-requests-id-and-the-documents-the-registry-builds) | 2026-12-18 | An award is a create under its request's ID, and the documents the registry builds |
 | [0122 A21](0122-credential-registries.md#a21-the-issuer-command) | 2026-12-18 | The issuer command |
+| [0122 A22](0122-credential-registries.md#a22-a-proof-is-not-held-against-the-time-its-key-was-registered) | 2026-12-31 | A proof is not held against the time its key was registered |
 | [0126 A1](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a1-the-table-declarations-and-their-check-with-a-list-of-what-is-not-declared-yet) | 2026-12-22 | The table declarations and their check, with a list of what is not declared yet |
 | [0126 A2](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a2-the-tables-of-a-page-of-a-thread-and-of-an-entitys-revisions-are-declared) | 2026-12-22 | The tables of a page, of a thread and of an entity's revisions are declared |
 | [0126 A3](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a3-the-tables-of-an-entity-and-of-a-file-are-declared) | 2026-12-23 | The tables of an entity and of a file are declared |

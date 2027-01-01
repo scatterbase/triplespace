@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-31 (A13)
+- **Updated:** 2026-12-31 (A14)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0022](0022-federation.md), [Wikibase contract](../api/wikibase-compat.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -190,5 +190,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2026-12-31; unconfirmed
 - **Change:** extends §7
 - **Summary:** `wbsetsitelink` refuses to remove a link that only a mirror gives, with `ts-foreign-sitelink`, since no operation suppresses one: `override` acts on statements, and an answer of success for a link that stays would be false. `wbeditentity` keeps its own rule for mirrored content, under which such a removal changes nothing. The other choice is a `sitelink` form of `override`, which §4 describes and 18 §2.5 names. Chapter text: 18 §2.3 (`action-api.toml`).
+
+Replaced text: none.
+
+### A14. A rollback and a job's revert ask who has the page
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the fixes of the 2026-12-31 review, 2026-12-31; unconfirmed
+- **Change:** extends §2 (A11)
+- **Summary:** An edit that gives an item a page another item has is refused (A11), and a rollback and the revert of a job wrote the same link unasked: where an item had let a page go and another had taken it, putting the first back left two items with one page. Both now ask what an edit asks, of the links their operations add or change alone. (1) `action=rollback` is refused with `sitelink-conflict`, naming the other item to a caller who may read it, and writes nothing; nothing is rolled back in part, since a rollback is written together or not at all (0117 §1). (2) A job's revert, and `Special:Nuke`, list the record or the entity as left, with a reason that names neither the page nor the item, because the job's record keeps it. A job that moved a page from one item to another is still taken back whole, since its records are undone newest first and the page is free by the time the first item gets it back. (3) They read what is composed, as the edit's check does, so an edit of another item at the same moment can still pass. (4) An undeletion of an item is not asked: it edits no link, and the lookup decides who has the page (06 §4.5). Chapter text: 06 §4.2; 05 §3.3; 09 §6.7.
 
 Replaced text: none.

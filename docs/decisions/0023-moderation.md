@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-31 (A33)
+- **Updated:** 2026-12-31 (A34)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -405,5 +405,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the fix of a rebuild that a reserved title stopped, 2026-12-31; unconfirmed
 - **Change:** extends §2
 - **Summary:** `action=protect` on a title with no page is refused with `editconflict`, and writes nothing, where a page or another reservation has taken the title since the protection read that it was free. It was answered as done: the ACL was in the log, the page kept the title, and no row held the reservation. The two records carry the times at which their requests began to write, and where the protection's was the earlier a rebuild made the reservation first and stopped at the page, since the title index takes one of them; it stopped there each time it was run. A repeated request is told what holds the title. A log that already holds such a pair is not repaired by this. Found with a commoner fault that needed no decision: a rebuild emptied every row of `view.page` but the reservations, against 03 §6.1, so on an instance where a page was deleted or moved away and its title then reserved, the page's own record met the reservation and every rebuild failed. They are emptied now, and `triplespace rebuild` on an instance that such a rebuild had stopped finishes it. Chapter text: 09 §4.8.
+
+Replaced text: none.
+
+### A34. A reservation ends with the page that filled it, erased whole
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the fixes of the 2026-12-31 review, 2026-12-31; unconfirmed
+- **Change:** extends §2
+- **Summary:** An ACL that reserved a title makes no reservation where the page that took the reserved ID has been erased whole. An erasure takes the page's row and frees its title for a new page under a new ID (0006 A39; 01 §5.3), and the ACL stays in the log. A rebuild met that ACL with the page's records empty, reserved the title again, and so held a title that the wiki had left free; where a new page had taken it since, the rebuild stopped at the title index, each time it was run. The records of the page say that it was erased, so nothing new is written and an instance that such a log had stopped is finished by running `triplespace rebuild`. The other choice is that the protection outlives the page: the erasure would reserve the title again, for whom the ACL admits. It is not taken, since a log in which another page has the title by now could then not be replayed, and since the title would come back under the erased page's ID, which is not used again. Whoever wants the title held protects it after the erasure. Chapter text: 09 §4.8.
 
 Replaced text: none.

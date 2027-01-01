@@ -215,7 +215,7 @@ The lookup never guesses: any case but the first shows a page. The site reads th
 
 *Sources: [0029](../decisions/0029-resolver-namespaces.md) §5.*
 
-A resolver's binding may be `sitelink` instead of a role. Its key is then a URL, normalized as §4.1 normalizes sitelinks, and the lookup reads `view.sitelink` by `url_key`, which is unique by construction (§4.2), so the "several entities" case cannot arise. `URL:https://en.wikipedia.org/wiki/Douglas_Adams` reaches the item linked to that page. This is what `Special:ItemByTitle` and `Special:GoToLinkedPage` do on Wikibase, and both are served as aliases of it. It ships as a default resolver in `resolvers.toml`.
+A resolver's binding may be `sitelink` instead of a role. Its key is then a URL, normalized as §4.1 normalizes sitelinks, and the lookup reads `view.sitelink` by `url_key`. Two entities can hold one URL for a time, where a sync brought what upstream holds, and one of them has the page (§4.5), so the "several entities" case does not arise. This resolver is not built ([0029](../decisions/0029-resolver-namespaces.md) A12). `URL:https://en.wikipedia.org/wiki/Douglas_Adams` reaches the item linked to that page. This is what `Special:ItemByTitle` and `Special:GoToLinkedPage` do on Wikibase, and both are served as aliases of it. It ships as a default resolver in `resolvers.toml`.
 
 ## 4. Sitelinks
 
@@ -248,7 +248,7 @@ Nothing else is folded: `/Foo` and `/Foo/` are different URLs, as they are to th
 **The site ID of a sitelink is its host**, in A-label form: `en.wikipedia.org`, `collections.example.museum`. This keeps both Wikibase invariants, with the host in place of the site:
 
 - **An item has at most one sitelink per host.** Writing a second is a `sitelink-conflict`, as Wikibase reports it. An item that needs two pages on one host says so with statements, not sitelinks.
-- **A normalized URL belongs to at most one item.** Writing it on a second item is the same error, naming the first. The check reads the resolved view, so a local write that collides with a mirrored link on another item is refused naming that item; how the resolved view decides between graphs that disagree is §4.5. An item the subject is the same thing as (its cluster's, or a `same-as` in the same edit) shares its pages and is no conflict; a deleted item holds no page; and an item the caller may not read holds its page all the same, and the refusal does not name it ([09](09-security-and-moderation.md) §5.3). Only links an edit adds or changes are checked, so an edit of something else is never refused for what a sync brought. The check is made before the write, not in its unit of work: two edits at the same moment can each give one page to an item, and the lookup then decides between them as §4.5 says ([0026](../decisions/0026-sitelinks.md) A11).
+- **A normalized URL belongs to at most one item.** Writing it on a second item is the same error, naming the first. The check reads the resolved view, so a local write that collides with a mirrored link on another item is refused naming that item; how the resolved view decides between graphs that disagree is §4.5. An item the subject is the same thing as (its cluster's, or a `same-as` in the same edit) shares its pages and is no conflict; a deleted item holds no page; and an item the caller may not read holds its page all the same, and the refusal does not name it ([09](09-security-and-moderation.md) §5.3). Only links an edit adds or changes are checked, so an edit of something else is never refused for what a sync brought. The check is made before the write, not in its unit of work: two edits at the same moment can each give one page to an item, and the lookup then decides between them as §4.5 says ([0026](../decisions/0026-sitelinks.md) A11). What puts an earlier state of an item back asks the same: a rollback that would give the item a page another has now is refused, and the revert of a job lists such a record ([09](09-security-and-moderation.md) §6.7; [05](05-providers-and-ingest.md) §3.3; [0026](../decisions/0026-sitelinks.md) A14).
 
 A sitelink to another tenant's or instance's entity page is a plain sitelink, asserting nothing about identity, like a link to any page. An editor who means "this is Librarybase's Q6" writes `same-as` to `LBQ6` ([04](04-entities-and-identifiers.md) §4.3, [08](08-tenants-and-instances.md) §4.1); the two are different statements and the UI does not convert one into the other.
 
@@ -273,7 +273,7 @@ A tenant registers a site alias for its own host too (§4.6).
 
 *Sources: [0026](../decisions/0026-sitelinks.md) §3.*
 
-Which hosts may be linked is policy in two layers, both `config` records of kind `sitelink-policy` ([23](23-configuration-and-registry.md) §2.2):
+Nothing of this section is built. Which hosts may be linked is policy in two layers, both `config` records of kind `sitelink-policy` ([23](23-configuration-and-registry.md) §2.2):
 
 | Scope | Record | Meaning |
 |---|---|---|
@@ -304,7 +304,7 @@ Mirrored sitelinks arrive as site IDs. The provider's adapter resolves them to U
 
 *Sources: [0038](../decisions/0038-page-metadata-and-categories.md) §6; [0026](../decisions/0026-sitelinks.md) §1; [0026](../decisions/0026-sitelinks.md) §2.*
 
-**A sitelink to the tenant's own host targets a page.** A tenant is served at one or more hosts ([08](08-tenants-and-instances.md) §1.1, §6.1). A sitelink in the local graph whose host is one of them is stored by **page ID**, not by URL. It is written as any sitelink is written, by site ID and title or by URL (§4.3), and the title is resolved to a page ID at write time. A title with no page is refused with `ts-sitelink-no-page`, as Wikibase refuses a link to a missing page. The URL and title in the canonical JSON are derived from the page's current title, so **a move does not break the link** and no record is written when a page moves.
+Nothing of this section is built: a link to the tenant's own host is a URL like any other (§4.1). **A sitelink to the tenant's own host targets a page.** A tenant is served at one or more hosts ([08](08-tenants-and-instances.md) §1.1, §6.1). A sitelink in the local graph whose host is one of them is stored by **page ID**, not by URL. It is written as any sitelink is written, by site ID and title or by URL (§4.3), and the title is resolved to a page ID at write time. A title with no page is refused with `ts-sitelink-no-page`, as Wikibase refuses a link to a missing page. The URL and title in the canonical JSON are derived from the page's current title, so **a move does not break the link** and no record is written when a page moves.
 
 **Targets** are document pages in any document namespace. Threads and talk pages cannot be sitelinked, and nor can a title whose primary is a page repository's page, which is refused with `ts-sitelink-foreign`, because a foreign page's ID changes when it is forked ([0052](../decisions/0052-page-repositories-and-title-inheritance.md) §6, in [13](13-mirrored-pages.md)).
 
