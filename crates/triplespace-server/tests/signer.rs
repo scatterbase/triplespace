@@ -2,7 +2,8 @@
 //! cadence the instance sets and at once when a job ends, on the public API's role; a
 //! process that outlived a rotation of the key signs nothing, and neither does a copy of
 //! the database (0006 A75); a log that no longer extends what was signed is reported and
-//! left; and a server starts only with the instance's key. Needs
+//! left; a verifier pairs the head a job names with the checkpoint that covers it; nothing but
+//! the worker signs; and a server starts only with the instance's key. Needs
 //! `TRIPLESPACE_TEST_DATABASE_URL`; vacuous without it.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,7 +11,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use scatter_ingest::write::Attestation;
+use scatter_integrity::checkpoint::{tenant_origin, verifier_for};
+use scatter_integrity::proof::verify_consistency;
+use scatter_log::cbor::Value;
+use scatter_log_postgres::{checkpoints, log, merkle};
 use tokio_postgres::{Client, Config, NoTls};
+use triplespace_api_ingest::import::ImportRequest;
+use triplespace_api_ingest::jobs;
 use triplespace_cli::log_bundle::{self, Checkpoint, Export, Scope, Signed, Verify, VerifyLevel};
 use triplespace_cli::signer::{RECORD, Signer, Standing, record, run_forever};
 use triplespace_cli::{common, instance, key, settings};
@@ -201,6 +208,34 @@ impl Instance {
         out
     }
 
+    /// The head of `local` that the finish record of the tenant's job `id` names: its size,
+    /// and its root in hex.
+    async fn named_head(&self, id: u64) -> (u64, String) {
+        let log_partition = self.partitions().await[&(TENANT.to_string(), "log".to_string())].0;
+        let records = log::read_by_key(&self.client().await, log_partition, &id.to_string())
+            .await
+            .unwrap();
+        let heads: Vec<(String, u64, String)> = records
+            .iter()
+            .filter_map(|(_, record)| record.body().content().value().unwrap())
+            .filter_map(|event| event.get("params")?.get("heads").cloned())
+            .flat_map(|heads| match heads {
+                Value::Array(heads) => heads,
+                other => panic!("the heads of job {id}: {other:?}"),
+            })
+            .map(|head| {
+                let text = |name| head.get(name).and_then(Value::as_text).unwrap().to_string();
+                let size = head.get("size").and_then(Value::as_u64).unwrap();
+                (text("graph"), size, text("root"))
+            })
+            .collect();
+        let [(graph, size, root)] = heads.as_slice() else {
+            panic!("job {id} names one head, of the partition it wrote: {heads:?}");
+        };
+        assert_eq!(graph, "local");
+        (*size, root.clone())
+    }
+
     /// The names of the `logged` partitions that hold records no checkpoint covers.
     async fn unsigned(&self) -> Vec<String> {
         self.partitions()
@@ -243,18 +278,23 @@ impl Instance {
     }
 }
 
-/// A batch of one new item, as a job of the tenant's owner.
-async fn batch(i: &Instance, label: &str) -> scatter_ingest::BatchOutcome {
-    let client = i.client().await;
-    let farm = common::farm_of(&client).await.unwrap();
-    let owner: String = client
+/// The tenant's owner.
+async fn owner(client: &Client) -> String {
+    client
         .query_one(
             "SELECT actor_key FROM view.membership WHERE \"group\" = 'owner' LIMIT 1",
             &[],
         )
         .await
         .unwrap()
-        .get(0);
+        .get(0)
+}
+
+/// A batch of one new item, as a job of the tenant's owner.
+async fn batch(i: &Instance, label: &str) -> scatter_ingest::BatchOutcome {
+    let client = i.client().await;
+    let farm = common::farm_of(&client).await.unwrap();
+    let owner = owner(&client).await;
     let (store, pipeline) = common::store(&i.database, &farm).unwrap();
     let text = format!(
         r#"{{"job":{{"source":"test","graph":"local","atomic":true}}}}
@@ -372,6 +412,183 @@ async fn the_end_of_a_job_is_signed_at_once() {
     assert!(i.unsigned().await.contains(&"wiki/config".to_string()));
     running.abort();
     assert_eq!(i.problems().await, Vec::<String>::new());
+}
+
+// 01 §4.2; 0006 A36, A74: a verifier pairs the head a job's finish record names with the
+// signature that covers it: by size where the partition had not grown by the time it was
+// signed, and where it had, by a consistency proof from the head to the larger checkpoint.
+#[tokio::test]
+async fn a_head_a_job_names_pairs_with_its_checkpoint() {
+    if skipped() {
+        return;
+    }
+    let i = Instance::new("paired").await;
+    let worker = i.signer(&i.key_file).await;
+    let mut client = i.client().await;
+    let local = i.partitions().await[&(TENANT.to_string(), "local".to_string())].0;
+    let origin = tenant_origin("wiki.example", "local");
+    let public = common::signing_key(&i.key_file).unwrap().verifying_key();
+    let verifiers = [verifier_for(&origin, public.to_bytes()).unwrap()];
+
+    // Signed before anything else is written: the checkpoint has the head's size and root.
+    let one = batch(&i, "One").await.job_id;
+    let (size, root) = i.named_head(one).await;
+    let unsigned = checkpoints::of_size(&client, local, size).await.unwrap();
+    assert!(unsigned.is_none(), "a job signs nothing");
+    worker.sign_all(&mut client, &[local]).await.unwrap();
+    let signed = checkpoints::of_size(&client, local, size).await.unwrap();
+    let signed = signed.expect("a checkpoint of the head's size");
+    signed.verify(&origin, &verifiers).unwrap();
+    assert_eq!(scatter_log::hash::hex(&signed.checkpoint.root), root);
+
+    // Signed after another job has written too: no checkpoint has the first one's size.
+    let two = batch(&i, "Two").await.job_id;
+    let three = batch(&i, "Three").await.job_id;
+    worker.sign_all(&mut client, &[local]).await.unwrap();
+    let (size, root) = i.named_head(two).await;
+    let same = checkpoints::of_size(&client, local, size).await.unwrap();
+    assert!(same.is_none(), "signed once, at the later size");
+    let signed = checkpoints::covering(&client, local, size - 1)
+        .await
+        .unwrap()
+        .expect("a checkpoint that covers the head");
+    signed.verify(&origin, &verifiers).unwrap();
+    let later = signed.checkpoint;
+    assert_eq!(
+        (later.size, scatter_log::hash::hex(&later.root)),
+        i.named_head(three).await,
+        "which is the head the last job names"
+    );
+    let named = merkle::root(&client, local, size).await.unwrap();
+    assert_eq!(scatter_log::hash::hex(&named), root);
+    let proof = merkle::consistency_proof(&client, local, size, later.size)
+        .await
+        .unwrap();
+    verify_consistency(size, later.size, &named, &later.root, &proof).unwrap();
+    let mut other = named;
+    other[0] ^= 1;
+    verify_consistency(size, later.size, &other, &later.root, &proof)
+        .expect_err("another head does not pair with it");
+}
+
+/// A `triplespace-server` that runs until it is dropped.
+struct Running(std::process::Child);
+
+impl Running {
+    fn start(i: &Instance, args: &[&str]) -> Self {
+        Self(
+            std::process::Command::new(env!("CARGO_BIN_EXE_triplespace-server"))
+                .args(["--database", &i.database, "--listen", "127.0.0.1:0"])
+                .arg("--key-file")
+                .arg(&i.key_file)
+                .args(args)
+                .current_dir(&i.dir)
+                .env_remove("TRIPLESPACE_ENV_FILE")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .expect("the server runs"),
+        )
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Queues an import of one page, as the tenant's owner, and returns its job ID.
+async fn queue_import(i: &Instance) -> u64 {
+    let client = i.client().await;
+    let farm = common::farm_of(&client).await.unwrap();
+    let (store, _) = common::store(&i.database, &farm).unwrap();
+    let request = ImportRequest {
+        source: "upload".into(),
+        version: None,
+        prefix: "source".into(),
+        issuer: None,
+        summary: None,
+        tags: Vec::new(),
+        skip_talk: true,
+        wiki: triplespace_api_ingest::talk_import::WikiNames::default(),
+    };
+    let xml = r#"<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="en">
+<siteinfo><sitename>Source</sitename><dbname>source</dbname><base>https://source.example/wiki/Main_Page</base>
+<generator>MediaWiki 1.43.0</generator><case>first-letter</case><namespaces>
+<namespace key="0" case="first-letter" /><namespace key="4" case="first-letter">Project</namespace>
+</namespaces></siteinfo>
+<page><title>Project:Imported</title><ns>4</ns><id>1</id><revision><id>10001</id>
+<timestamp>2024-01-01T00:00:00Z</timestamp><contributor><username>Writer</username><id>2</id></contributor>
+<comment>made</comment><model>wikitext</model><format>text/x-wiki</format>
+<text bytes="4" xml:space="preserve">Text</text></revision></page></mediawiki>
+"#;
+    let job = jobs::Submission {
+        tenant: TENANT.into(),
+        kind: jobs::Kind::Import,
+        params: serde_json::to_value(&request).unwrap(),
+        payload: Some(xml.into()),
+        actor: owner(&client).await,
+        authority: triplespace_api_ingest::authority::Authority::operators(),
+    };
+    jobs::submit(&store, &job).await.unwrap()
+}
+
+// 01 §4.2; 0006 A36, A74: whatever else writes the log signs none of it, though it holds
+// the instance key: a batch, a command, and a server that runs jobs and no workers. All of
+// it is due at once here, so the first server with workers signs it.
+#[tokio::test]
+async fn nothing_but_the_worker_signs() {
+    if skipped() {
+        return;
+    }
+    let i = Instance::new("others").await;
+    i.set(None, "integrity.checkpoint_interval", "PT0S").await;
+    i.checkpoint(false).await.unwrap();
+    assert!(i.unsigned().await.is_empty());
+    let (before, (checkpoints, _)) = (i.partitions().await, i.counts().await);
+
+    batch(&i, "One").await;
+    i.set(Some(TENANT), "challenge.bits", "17").await;
+    let serving = Running::start(&i, &["--workers", "0", "--job-runners", "1"]);
+    let job = i64::try_from(queue_import(&i).await).unwrap();
+    let client = i.client().await;
+    let mut status = None;
+    for _ in 0..600 {
+        status = client
+            .query_opt(
+                "SELECT status FROM view.job WHERE tenant = $1 AND job_id = $2",
+                &[&TENANT, &job],
+            )
+            .await
+            .unwrap()
+            .map(|r| r.get::<_, String>(0));
+        if status.as_deref() == Some("finished") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(status.as_deref(), Some("finished"), "within a minute");
+    // Longer than a worker takes to look again.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let after = i.partitions().await;
+    for name in ["local", "log", "config", "pages"] {
+        let of = (TENANT.to_string(), name.to_string());
+        assert!(after[&of].1 > before[&of].1, "`{name}` was written");
+        assert_eq!(after[&of].2, before[&of].2, "`{name}` was not signed");
+    }
+    assert_eq!(i.counts().await.0, checkpoints, "nor was any other");
+    drop(serving);
+
+    let _working = Running::start(&i, &["--workers", "1", "--job-runners", "0"]);
+    for _ in 0..600 {
+        if i.unsigned().await.is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{:?} unsigned after a minute", i.unsigned().await);
 }
 
 // 01 §4.3; 0006 A70, A74: a process still running with the key a rotation replaced signs

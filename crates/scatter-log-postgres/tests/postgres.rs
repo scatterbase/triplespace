@@ -1269,7 +1269,8 @@ async fn a_hashed_partition_takes_no_checkpoint() {
 }
 
 // 0006 A24, A36: what a job's finish record names of a partition it wrote: its head, and
-// for a `hashed` partition the last sealed segment and its root, the root its manifest signs.
+// for a `hashed` partition the last sealed segment and its root. The manifest the signer
+// makes of that segment is found by its number and has that root.
 #[tokio::test]
 async fn a_written_head_names_the_last_sealed_segment() {
     if skipped() {
@@ -1312,15 +1313,24 @@ async fn a_written_head_names_the_last_sealed_segment() {
     assert_eq!(head.size, 3);
     let (n, root) = sealed.expect("segment 0 of two records is sealed");
     assert_eq!(n, 0);
-    let store = PgLog::new(client);
-    let manifest = segment_manifest(&store, 31, 0, "h/log/mirror", &key)
+    assert!(
+        checkpoints::manifest(&client, 31, n)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    signer::sign(&client, 31, "h/log/mirror", &key)
         .await
         .unwrap();
+    let manifest = checkpoints::manifest(&client, 31, n)
+        .await
+        .unwrap()
+        .expect("the segment's manifest");
     assert_eq!(
         root, manifest.checkpoint.root,
         "the root its manifest signs"
     );
-    let (head, sealed) = log::written_head(store.client(), 32).await.unwrap();
+    let (head, sealed) = log::written_head(&client, 32).await.unwrap();
     assert_eq!(head.size, 3);
     assert!(
         sealed.is_none(),
