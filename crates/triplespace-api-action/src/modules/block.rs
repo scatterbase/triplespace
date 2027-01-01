@@ -96,9 +96,7 @@ async fn target(ctx: &Ctx) -> Result<(String, ShownActor), ApiError> {
         let n: i64 = id.parse().map_err(|_| ApiError::bad_value("id", id))?;
         queries::actors::blocked_by_id(ctx.db(), tenant, n)
             .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchblockid", format!("There is no block with ID {n}."))
-            })?
+            .ok_or_else(|| ApiError::says("nosuchblockid", "apierror-nosuchblockid", &[&n]))?
     } else if let Some(id) = ctx.params.get("userid") {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("userid", id))?;
         queries::actors::account_by_user_id(ctx.db(), tenant, n, false)
@@ -184,10 +182,7 @@ pub async fn block(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let expiry_text = ctx.params.get("expiry").unwrap_or("infinite").to_string();
     let expires = super::moderation::expiry(&expiry_text)?;
     if hidename && expires.is_some() {
-        return Err(ApiError::new(
-            "ipb_expiry_temp",
-            "Hidden username blocks must be indefinite.",
-        ));
+        return Err(ApiError::says("ipb_expiry_temp", "ipb_expiry_temp", &[]));
     }
     let nocreate = ctx.params.flag("nocreate");
     let removes = if ctx.params.flag("tsallbutread") {
@@ -577,10 +572,7 @@ pub async fn list(
     let asked = ctx.params.get("bkusers").is_some();
     if let Some(ip) = ctx.params.get("bkip") {
         if asked {
-            return Err(ApiError::new(
-                "invalidparammix",
-                "The parameters \"bkusers\" and \"bkip\" can not be used together.",
-            ));
+            return Err(ApiError::not_together(&["bkusers", "bkip"]));
         }
         // Asking which blocks hold an address would tell which address a block is on.
         ctx.caller.require("block")?;
@@ -805,9 +797,10 @@ pub async fn globalblock(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let farm = triplespace_accounts::ip_block::FARM;
     let target = ctx.params.required("target")?.to_string();
     let not_blocked = || {
-        ApiError::new(
+        ApiError::says(
             "globalblocking-notblocked",
-            "The IP address or range you specified is not globally blocked.",
+            "globalblocking-notblocked",
+            &[&target],
         )
     };
     if ctx.params.flag("unblock") {
@@ -854,9 +847,10 @@ pub async fn globalblock(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     )
     .await?
     .ok_or_else(|| {
-        ApiError::new(
+        ApiError::says(
             "globalblocking-block-alreadyblocked",
-            "The IP address or range you specified is already globally blocked.",
+            "globalblocking-block-alreadyblocked",
+            &[&target],
         )
     })?;
     let mut out = json!({"globalblock": {

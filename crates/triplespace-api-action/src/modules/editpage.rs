@@ -46,9 +46,10 @@ fn no_direct_editing(title: &str) -> ApiError {
 
 /// MediaWiki's refusal of an addition to a page whose latest text cannot be loaded.
 fn missing_content(page_id: u64) -> ApiError {
-    ApiError::new(
+    ApiError::says(
         "missingcontent-pageid",
-        format!("Missing content for page ID {page_id}."),
+        "apierror-missingcontent-pageid",
+        &[&page_id],
     )
 }
 
@@ -85,9 +86,10 @@ async fn offset_of_revid(ctx: &Ctx, page: &Page, revid: u64) -> Result<u64, ApiE
         .await?
         .ok_or_else(|| ApiError::says("nosuchrevid", "apierror-nosuchrevid", &[&revid]))?;
     if of_page != Some(page.page_id) {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "revwrongpage",
-            format!("r{revid} is not a revision of {}.", page.title),
+            "apierror-revwrongpage",
+            &[&revid, &page.title],
         ));
     }
     Ok(offset)
@@ -147,8 +149,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         if pages::names_entity(&site, name) {
             return Err(no_direct_editing(name));
         }
-        let t = pages::resolve_title(&site, name)
-            .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
+        let t = pages::resolve_title(&site, name).ok_or_else(|| ApiError::bad_title(name))?;
         let page = pages::by_title(ctx.db(), &tenant, &pages::Hidden::NONE, &t).await?;
         (t.namespace(), t.text().to_string(), page)
     };
@@ -205,7 +206,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let namespace = site
         .namespaces
         .get(ns)
-        .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{prefixed}\".")))?;
+        .ok_or_else(|| ApiError::bad_title(&prefixed))?;
     if !site.holds_pages(ns) {
         if namespace.enabled_by.is_some() {
             return Err(ApiError::new(
@@ -280,9 +281,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let minor = ctx.params.flag("minor") && !ctx.params.flag("notminor");
     let (op, base) = if let Some(page) = &existing {
         if ctx.params.flag("createonly") {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "articleexists",
-                "The article you tried to create has been created already.",
+                "apierror-articleexists",
+                &[],
             ));
         }
         if current_text.as_deref() == Some(text.as_str())
@@ -408,7 +410,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         Ok(w) => w,
         Err(IngestError::Conflict { latest, .. }) => {
             let _ = store.rollback(cx).await;
-            return Err(ApiError::new("editconflict", "Edit conflict.")
+            return Err(ApiError::says("editconflict", "edit-conflict", &[])
                 .with(
                     "currentrevid",
                     json!(existing.as_ref().and_then(|p| p.latest_revid)),
@@ -419,9 +421,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             let _ = store.rollback(cx).await;
             let text = e.to_string();
             if text.contains("page_title") {
-                return Err(ApiError::new(
+                return Err(ApiError::says(
                     "articleexists",
-                    "The article you tried to create has been created already.",
+                    "apierror-articleexists",
+                    &[],
                 ));
             }
             return Err(ApiError::new("failed-save", text));

@@ -328,6 +328,54 @@ async fn errors_and_warnings_are_said_as_asked() {
         );
         assert_eq!(header.as_deref(), Some(code));
     }
+
+    // What MediaWiki has a message for says that message, whether or not its key says it is
+    // the API's (0012 A115).
+    let names = |names: &[&str]| {
+        let list: Vec<Value> = names.iter().map(|n| json!({"plaintext": n})).collect();
+        json!([{"list": list, "type": "text"}, {"num": names.len()}])
+    };
+    for (query, code, key, params) in [
+        (
+            "action=parse&page=%5B%5D",
+            "invalidtitle",
+            "apierror-invalidtitle",
+            json!([{"plaintext": "[]"}]),
+        ),
+        (
+            "action=query&list=backlinks",
+            "missingparam",
+            "apierror-missingparam-one-of",
+            names(&["bltitle", "blpageid"]),
+        ),
+        (
+            "action=query&list=backlinks&bltitle=A&blpageid=1",
+            "invalidparammix",
+            "apierror-invalidparammix",
+            names(&["bltitle", "blpageid"]),
+        ),
+        (
+            "action=query&list=watchlist",
+            "notloggedin",
+            "watchlistanontext",
+            json!([]),
+        ),
+        (
+            "action=query&list=recentchanges&rcshow=bot%7C!bot",
+            "show",
+            "apierror-show",
+            json!([]),
+        ),
+    ] {
+        let (r, header) = ask(&mut anon, &v2(&format!("{query}&errorformat=raw"))).await;
+        let e = &r["errors"][0];
+        assert_eq!(
+            (&e["code"], &e["key"], &e["params"]),
+            (&json!(code), &json!(key), &params),
+            "{query}: {r}"
+        );
+        assert_eq!(header.as_deref(), Some(code));
+    }
     let (r, _) = ask(&mut anon, &v2("action=query&errorformat=bogus")).await;
     assert_eq!(r["error"]["code"], "badvalue", "{r}");
 

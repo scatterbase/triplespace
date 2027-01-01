@@ -105,14 +105,7 @@ async fn occupant(
     let Some(there) = pages::by_title(ctx.db(), tenant, &pages::Hidden::NONE, title).await? else {
         return Ok(None);
     };
-    let exists = || {
-        ApiError::new(
-            "articleexists",
-            format!(
-                "A page of that name already exists, or the name you have chosen is not valid: \"{to}\"."
-            ),
-        )
-    };
+    let exists = || ApiError::says("articleexists", "articleexists", &[&to]);
     // A page the caller may not read is not told apart from a reserved title (0051 A9;
     // 09 §4.8, §5.3): `articleexists` would say that a page is there.
     let chain = triplespace_projections::acl_read::page_chain(ctx.db(), tenant, there.page_id)
@@ -219,7 +212,7 @@ async fn check(
         ));
     }
     if page.ns == ns && page.title == title {
-        return Err(ApiError::new("selfmove", "Cannot move a page to itself."));
+        return Err(ApiError::says("selfmove", "selfmove", &[]));
     }
 
     // Then `move` and `edit` on the source.
@@ -252,7 +245,7 @@ async fn check(
     // The destination: taken, restricted, or open to a create.
     let dest = site
         .title(ns, &title)
-        .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{to}\".")))?;
+        .ok_or_else(|| ApiError::bad_title(&to))?;
     let displace = occupant(ctx, &page, &dest, &to).await?;
     let reserved = triplespace_projections::acl_read::reservation(ctx.db(), &tenant, ns, &title)
         .await
@@ -356,8 +349,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         if pages::names_entity(&site, name) {
             return Err(immobile(name));
         }
-        let t = pages::resolve_title(&site, name)
-            .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
+        let t = pages::resolve_title(&site, name).ok_or_else(|| ApiError::bad_title(name))?;
         pages::by_title(ctx.db(), &tenant, &pages::Hidden::NONE, &t)
             .await?
             .ok_or_else(|| ApiError::says("missingtitle", "apierror-missingtitle", &[]))?
@@ -379,8 +371,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if pages::names_entity(&site, to_name) {
         return Err(immobile(to_name));
     }
-    let to = pages::resolve_title(&site, to_name)
-        .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{to_name}\".")))?;
+    let to = pages::resolve_title(&site, to_name).ok_or_else(|| ApiError::bad_title(to_name))?;
     let noredirect = ctx.params.flag("noredirect");
     if noredirect && !ctx.caller.effective.holds("suppressredirect") {
         return Err(ApiError::permission_denied("suppressredirect"));
@@ -556,11 +547,12 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         if let Err(e) = write_raw(store, pipeline, &mut cx, &request, raw).await {
             let _ = store.rollback(cx).await;
             return Err(match e {
-                IngestError::Conflict { .. } => ApiError::new("editconflict", "Edit conflict."),
-                e if e.to_string().contains("page_title") => ApiError::new(
-                    "articleexists",
-                    format!("A page of that name already exists: \"{new_prefixed}\"."),
-                ),
+                IngestError::Conflict { .. } => {
+                    ApiError::says("editconflict", "edit-conflict", &[])
+                }
+                e if e.to_string().contains("page_title") => {
+                    ApiError::says("articleexists", "articleexists", &[&new_prefixed])
+                }
                 e => ApiError::new("failed-save", e.to_string()),
             });
         }

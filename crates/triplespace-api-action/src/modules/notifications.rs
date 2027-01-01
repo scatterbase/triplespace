@@ -35,10 +35,7 @@ use crate::api::Ctx;
 use crate::response::{ApiError, ApiResponse};
 
 fn login_required() -> ApiError {
-    ApiError::new(
-        "login-required",
-        "You must be logged in to view or mark notifications.",
-    )
+    ApiError::says("login-required", "apierror-mustbeloggedin-generic", &[])
 }
 
 fn caller(ctx: &Ctx) -> Result<String, ApiError> {
@@ -576,10 +573,7 @@ pub async fn markread(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         let read = ids(ctx, "list")?;
         let unread = ids(ctx, "unreadlist")?;
         if read.is_empty() && unread.is_empty() {
-            return Err(ApiError::new(
-                "missingparam",
-                "At least one of the parameters \"list\", \"unreadlist\" and \"all\" is required.",
-            ));
+            return Err(ApiError::at_least_one_of(&["list", "unreadlist", "all"]));
         }
         inbox::mark(ctx.accounts().await?, &me, Some(&read), Reasons::All, true).await?;
         inbox::mark(

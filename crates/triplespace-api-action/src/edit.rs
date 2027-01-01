@@ -94,9 +94,10 @@ pub fn tags(ctx: &Ctx) -> Result<Vec<String>, ApiError> {
         .iter()
         .find(|t| *t == "bot" || RESERVED_TAG_PREFIXES.iter().any(|p| t.starts_with(p)))
     {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "tags-apply-not-allowed-one",
-            format!("The tag \"{t}\" is not allowed to be manually applied."),
+            "tags-apply-not-allowed-one",
+            &[&t],
         ));
     }
     Ok(tags)

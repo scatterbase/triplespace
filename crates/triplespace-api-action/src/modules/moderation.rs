@@ -390,8 +390,7 @@ async fn page_of(ctx: &Ctx, site: &Site) -> Result<Page, ApiError> {
             "Deleting and protecting entity pages is not served here yet.",
         ));
     }
-    let t = pages::resolve_title(site, name)
-        .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
+    let t = pages::resolve_title(site, name).ok_or_else(|| ApiError::bad_title(name))?;
     pages::by_title(ctx.db(), &tenant, &pages::Hidden::NONE, &t)
         .await?
         .ok_or_else(|| ApiError::says("missingtitle", "apierror-missingtitle", &[]))
@@ -492,8 +491,7 @@ pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if let Some(id) = entity_of(&site, &name)? {
         return undelete_entity(ctx, &id, &name).await;
     }
-    let t = pages::resolve_title(&site, &name)
-        .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
+    let t = pages::resolve_title(&site, &name).ok_or_else(|| ApiError::bad_title(&name))?;
     let tenant = ctx.tenant.slug.clone();
     let ids = queries::pages::deleted_ids(ctx.db(), &tenant, &t).await?;
     // A deleted page that is confidential to a group the caller is outside is not one of
@@ -900,7 +898,7 @@ pub fn expiry(text: &str) -> Result<Option<Timestamp>, ApiError> {
         t => triplespace_projections::feed::parse_timestamp(t)
             .or_else(|| relative_expiry(t))
             .map(|us| Some(Timestamp(us)))
-            .ok_or_else(|| ApiError::new("invalidexpiry", format!("Invalid expiry time \"{t}\"."))),
+            .ok_or_else(|| ApiError::says("invalidexpiry", "apierror-invalidexpiry", &[&t])),
     }
 }
 
@@ -948,8 +946,7 @@ async fn protected_of(ctx: &Ctx, site: &Site) -> Result<Protected, ApiError> {
             Admit::Absent => Err(restricted_title(name)),
         };
     }
-    let t = pages::resolve_title(site, name)
-        .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
+    let t = pages::resolve_title(site, name).ok_or_else(|| ApiError::bad_title(name))?;
     let tenant = ctx.tenant.slug.clone();
     if let Some(p) = pages::by_title(ctx.db(), &tenant, &pages::Hidden::NONE, &t).await? {
         // A title held by a page the caller may not read is refused as a reserved title
@@ -1051,13 +1048,10 @@ pub async fn protect(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .split('|')
         .collect();
     if expiries.len() != 1 && expiries.len() != protections.len() {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "toofewexpiries",
-            format!(
-                "{} expiry timestamps were provided where {} were needed.",
-                expiries.len(),
-                protections.len()
-            ),
+            "apierror-toofewexpiries",
+            &[&expiries.len(), &protections.len()],
         ));
     }
     let (target, title, reserve) = match &protected {
@@ -1108,21 +1102,24 @@ pub async fn protect(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             ("create", false) => "createpage",
             ("create", true) if lift => "createpage",
             ("create", true) => {
-                return Err(ApiError::new(
+                return Err(ApiError::says(
                     "create-titleexists",
-                    "Existing titles can't be protected with \"create\".",
+                    "apierror-create-titleexists",
+                    &[],
                 ));
             }
             ("edit" | "move", false) => {
-                return Err(ApiError::new(
+                return Err(ApiError::says(
                     "missingtitle-createonly",
-                    "Missing titles can only be protected with \"create\" or \"read\".",
+                    "apierror-missingtitle-createonly",
+                    &[],
                 ));
             }
             _ => {
-                return Err(ApiError::new(
+                return Err(ApiError::says(
                     "protect-invalidaction",
-                    format!("Invalid protection type \"{action}\"."),
+                    "apierror-protect-invalidaction",
+                    &[&action],
                 ));
             }
         };
@@ -1290,15 +1287,17 @@ pub async fn revisiondelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let hide = names(ctx.params.get("hide"))?;
     let show = names(ctx.params.get("show"))?;
     if hide.is_empty() && show.is_empty() {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "revdelete-nooversight",
-            "You must hide or show at least one part.",
+            "apierror-revdel-paramneeded",
+            &[],
         ));
     }
     if hide.iter().any(|h| show.contains(h)) {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "badparams",
-            "A part cannot be both hidden and shown.",
+            "apierror-revdel-mutuallyexclusive",
+            &[],
         ));
     }
     let suppress = ctx.params.get("suppress").unwrap_or("nochange").to_string();

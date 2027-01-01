@@ -190,10 +190,7 @@ async fn common(ctx: &Ctx, module: Module, feed: &mut Feed) -> Result<Vec<String
         let yes = show.iter().any(|s| s == name);
         let no = show.iter().any(|s| s.strip_prefix('!') == Some(name));
         if yes && no {
-            return Err(ApiError::new(
-                "show",
-                "Incorrect parameter - mutually exclusive values may not be supplied.",
-            ));
+            return Err(ApiError::says("show", "apierror-show", &[]));
         }
     }
     feed.filters.minor = Flag::from_show(&show, "minor");
@@ -279,10 +276,7 @@ async fn run(
             let users = ctx.params.list("ucuser");
             let ids = ctx.params.list("ucuserids");
             if users.is_empty() && ids.is_empty() {
-                return Err(ApiError::new(
-                    "missingparam",
-                    "One of the parameters \"ucuser\", \"ucuserids\" and \"ucuserprefix\" is required.",
-                ));
+                return Err(ApiError::one_of(&["ucuser", "ucuserids", "ucuserprefix"]));
             }
             let mut keys = Vec::new();
             for u in &users {
@@ -480,10 +474,7 @@ async fn log_target(ctx: &Ctx, title: &str) -> Result<Option<TargetSet>, ApiErro
 /// `viewmywatchlist`. Another account's, by `wlowner` and `wltoken`, waits for the token.
 pub(crate) fn watch_holder(ctx: &Ctx) -> Result<String, ApiError> {
     let Some(holder) = ctx.caller.identity.actor_key.clone() else {
-        return Err(ApiError::new(
-            "notloggedin",
-            "You must be logged in to have a watchlist.",
-        ));
+        return Err(ApiError::says("notloggedin", "watchlistanontext", &[]));
     };
     for p in ["wlowner", "wrowner"] {
         if ctx.params.get(p).is_some() {

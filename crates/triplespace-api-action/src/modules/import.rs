@@ -226,10 +226,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         return Ok(response);
     }
     if c.imported == 0 && c.talk == 0 {
-        return Err(ApiError::new(
-            "import-nothing",
-            "The file holds no page this wiki can import.",
-        ));
+        return Err(ApiError::says("import-nothing", "importnopages", &[]));
     }
 
     // The job (10 §6 steps 1–3): on the request path up to `import.sync_pages` pages,

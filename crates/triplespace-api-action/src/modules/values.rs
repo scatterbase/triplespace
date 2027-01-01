@@ -128,10 +128,7 @@ async fn type_of(ctx: &Ctx, id: &EntityId) -> Result<Option<String>, ApiError> {
 }
 
 fn mixed(a: &str, b: &str) -> ApiError {
-    ApiError::new(
-        "invalidparammix",
-        format!("The parameters \"{a}\" and \"{b}\" can not be used together."),
-    )
+    ApiError::not_together(&[a, b])
 }
 
 fn no_property() -> ApiError {

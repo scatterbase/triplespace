@@ -189,8 +189,7 @@ async fn side(ctx: &Ctx, site: &Site, prefix: &str) -> Result<Option<Rev>, ApiEr
         let ask = if let Some(id) = pages::entity_of_title(site, t) {
             entity(ctx, &id).await?
         } else {
-            let title = pages::resolve_title(site, t)
-                .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{t}\".")))?;
+            let title = pages::resolve_title(site, t).ok_or_else(|| ApiError::bad_title(t))?;
             pageset::document_ask(
                 site,
                 pages::by_title(ctx.db(), tenant, &hidden, &title)
@@ -281,10 +280,7 @@ async fn text_of(ctx: &Ctx, rev: &Rev) -> Result<String, ApiError> {
 }
 
 fn missing_content(revid: u64) -> ApiError {
-    ApiError::new(
-        "missingcontent",
-        format!("The content for revision {revid} is not available."),
-    )
+    ApiError::says("missingcontent", "apierror-missingcontent-revid", &[&revid])
 }
 
 /// The fields of one side that `prop` asks for.
@@ -373,10 +369,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     }
     let mut response_warnings: Vec<ApiError> = Vec::new();
     let named_from = side(ctx, &site, "from").await?.ok_or_else(|| {
-        ApiError::new(
-            "missingparam",
-            "One of the parameters \"fromtitle\", \"fromid\", \"fromrev\", \"fromtext\" and \"fromslots\" is required.",
-        )
+        ApiError::one_of(&["fromtitle", "fromid", "fromrev", "fromtext", "fromslots"])
     })?;
     // `from` and `to`; `None` for `from` is the empty text before a page's first revision.
     let (from, to): (Option<Rev>, Rev) = match ctx.params.get("torelative") {
@@ -411,10 +404,14 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         Some(other) => return Err(ApiError::bad_value("torelative", other)),
         None => {
             let to = side(ctx, &site, "to").await?.ok_or_else(|| {
-                ApiError::new(
-                    "missingparam",
-                    "One of the parameters \"totitle\", \"toid\", \"torev\", \"totext\", \"torelative\" and \"toslots\" is required.",
-                )
+                ApiError::one_of(&[
+                    "totitle",
+                    "toid",
+                    "torev",
+                    "totext",
+                    "torelative",
+                    "toslots",
+                ])
             })?;
             (Some(named_from), to)
         }

@@ -27,14 +27,26 @@ pub enum Param {
     Number(usize),
     /// Texts listed with commas.
     List(Vec<String>),
+    /// Names of parameters, quoted and listed as in a sentence: `"titles" and "pageids"`.
+    Names(Vec<String>),
 }
 
 impl Param {
-    fn text(&self) -> String {
+    /// Its text, where `and` is what stands before a list's last name.
+    fn text(&self, and: &str) -> String {
         match self {
             Self::Text(t) => t.clone(),
             Self::Number(n) => n.to_string(),
             Self::List(l) => l.join(", "),
+            Self::Names(l) => {
+                let quoted: Vec<String> = l.iter().map(|n| format!("\"{n}\"")).collect();
+                match quoted.split_last() {
+                    Some((last, most)) if !most.is_empty() => {
+                        format!("{}{and} {last}", most.join(", "))
+                    }
+                    _ => quoted.concat(),
+                }
+            }
         }
     }
 
@@ -42,11 +54,16 @@ impl Param {
         match self {
             Self::Text(t) => json!({"plaintext": t}),
             Self::Number(n) => json!({"num": n}),
-            Self::List(l) => json!({
-                "list": l.iter().map(|t| json!({"plaintext": t})).collect::<Vec<_>>(),
-                "type": "comma",
-            }),
+            Self::List(l) => Self::listed(l, "comma"),
+            Self::Names(l) => Self::listed(l, "text"),
         }
+    }
+
+    fn listed(of: &[String], how: &str) -> Value {
+        json!({
+            "list": of.iter().map(|t| json!({"plaintext": t})).collect::<Vec<_>>(),
+            "type": how,
+        })
     }
 }
 
@@ -72,25 +89,23 @@ impl Message {
     /// The message in English, as the build ships it.
     #[must_use]
     pub fn english(&self) -> String {
-        self.fill(crate::interface::shipped_text(&self.key))
+        self.said(None)
     }
 
     /// The message in the texts given, or as the build ships it.
     fn said(&self, texts: Option<&Texts>) -> String {
-        self.fill(
+        let of = |key: &str| {
             texts
-                .and_then(|t| t.of_the_wiki(&self.key))
-                .or_else(|| crate::interface::shipped_text(&self.key)),
-        )
-    }
-
-    fn fill(&self, text: Option<&str>) -> String {
-        let args: Vec<String> = self.params.iter().map(Param::text).collect();
+                .and_then(|t| t.of_the_wiki(key))
+                .or_else(|| crate::interface::shipped_text(key))
+        };
+        let Some(text) = of(&self.key) else {
+            return format!("⧼{}⧽", self.key);
+        };
+        let and = of("and").unwrap_or(",");
+        let args: Vec<String> = self.params.iter().map(|p| p.text(and)).collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        match text {
-            Some(t) => crate::interface::with_args(t, &args),
-            None => format!("⧼{}⧽", self.key),
-        }
+        crate::interface::with_args(text, &args)
     }
 }
 
@@ -251,6 +266,12 @@ mod tests {
                 keys_in(&path, found);
             } else if path.extension().is_some_and(|e| e == "rs") {
                 let source = std::fs::read_to_string(&path).unwrap();
+                // A key of MediaWiki's that has no prefix is known by where it stands.
+                found.extend(source.split("ApiError::says(").skip(1).filter_map(|call| {
+                    let (_, rest) = call.split_once(',')?;
+                    let key = rest.trim_start().strip_prefix('"')?;
+                    Some(key.split_once('"')?.0.to_owned())
+                }));
                 found.extend(
                     source
                         .split('"')
@@ -273,7 +294,8 @@ mod tests {
         let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
         keys_in(std::path::Path::new(src), &mut keys);
         assert!(keys.contains("paramvalidator-missingparam"), "{keys:?}");
-        keys.insert(RAW.into());
+        assert!(keys.contains("selfmove"), "{keys:?}");
+        keys.extend([RAW.into(), "and".into()]);
         keys.insert("wikibase-conflict-patched".into());
         let documented: Map<String, Value> =
             serde_json::from_str(include_str!("../../../i18n/qqq.json")).unwrap();
@@ -287,6 +309,29 @@ mod tests {
                 "{key} is not in i18n/qqq.json"
             );
         }
+    }
+
+    #[test]
+    fn names_are_listed_as_in_a_sentence() {
+        let e = ApiError::one_of(&["titles", "pageids", "revids"]);
+        assert_eq!(e.code, "missingparam");
+        assert_eq!(
+            e.info,
+            "One of the parameters \"titles\", \"pageids\" and \"revids\" is required."
+        );
+        let two = ApiError::not_together(&["a", "b"]);
+        assert_eq!(
+            two.info,
+            "The parameters \"a\" and \"b\" can not be used together."
+        );
+        assert_eq!(
+            form("errorformat=raw").entry(&two, "main")["params"],
+            json!([{"list": [{"plaintext": "a"}, {"plaintext": "b"}], "type": "text"}, {"num": 2}])
+        );
+        assert_eq!(
+            ApiError::one_of(&["a"]).info,
+            "One of the parameters \"a\" is required."
+        );
     }
 
     #[test]

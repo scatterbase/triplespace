@@ -104,6 +104,45 @@ impl ApiError {
         Self::says("missingparam", "paramvalidator-missingparam", &[&name])
     }
 
+    /// `missingparam`, where one of several parameters has to be there.
+    #[must_use]
+    pub fn one_of(names: &[&str]) -> Self {
+        Self::about("missingparam", "apierror-missingparam-one-of", names)
+    }
+
+    /// `missingparam`, where one or more of several parameters have to be there.
+    #[must_use]
+    pub fn at_least_one_of(names: &[&str]) -> Self {
+        Self::about(
+            "missingparam",
+            "apierror-missingparam-at-least-one-of",
+            names,
+        )
+    }
+
+    /// `invalidparammix`: parameters that exclude each other.
+    #[must_use]
+    pub fn not_together(names: &[&str]) -> Self {
+        Self::about("invalidparammix", "apierror-invalidparammix", names)
+    }
+
+    /// An error about several parameters, whose message takes their names and number.
+    #[must_use]
+    pub fn about(code: &str, key: &'static str, names: &[&str]) -> Self {
+        let listed = names.iter().map(ToString::to_string).collect();
+        Self::of(
+            code,
+            key,
+            vec![Param::Names(listed), Param::Number(names.len())],
+        )
+    }
+
+    /// `invalidtitle`.
+    #[must_use]
+    pub fn bad_title(title: &str) -> Self {
+        Self::says("invalidtitle", "apierror-invalidtitle", &[&title])
+    }
+
     /// `badvalue`.
     #[must_use]
     pub fn bad_value(name: &str, value: &str) -> Self {

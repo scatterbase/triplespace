@@ -505,9 +505,10 @@ async fn dispatch(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     match ctx.params.get("format").unwrap_or("jsonfm") {
         "json" | "jsonfm" => {}
         other => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "unknown_format",
-                format!("Unrecognized format: {other}. Only json is served."),
+                "apierror-unknownformat",
+                &[&other],
             ));
         }
     }

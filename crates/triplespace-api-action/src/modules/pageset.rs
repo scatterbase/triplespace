@@ -127,10 +127,7 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
     let pageids = ctx.params.list("pageids");
     let revids = ctx.params.list("revids");
     if !asked(ctx) {
-        return Err(ApiError::new(
-            "missingparam",
-            "One of the parameters \"titles\", \"pageids\" and \"revids\" is required.",
-        ));
+        return Err(ApiError::one_of(&["titles", "pageids", "revids"]));
     }
     let tenant = ctx.tenant.slug.as_str();
     let hidden = pages::hidden(ctx).await?;
