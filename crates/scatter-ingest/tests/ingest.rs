@@ -2989,6 +2989,110 @@ fn a_revision_the_dump_repeats_is_set_against_the_first() {
     });
 }
 
+/// 0035 §4 (A22): an adoption that begins while another is between two units of work writes
+/// records that the first then meets. They are the source's and nobody's here: with the
+/// current state alone they are the same, and with the history the revisions after them
+/// follow.
+#[test]
+fn an_adoption_knows_one_that_began_after_it() {
+    pollster::block_on(async {
+        let pages = |ids: std::ops::Range<u64>| {
+            ids.map(|id| page_revision(id, 42_000 + id, Author::Job).into())
+                .collect::<Vec<AdoptedItem>>()
+        };
+        let mut all = pages(30..36);
+        all.push(revision("Q7", 41_000, None, 50, Author::Job).into());
+        let one: Vec<AdoptedItem> = (0..4)
+            .map(|n| page_revision(30, 42_000 + n, Author::Job).into())
+            .collect();
+        // With or without the history; the first's dump, the second's, how many a unit of
+        // work has, and before which revision of the first's the second runs; and what each
+        // comes to.
+        for (history, first, second, batch, at, came) in [
+            (false, all.clone(), all, 3, 6, ((6, 1, 0, 0), (1, 6, 0, 0))),
+            (
+                true,
+                one.clone(),
+                one[..3].to_vec(),
+                1,
+                1,
+                ((2, 2, 0, 0), (2, 1, 0, 0)),
+            ),
+        ] {
+            let (store, pipeline) = setup();
+            let job = Adoption {
+                history,
+                ..adoption(true)
+            };
+            let run = async |items: Box<dyn Iterator<Item = AdoptedItem> + '_>| {
+                run_adoption(
+                    &store,
+                    &pipeline,
+                    TENANT,
+                    Attestation::by("librarybase:2"),
+                    job.clone(),
+                    items,
+                    registry(),
+                    NOW,
+                    batch,
+                )
+                .await
+                .unwrap()
+            };
+            let other = std::cell::RefCell::new(None);
+            let items = first.into_iter().enumerate().map(|(n, item)| {
+                // The source is read with nothing locked.
+                if n == at {
+                    let items = Box::new(second.clone().into_iter());
+                    *other.borrow_mut() = Some(pollster::block_on(run(items)));
+                }
+                item
+            });
+            let first = run(Box::new(items)).await;
+            let second = other.borrow_mut().take().unwrap();
+            assert_eq!(
+                (counted(&first), counted(&second)),
+                came,
+                "{history}: {:?} {:?}",
+                first.rejects,
+                second.rejects
+            );
+        }
+
+        // What one with the current state alone wrote has no history put in front of it,
+        // here as where it had run before (0035 §7).
+        let (store, pipeline) = setup();
+        let run = async |history, items: Box<dyn Iterator<Item = AdoptedItem> + '_>| {
+            let job = Adoption {
+                history,
+                ..adoption(true)
+            };
+            let by = Attestation::by("librarybase:2");
+            run_adoption(
+                &store,
+                &pipeline,
+                TENANT,
+                by,
+                job,
+                items,
+                registry(),
+                NOW,
+                1,
+            )
+            .await
+        };
+        let items = pages(30..32).into_iter().enumerate().map(|(n, item)| {
+            if n == 1 {
+                let other = Box::new(pages(31..32).into_iter());
+                pollster::block_on(run(false, other)).unwrap();
+            }
+            item
+        });
+        let err = run(true, Box::new(items)).await.unwrap_err();
+        assert!(err.to_string().contains("--current-only"), "{err}");
+    });
+}
+
 /// 0035 §3 (A14, A20): what one of the two does not have to show is not compared: a part
 /// erased here, and one the source withholds now or did when it was adopted.
 #[test]

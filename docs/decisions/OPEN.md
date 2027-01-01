@@ -196,6 +196,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0035 A18](0035-adopting-a-wikibase.md#a18-an-erased-thread-is-known-as-a-jobs-by-the-time-between-the-jobs-start-and-its-end) | 2026-12-31 | An erased thread is known as a job's by the time between the job's start and its end |
 | [0035 A19](0035-adopting-a-wikibase.md#a19-an-adopted-entitys-modified-is-its-revisions-own-time) | 2026-12-31 | An adopted entity's `modified` is its revision's own time |
 | [0035 A21](0035-adopting-a-wikibase.md#a21-what-the-checks-of-an-adoption-run-again-look-at) | 2027-01-01 | What the checks of an adoption run again look at |
+| [0035 A22](0035-adopting-a-wikibase.md#a22-an-adoption-knows-those-that-began-after-it) | 2027-01-01 | An adoption knows those that began after it |
 | [0038 A21](0038-page-metadata-and-categories.md#a21-what-building-links-to-the-wikis-own-pages-settled) | 2027-01-01 | What building links to the wiki's own pages settled |
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |

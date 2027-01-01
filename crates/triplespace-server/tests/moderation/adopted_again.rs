@@ -158,6 +158,23 @@ async fn came_to(database: &str) -> (u64, u64, u64, u64) {
     (n("adopted"), n("unchanged"), n("erased"), n("rejected"))
 }
 
+/// What the tenant's adoptions rejected and why: each job, the line of its dump and the reason.
+async fn rejected(database: &str) -> Vec<(i64, i64, String)> {
+    direct(database)
+        .await
+        .query(
+            "SELECT r.job_id, r.line, r.reason FROM view.job_reject r
+               JOIN view.job j USING (tenant, job_id)
+              WHERE r.tenant = $1 AND j.mode = 'adopt' ORDER BY 1, 2",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .collect()
+}
+
 /// Every record of the partitions an adoption writes what it adopts to: its partition's
 /// name, its offset and which parts are erased.
 async fn records(database: &str) -> Vec<(String, i64, i16)> {
@@ -1544,9 +1561,10 @@ async fn an_adoption_starts_behind_a_load_of_a_source_that_ends() {
     assert_eq!(came_to(&database).await, (1, 0, 0, 0));
 }
 
-/// 0035 §4 (A21): two adoptions of one dump that start together both find that none has run
-/// yet. The second waits for the first one's start and then looks again, so that it takes what
-/// the first writes for the source's and not for this wiki's own.
+/// 0035 §4 (A21, A22): two adoptions of one dump that start together both find that none has
+/// run yet. The second waits for the first one's start and then looks again, so that it takes
+/// what the first writes for the source's and not for this wiki's own. The first looks again
+/// in each unit of work, for what the second writes where it comes past.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_adoptions_that_start_together_take_nothing_for_this_wikis_own() {
     if admin_config().is_none() {
@@ -1586,8 +1604,13 @@ async fn two_adoptions_that_start_together_take_nothing_for_this_wikis_own() {
             .map_or(0, |v| v.parse::<u64>().unwrap())
     };
     assert_eq!(rows.len(), 2);
+    let why = rejected(&database).await;
     for r in &rows {
-        assert_eq!((n(r, 0) + n(r, 1), n(r, 2)), (7, 0), "none rejected");
+        assert_eq!(
+            (n(r, 0) + n(r, 1), n(r, 2)),
+            (7, 0),
+            "none rejected: {why:#?}"
+        );
     }
     assert_eq!(rows.iter().map(|r| n(r, 0)).sum::<u64>(), 7, "each once");
 }
