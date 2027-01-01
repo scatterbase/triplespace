@@ -2,7 +2,7 @@
 //!
 //! - `GET`, `PUT` and `DELETE /entity/{id}/sitelinks/{host}`: an item's link to a host,
 //!   which is named as itself or by a site alias, the wiki's own among them. `PUT` takes
-//!   `{title | url, badges}` and replaces the link whole; the writes are `wbsetsitelink`'s
+//!   `{title | url, badges}` and replaces the link whole, but for a mirror's badges; the writes are `wbsetsitelink`'s
 //!   ([`triplespace_api_action::modules::sitelinks`]), with its refusals.
 //! - `GET /sitelinks?host=`: the links to a host and, with `parents=1`, to every host beneath
 //!   it, paged in the order of the hosts and then of the items.
@@ -152,7 +152,8 @@ pub async fn get(
 struct Fields {
     title: Option<String>,
     url: Option<String>,
-    badges: Vec<String>,
+    /// `None` where the body says nothing of them.
+    badges: Option<Vec<String>>,
     shared: Vec<(&'static str, String)>,
 }
 
@@ -172,7 +173,7 @@ fn fields(body: &Map<String, Value>, link: bool) -> Result<Fields, String> {
         match name.as_str() {
             "title" if link => out.title = Some(text(name, v)?),
             "url" if link => out.url = Some(text(name, v)?),
-            "badges" if link => out.badges = texts(name, v)?,
+            "badges" if link => out.badges = Some(texts(name, v)?),
             "summary" => out.shared.push(("summary", text(name, v)?)),
             "batch" => out.shared.push(("batch", text(name, v)?)),
             "watchlist" => out.shared.push(("watchlist", text(name, v)?)),
@@ -257,7 +258,7 @@ pub async fn put(
         Err(r) => return r,
     };
     let page = (f.title.as_deref(), f.url.as_deref());
-    let w = match Box::pin(put_link(&ctx, &id, &site, page, &f.badges)).await {
+    let w = match Box::pin(put_link(&ctx, &id, &site, page, f.badges.as_deref())).await {
         Ok(w) => w,
         Err(e) => return refused(&e),
     };
@@ -485,7 +486,10 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!((f.title.as_deref(), f.badges.len()), (Some("A"), 1));
+        assert_eq!(
+            (f.title.as_deref(), f.badges),
+            (Some("A"), Some(vec!["Q1".into()]))
+        );
         let tags = "\u{1f}a|b\u{1f}c".to_string();
         assert_eq!(f.shared, [("baserevid", "7".into()), ("tags", tags)]);
         for (body, link) in [

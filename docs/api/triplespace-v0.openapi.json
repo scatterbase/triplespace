@@ -2461,7 +2461,7 @@
       "put": {
         "operationId": "putEntitySitelink",
         "summary": "Set an item's link to a host",
-        "description": "Gives the item the link, in place of any it has to the host. It is the write `action=wbsetsitelink` makes, with its checks and its rights, but the link is replaced whole: `badges` left out means none, where `wbsetsitelink` keeps those there are (ADR 0026 A22).",
+        "description": "Gives the item the link, in place of any it has to the host. It is the write `action=wbsetsitelink` makes, with its checks and its rights, but the link is replaced whole: `badges` left out means none of the wiki's own, where `wbsetsitelink` keeps those there are (ADR 0026 A22). The badges a mirror gives the page stand, and `badges` that leave one out are refused (ADR 0026 A23).",
         "parameters": [
           {
             "name": "id",
@@ -17405,7 +17405,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The link's badges; none when left out."
+            "description": "The link's badges, which must name those a mirror gives the page; none of the wiki's own when left out."
           },
           "summary": {
             "type": "string",

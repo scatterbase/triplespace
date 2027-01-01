@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2027-01-01 (A22)
+- **Updated:** 2027-01-01 (A23)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0022](0022-federation.md), [Wikibase contract](../api/wikibase-compat.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -273,3 +273,12 @@ Replaced text: 18 §2.3; 21 §4.3.
 - **Summary:** The five routes of §7 are built over the code `wbsetsitelink` runs, so that the two cannot come to differ. Choices made with them: (1) `PUT` replaces a link whole, so that badges left out are none, as HTTP and the Wikibase REST API have it, where `wbsetsitelink` keeps them; the cost is that a client moving from one to the other must send the badges it wants kept; (2) `{host}` takes an alias's ID too, the tenant's own included, as `linksite` does; (3) a field a write does not know is refused, so that a misspelled `baserevid` does not pass for none; (4) a mirror's link that `DELETE` is asked to remove is `409` and not `403`, since no right would allow it; (5) the listing answers links and not entities, so that an item with links to two hosts beneath one domain is listed for each, in the order of the hosts; (6) a link no reader is shown is left out after its page is read, so a page may come short or empty with more to follow: counting only what is shown would read without bound under a tenant whose lists refuse most of what its mirrors link to; (7) a URL is looked up under the other of `http` and `https` where its own has no item, as the lookup by `sites` and `titles` does; (8) the index of hosts holds them backwards, in place of the one by host, so that the hosts beneath a domain are one range; the update stream's queue for a change of the farm's list reads it too. Chapter text: 18 §3.5, §3.2; 03 §4.3.
 
 Replaced text: 18 §3.2; 03 §4.3.
+
+### A23. A link has the badges of every graph that links its page
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the merging of badges of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §4; amends §7
+- **Summary:** The union of badges, which §4 decided and A11 left unbuilt, is taken over the graphs whose link is to the page shown, and not over every graph with a link to the host: "featured article" is said of one page, and a wiki that links another page of the host would claim it of that one. The choices made with it follow. (1) The local graph is given only the badges no other graph gives the page, so that a badge the upstream takes off goes here too; stored whole, each edit of a badge would have kept the mirror's for good. (2) Badges asked for that leave out a mirror's are refused by `wbsetsitelink` and `PUT`, as removing its link is (A13), since the badge would be shown all the same. `wbeditentity` leaves it and says nothing, as it does for the link: a client sends back the whole entity it read, and one read before a sync must not fail. (3) `PUT` with badges left out is taken as none of the wiki's own, where A22 had it as none, so that such a request can be met on a mirrored page and sent twice. (4) A wiki that adds a badge to a mirrored link has a link of its own from then on, which does not follow the mirror's to another page; a badge held apart from its link would need a form of `add` that the change-set format lacks. (5) Badges are compared by cluster when an entity is composed, and a badge whose item joins a cluster later queues nothing, so that two badges that became one may both be shown until the entity is next composed. An installation that already holds entities needs `triplespace rebuild` for links of two graphs to one page. Still not built of §4: the form of `override` that suppresses a mirrored link or badge. Chapter text: 06 §4.5; 05 §1.5; 18 §3.5, §2.3 (`action-api.toml`).
+
+Replaced text: 18 §3.5; 06 §4.5.

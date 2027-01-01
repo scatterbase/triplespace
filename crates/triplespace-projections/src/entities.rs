@@ -206,8 +206,8 @@ pub(crate) struct Fused {
     pub(crate) canon: BTreeMap<String, String>,
 }
 
-/// The canon for `contributions` on `tenant`: the canonical member of each property and
-/// entity value they name that is a non-canonical member of a cluster, the tenant's or,
+/// The canon for `contributions` on `tenant`: the canonical member of each property, entity
+/// value and badge they name that is a non-canonical member of a cluster, the tenant's or,
 /// where the tenant has none of its own for an ID, the shared one.
 pub(crate) async fn canon_for<C: Partitions>(
     client: &C,
@@ -226,6 +226,13 @@ pub(crate) async fn canon_for<C: Partitions>(
             std::iter::once(snak.property.as_str().to_string()).chain(value)
         })
         .collect();
+    // Badges are compared only where two graphs may give one link some (0026 §4, A23).
+    if contributions.len() > 1 {
+        let links = contributions
+            .iter()
+            .flat_map(|c| c.entity.sitelinks.values());
+        ids.extend(links.flat_map(|l| l.badges.iter().map(ToString::to_string)));
+    }
     ids.sort();
     ids.dedup();
     client.canonical_map(tenant, &ids).await
