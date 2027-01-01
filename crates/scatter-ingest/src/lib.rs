@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adopt;
+mod adopt_again;
 pub mod batch;
 pub mod bootstrap;
 pub mod compact;
@@ -41,6 +42,7 @@ pub mod sync;
 pub mod write;
 
 pub use adopt::{Adoption, AdoptionOutcome, Floors};
+pub use adopt_again::SourceIds;
 pub use batch::{BatchOutcome, run_batch, run_batch_in};
 pub use bootstrap::{Prepare, Prepared, Warm, run_bootstrap};
 pub use follow::{

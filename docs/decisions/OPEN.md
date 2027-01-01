@@ -45,6 +45,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0008 A60](0008-namespaces-and-document-pages.md#a60-an-import-tells-a-revision-by-its-second-and-by-that-alone-where-its-text-was-erased) | 2026-12-30 | An import tells a revision by its second, and by that alone where its text was erased |
 | [0009 A17](0009-keyed-entity-types-and-domain.md#a17-only-same-as-with-a-keyword-or-notation-is-refused) | 2026-11-20 | Only `same-as` with a keyword or notation is refused |
 | [0009 A19](0009-keyed-entity-types-and-domain.md#a19-the-lock-of-the-instances-log-is-what-a-surrogate-is-given-under) | 2026-12-31 | The lock of the instance's `log` is what a surrogate is given under |
+| [0009 A21](0009-keyed-entity-types-and-domain.md#a21-the-refusal-is-invalid-entity-id-before-any-other) | 2027-01-01 | The refusal is `invalid-entity-id`, before any other |
 | [0010 A49](0010-site-ui.md#a49-the-compare-form-and-the-diff-views-the-calls-made-building-them) | 2026-11-04 | The compare form and the diff views: the calls made building them |
 | [0010 A50](0010-site-ui.md#a50-a-document-pages-tabs-its-about-panel-and-its-format-selector-the-calls-made-building-them) | 2026-11-05 | A document page's tabs, its About panel and its Format selector: the calls made building them |
 | [0010 A53](0010-site-ui.md#a53-name-tombstones-and-renameuser-the-calls-made-building-them) | 2026-11-07 | Name tombstones and `renameuser`: the calls made building them |
@@ -101,6 +102,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A137](0013-postgres-storage.md#a137-the-database-settles-one-time-for-each-transaction-after-the-newest-record-and-not-past-its-own-clock) | 2026-12-31 | The database settles one time for each transaction, after the newest record and not past its own clock |
 | [0013 A138](0013-postgres-storage.md#a138-a-partition-is-made-beside-those-that-read-the-log-and-write-to-it) | 2026-12-31 | A partition is made beside those that read the log and write to it |
 | [0013 A139](0013-postgres-storage.md#a139-every-private-partition-is-hidden-not-the-accounts-alone) | 2027-01-01 | Every private partition is hidden, not the accounts alone |
+| [0013 A141](0013-postgres-storage.md#a141-the-tables-there-are-get-the-trigger-with-the-appends-held-back) | 2027-01-01 | The tables there are get the trigger with the appends held back |
 | [0014 A36](0014-caches-and-search.md#a36-every-public-answer-carries-its-tenants-tag-and-the-pages-it-lists) | 2026-12-08 | Every public answer carries its tenant's tag, and the pages it lists |
 | [0014 A38](0014-caches-and-search.md#a38-how-l0-learns-of-a-change) | 2026-12-08 | How L0 learns of a change |
 | [0014 A39](0014-caches-and-search.md#a39-the-l0-epoch) | 2026-12-08 | The L0 epoch |
@@ -175,6 +177,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0032 A26](0032-sparql-update-stream.md#a26-a-hidden-entity-leaves-the-stream-before-the-restriction-is-answered-with-what-held-something-of-it) | 2026-12-29 | A hidden entity leaves the stream before the restriction is answered, with what held something of it |
 | [0032 A27](0032-sparql-update-stream.md#a27-the-stream-is-read-through-a-tenants-own-list-of-hosts) | 2027-01-01 | The stream is read through a tenant's own list of hosts |
 | [0032 A28](0032-sparql-update-stream.md#a28-the-stream-is-read-through-a-tenants-own-site-aliases) | 2027-01-01 | The stream is read through a tenant's own site aliases |
+| [0032 A29](0032-sparql-update-stream.md#a29-an-epoch-is-numbered-by-the-clock) | 2027-01-01 | An epoch is numbered by the clock |
 | [0033 A25](0033-backend-stack.md#a25-tls-to-postgres-when-the-url-says-sslmoderequire) | 2026-10-31 | TLS to Postgres when the URL says `sslmode=require` |
 | [0033 A28](0033-backend-stack.md#a28-dependabot-keeps-dependency-versions-current) | 2026-11-09 | Dependabot keeps dependency versions current |
 | [0033 A30](0033-backend-stack.md#a30-dependabot-ignores-a-major-release-that-cannot-be-taken-yet) | 2026-11-10 | Dependabot ignores a major release that cannot be taken yet |
@@ -189,11 +192,13 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0035 A17](0035-adopting-a-wikibase.md#a17-an-adoption-run-again-writes-nothing-back-that-was-erased-here) | 2026-12-30 | An adoption run again writes nothing back that was erased here |
 | [0035 A18](0035-adopting-a-wikibase.md#a18-an-erased-thread-is-known-as-a-jobs-by-the-time-between-the-jobs-start-and-its-end) | 2026-12-31 | An erased thread is known as a job's by the time between the job's start and its end |
 | [0035 A19](0035-adopting-a-wikibase.md#a19-an-adopted-entitys-modified-is-its-revisions-own-time) | 2026-12-31 | An adopted entity's `modified` is its revision's own time |
+| [0035 A21](0035-adopting-a-wikibase.md#a21-what-the-checks-of-an-adoption-run-again-look-at) | 2027-01-01 | What the checks of an adoption run again look at |
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
 | [0039 A26](0039-files-and-media.md#a26-an-erased-tenants-blob-scope-goes-whole) | 2026-12-19 | An erased tenant's blob scope goes whole |
 | [0039 A27](0039-files-and-media.md#a27-a-public-export-carries-no-bytes-and-withholds-file-versions-as-the-public-sees-them) | 2026-12-19 | A public export carries no bytes and withholds file versions as the public sees them |
 | [0039 A28](0039-files-and-media.md#a28-hiding-or-erasing-a-version-queues-all-of-its-tags) | 2026-12-23 | Hiding or erasing a version queues all of its tags |
+| [0039 A29](0039-files-and-media.md#a29-an-erased-tenants-scope-is-queued-and-a-new-use-of-its-slug-waits-for-it) | 2027-01-01 | An erased tenant's scope is queued, and a new use of its slug waits for it |
 | [0040 A11](0040-instance-prerogatives.md#a11-one-instanceact-event-and-acts-opened-on-the-unit-of-work) | 2026-12-13 | One `instance/act` event, and acts opened on the unit of work |
 | [0040 A13](0040-instance-prerogatives.md#a13-a-tenants-surrogates-are-its-actors-and-strict-names-needs-the-instance-key) | 2026-12-14 | A tenant's surrogates are its actors, and strict names needs the instance key |
 | [0040 A15](0040-instance-prerogatives.md#a15-what-a-public-export-shows-of-an-authority) | 2026-12-28 | What a public export shows of an authority |
@@ -267,6 +272,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0103 A19](0103-export-transfer-and-backup.md#a19-an-export-is-held-to-the-logs-root-and-a-restore-freezes-what-was-frozen) | 2026-12-27 | An export is held to the log's root, and a restore freezes what was frozen |
 | [0103 A22](0103-export-transfer-and-backup.md#a22-a-bundle-says-how-often-each-partition-was-signed) | 2026-12-27 | A bundle says how often each partition was signed |
 | [0103 A24](0103-export-transfer-and-backup.md#a24-a-backup-is-on-the-disk-when-it-says-it-is-whole-and-is-not-restored-short-of-records-unasked) | 2026-12-31 | A backup is on the disk when it says it is whole, and is not restored short of records unasked |
+| [0103 A25](0103-export-transfer-and-backup.md#a25-the-numbers-others-remember-go-on-from-the-restores-time-and-a-stream-that-was-on-is-filled) | 2027-01-01 | The numbers others remember go on from the restore's time, and a stream that was on is filled |
 | [0104 A21](0104-batches-and-the-job-runner.md#a21-a-revert-puts-back-no-hidden-text-or-state) | 2026-12-30 | A revert puts back no hidden text or state |
 | [0104 A22](0104-batches-and-the-job-runner.md#a22-a-revert-deletes-an-entity-only-where-the-job-created-it) | 2026-12-30 | A revert deletes an entity only where the job created it |
 | [0104 A23](0104-batches-and-the-job-runner.md#a23-a-reverts-edits-need-edit-and-a-key-moves-nothing-back-that-its-grants-do-not-cover) | 2026-12-30 | A revert's edits need `edit`, and a key moves nothing back that its grants do not cover |
@@ -282,6 +288,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0111 A2](0111-creating-a-tenant-by-request.md#a2-calls-made-building-the-requests-api-page-and-invitation) | 2026-11-16 | Calls made building the requests' API, page and invitation |
 | [0111 A3](0111-creating-a-tenant-by-request.md#a3-calls-made-building-freezing-deleting-and-the-primary-roles-acceptance) | 2026-11-16 | Calls made building freezing, deleting and the primary role's acceptance |
 | [0111 A5](0111-creating-a-tenant-by-request.md#a5-erasing-a-tenant-does-not-hold-up-the-others) | 2026-12-31 | Erasing a tenant does not hold up the others |
+| [0111 A7](0111-creating-a-tenant-by-request.md#a7-calls-made-building-the-rule-that-an-address-is-used-once) | 2027-01-01 | Calls made building the rule that an address is used once |
 | [0114 A2](0114-badges.md#a2-badges-drawn-everywhere-the-site-names-an-entity) | 2026-11-22 | Badges drawn everywhere the site names an entity |
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0115 A10](0115-publishing-the-shared-crates.md#a10-a-crate-that-waits-on-a-new-crates-publication-is-not-checked-against-oldest-versions) | 2026-12-29 | A crate that waits on a new crate's publication is not checked against oldest versions |
@@ -306,6 +313,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A15](0119-the-shared-cache-in-valkey.md#a15-an-erasure-that-reaches-a-page-queues-the-suggestion-lists-tag-too) | 2026-12-29 | An erasure that reaches a page queues the suggestion lists' tag too |
 | [0119 A16](0119-the-shared-cache-in-valkey.md#a16-a-read-restriction-reaches-the-suggestion-lists-by-the-l0-epoch-and-their-tag) | 2026-12-29 | A read restriction reaches the suggestion lists, by the L0 epoch and their tag |
 | [0119 A17](0119-the-shared-cache-in-valkey.md#a17-an-erasure-moves-the-epoch-in-a-suggestion-lists-key) | 2026-12-29 | An erasure moves the epoch in a suggestion list's key |
+| [0119 A18](0119-the-shared-cache-in-valkey.md#a18-the-cache-epoch-moves-to-the-clock-at-every-rebuild) | 2027-01-01 | The cache epoch moves to the clock at every rebuild |
 | [0122 A3](0122-credential-registries.md#a3-a-random-name-is-drawn-when-the-account-is-made) | 2026-12-17 | A random name is drawn when the account is made |
 | [0122 A12](0122-credential-registries.md#a12-what-the-server-checks-before-it-serves-a-stored-credential) | 2026-12-18 | What the server checks before it serves a stored credential |
 | [0122 A20](0122-credential-registries.md#a20-an-award-is-a-create-under-its-requests-id-and-the-documents-the-registry-builds) | 2026-12-18 | An award is a create under its request's ID, and the documents the registry builds |
@@ -380,6 +388,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A79](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a79-an-open-stream-keeps-the-address-it-was-asked-from-and-an-unread-count-reads-on-past-what-is-withheld) | 2026-12-30 | An open stream keeps the address it was asked from, and an unread count reads on past what is withheld |
 | [0126 A80](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a80-a-stored-entry-is-given-only-while-something-public-names-it-and-what-takes-two-locks-takes-them-in-one-order) | 2026-12-30 | A stored entry is given only while something public names it, and what takes two locks takes them in one order |
 | [0126 A82](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a82-an-erasure-takes-the-right-to-compose-its-partition) | 2026-12-31 | An erasure takes the right to compose its partition |
+| [0126 A84](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a84-how-it-is-kept-where-an-erased-thing-stood-and-what-is-not-known-of-older-erasures) | 2027-01-01 | How it is kept where an erased thing stood, and what is not known of older erasures |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |

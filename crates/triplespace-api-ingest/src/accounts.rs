@@ -330,6 +330,16 @@ async fn create_named(
         .await
         .map_err(|e| CreateError::Store(e.to_string()))?
         .ok_or_else(|| CreateError::Store(format!("tenant `{tenant}` is not registered")))?;
+    let actors = store
+        .partition(cx, tenant, "actors")
+        .await
+        .map_err(store_error)?
+        .ok_or_else(|| CreateError::Store(format!("`{tenant}` has no actors partition")))?;
+    // The ID is drawn under the lock its record is written under (0035 §4, A20).
+    store
+        .lock_partition(cx, actors)
+        .await
+        .map_err(store_error)?;
     let id = store
         .next_id(cx, tenant, &Sequence::User)
         .await
@@ -341,11 +351,6 @@ async fn create_named(
         .map_err(|e| CreateError::Store(format!("actor record: {e}")))?;
     let key_text = key.to_string();
     let attested = performer.unwrap_or(&key_text);
-    let actors = store
-        .partition(cx, tenant, "actors")
-        .await
-        .map_err(store_error)?
-        .ok_or_else(|| CreateError::Store(format!("`{tenant}` has no actors partition")))?;
     let mut d = draft(
         payload::ACTOR,
         &key_text,

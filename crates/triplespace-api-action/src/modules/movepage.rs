@@ -314,6 +314,19 @@ async fn check(
     })
 }
 
+/// The page ID of the redirect a move leaves, drawn under the lock its records are written
+/// under (0035 §4, A20).
+async fn redirect_id(
+    store: &triplespace_api_ingest::PgIngest,
+    cx: &mut triplespace_projections::PgCx,
+    tenant: &str,
+) -> Result<u64, IngestError> {
+    if let Some(pages) = store.partition(cx, tenant, "pages").await? {
+        store.lock_partition(cx, pages).await?;
+    }
+    store.next_id(cx, tenant, &Sequence::Page).await
+}
+
 /// The refusal for a source the caller may not know of.
 fn moderation_missing(ctx: &Ctx) -> ApiError {
     match ctx.params.get("fromid") {
@@ -502,7 +515,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         let leaves_redirect =
             !noredirect && takes_redirect(&site.namespaces, step.page.ns, &step.page.title);
         let redirect_id = if leaves_redirect {
-            match store.next_id(&mut cx, &tenant, &Sequence::Page).await {
+            match redirect_id(store, &mut cx, &tenant).await {
                 Ok(id) => Some(id),
                 Err(e) => {
                     let _ = store.rollback(cx).await;

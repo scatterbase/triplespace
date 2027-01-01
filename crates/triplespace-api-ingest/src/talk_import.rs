@@ -86,9 +86,27 @@ pub enum TalkOutcome {
         fallbacks: Vec<&'static str>,
     },
     /// Already converted by an earlier run.
-    Present,
+    Present {
+        /// Whether the source has a later revision of it than the one converted.
+        went_on: bool,
+    },
     /// Not converted, and why.
     Deferred(String),
+}
+
+impl TalkOutcome {
+    /// A page converted from the revision its threads say, of which the source has `current`
+    /// now.
+    fn present(converted: Option<u64>, current: u64) -> Self {
+        Self::Present {
+            went_on: converted.is_some_and(|revision| revision < current),
+        }
+    }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// The counts of a run.
@@ -98,6 +116,10 @@ pub struct TalkCounts {
     pub pages: u64,
     /// Pages already present.
     pub present: u64,
+    /// Those of them with a later revision than the one that was converted: what was said on
+    /// the source since is not here, as no page is converted twice.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub went_on: u64,
     /// Threads created.
     pub threads: u64,
     /// Records written.
@@ -124,7 +146,10 @@ impl TalkCounts {
                     *self.fallbacks.entry((*why).to_string()).or_default() += 1;
                 }
             }
-            TalkOutcome::Present => self.present += 1,
+            TalkOutcome::Present { went_on } => {
+                self.present += 1;
+                self.went_on += u64::from(*went_on);
+            }
             TalkOutcome::Deferred(why) => *self.deferred.entry(why.clone()).or_default() += 1,
         }
     }
@@ -633,8 +658,9 @@ async fn convert_page(
     if let Home::Here(home) = &home {
         let (kind, id) = target_columns(home);
         let homed = queries::threads::on_target(cx, ctx.tenant, kind, &id).await?;
-        if already_converted(store, cx, ctx.tenant, homed, title, None).await? {
-            return Ok(TalkOutcome::Present);
+        let found = already_converted(store, cx, ctx.tenant, homed, title, None, current.id);
+        if let Some(present) = found.await? {
+            return Ok(present);
         }
     }
 
@@ -692,8 +718,9 @@ async fn convert_page(
     };
     let (kind, id) = target_columns(&home);
     let homed = queries::threads::on_target(cx, ctx.tenant, kind, &id).await?;
-    if already_converted(store, cx, ctx.tenant, homed, title, None).await? {
-        return Ok(TalkOutcome::Present);
+    let found = already_converted(store, cx, ctx.tenant, homed, title, None, current.id);
+    if let Some(present) = found.await? {
+        return Ok(present);
     }
     // Threads leave their home: one is moved, and a user whose name was erased has none
     // that the title leads to. The page was converted all the same, and is not written a
@@ -708,12 +735,13 @@ async fn convert_page(
         .collect();
     let moved = queries::threads::of_comments(cx, ctx.tenant, &names).await?;
     for made in made_of(store, cx, ctx.tenant, moved, title).await? {
+        let present = || TalkOutcome::present(made.revision, current.id);
         if made.home == home {
-            return Ok(TalkOutcome::Present);
+            return Ok(present());
         }
         if let (Target::Page(_), Target::Page(_)) = (&home, &made.home) {
             if queries::threads::stands(cx, ctx.tenant, made.thread).await? {
-                return Ok(TalkOutcome::Present);
+                return Ok(present());
             }
             // The page was deleted with it, and is no page to an import (0126 A77): the
             // discussion comes with the new one, but not where that would write an erased
@@ -727,8 +755,10 @@ async fn convert_page(
     }
     if matches!(&home, Target::Actor(key) if key.as_str().starts_with("actor:")) {
         let nameless = queries::threads::on_nameless(cx, ctx.tenant, kind).await?;
-        if already_converted(store, cx, ctx.tenant, nameless, title, Some(ctx.source)).await? {
-            return Ok(TalkOutcome::Present);
+        let from = Some(ctx.source);
+        let found = already_converted(store, cx, ctx.tenant, nameless, title, from, current.id);
+        if let Some(present) = found.await? {
+            return Ok(present);
         }
     }
     // An adoption is run again to complete one, and what was erased here is not among what
@@ -852,7 +882,10 @@ pub async fn convert_all(
                 continue;
             }
         };
-        if matches!(outcome, TalkOutcome::Deferred(_) | TalkOutcome::Present) {
+        if matches!(
+            outcome,
+            TalkOutcome::Deferred(_) | TalkOutcome::Present { .. }
+        ) {
             // Nothing is to be written, a surrogate minted to look for the page's home
             // among it.
             let _ = Backend::rollback(store, cx).await;
@@ -960,6 +993,8 @@ struct Made {
     thread: i64,
     /// Where it was made, which a move since does not change.
     home: Target,
+    /// The source's revision it was made of.
+    revision: Option<u64>,
     /// Whether a record of it lost its content or its text to an erasure.
     erased: bool,
 }
@@ -980,7 +1015,7 @@ async fn made_of(
     for thread in threads {
         let records =
             scatter_log_postgres::log::read_by_key(cx, partition, &thread.to_string()).await?;
-        let (mut home, mut erased) = (None, false);
+        let (mut made, mut erased) = (None, false);
         for (k, (_, record)) in records.iter().enumerate() {
             let Some(rec) = read_record(record).map_err(TalkError::Record)? else {
                 erased = true;
@@ -995,12 +1030,13 @@ async fn made_of(
                 } = rec.op
                 && from.page.as_deref() == Some(title)
             {
-                home = Some(target);
+                made = Some((target, from.revision));
             }
         }
-        out.extend(home.map(|home| Made {
+        out.extend(made.map(|(home, revision)| Made {
             thread,
             home,
+            revision,
             erased,
         }));
     }
@@ -1009,7 +1045,8 @@ async fn made_of(
 
 /// Whether one of `threads` says it was imported from this talk page: the
 /// `imported_from.page` of its `create` record (0090 §8), which an erasure of the thread's
-/// other parts leaves; and, where a `repository` is given, from there.
+/// other parts leaves; and, where a `repository` is given, from there. Its page is then
+/// [`TalkOutcome::Present`], `current` being the revision the source has of it now.
 async fn already_converted(
     store: &PgIngest,
     cx: &mut PgCx,
@@ -1017,9 +1054,10 @@ async fn already_converted(
     threads: Vec<i64>,
     title: &str,
     repository: Option<&str>,
-) -> Result<bool, TalkError> {
+    current: u64,
+) -> Result<Option<TalkOutcome>, TalkError> {
     let Some(partition) = store.partition(cx, tenant, "pages").await? else {
-        return Ok(false);
+        return Ok(None);
     };
     for thread in threads {
         let records =
@@ -1035,10 +1073,10 @@ async fn already_converted(
             && from.page.as_deref() == Some(title)
             && repository.is_none_or(|r| from.repository.as_deref() == Some(r))
         {
-            return Ok(true);
+            return Ok(Some(TalkOutcome::present(from.revision, current)));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// Whether wikitext is a redirect: `#REDIRECT [[…]]`, in any case, with leading space.

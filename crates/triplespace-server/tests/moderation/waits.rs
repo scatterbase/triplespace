@@ -43,7 +43,7 @@ pub(super) async fn waiting(db: &tokio_postgres::Client, n: i64) {
 
 /// Runs `first` until it waits for what `lock` locks, then `second` until it waits too, and
 /// then lets go. Each asserts what it is answered.
-async fn crossed(
+pub(super) async fn crossed(
     database: &str,
     lock: String,
     first: impl Future<Output = ()> + Send + 'static,
@@ -92,7 +92,7 @@ async fn a_page(name: &str) -> (String, Client, String, Vec<(u64, (u64, u64))>) 
 }
 
 /// The form of a move of `from` to `to`.
-fn goes(from: &str, to: &str, token: &str) -> String {
+pub(super) fn goes(from: &str, to: &str, token: &str) -> String {
     format!("action=move&from={from}&to={to}&token={}", enc(token))
 }
 

@@ -62,7 +62,7 @@ pub async fn remove_acl(db: &Client, tenant: &str, target: &str) {
 /// string per row, by the query that reads them, so a rebuild can be compared with what
 /// the erasure wrote (01 §5.3).
 pub async fn views(database: &str, tenant: &str) -> Vec<(&'static str, Vec<String>)> {
-    const QUERIES: [&str; 23] = [
+    const QUERIES: [&str; 24] = [
         "SELECT p.name || (to_jsonb(a) - 'tenant' - 'partition')::text
          FROM view.activity a JOIN log.partition p USING (partition)
          WHERE a.tenant = $1 ORDER BY 1",
@@ -106,6 +106,7 @@ pub async fn views(database: &str, tenant: &str) -> Vec<(&'static str, Vec<Strin
         "SELECT row(t.*)::text FROM view.file t WHERE tenant = $1 ORDER BY 1",
         "SELECT row(t.*)::text FROM view.file_version t WHERE tenant = $1 ORDER BY 1",
         "SELECT row(t.*)::text FROM view.blob t WHERE scope = $1 ORDER BY 1",
+        "SELECT row(t.*)::text FROM view.gone t WHERE tenant = $1 ORDER BY 1",
     ];
     let db = connected(database).await;
     let mut out = Vec::new();

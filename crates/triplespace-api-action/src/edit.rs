@@ -530,14 +530,19 @@ pub async fn commit(
             }
             Err(IngestError::Invalid(problems)) => {
                 let _ = store.rollback(cx).await;
-                return Err(ApiError::new(
-                    "modification-failed",
-                    problems
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join("; "),
-                ));
+                let named = problems
+                    .iter()
+                    .find_map(crate::modules::entities::not_an_entity);
+                return Err(named.unwrap_or_else(|| {
+                    ApiError::new(
+                        "modification-failed",
+                        problems
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    )
+                }));
             }
             Err(e) => {
                 let _ = store.rollback(cx).await;

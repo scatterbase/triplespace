@@ -100,6 +100,7 @@ async fn setup(name: &str) -> Option<(String, PathBuf)> {
         operator: None,
         auth_base: Some(format!("https://{AUTH}")),
         owner_login_of: None,
+        new_use: false,
     }))
     .await
     .expect("tenant create");

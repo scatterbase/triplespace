@@ -45,6 +45,7 @@ scatter-keyed.workspace = true
 getrandom.workspace = true
 ed25519-dalek.workspace = true
 triplespace-upstream.workspace = true
+url.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "sync", "macros"] }
 
 [dev-dependencies]

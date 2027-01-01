@@ -85,14 +85,28 @@ pub fn author(contributor: Contributor, issuer: &str) -> Author {
     }
 }
 
-/// Reads a dump page as document page revisions.
-#[must_use]
-pub fn read_page(page: &Page, issuer: &str, current_only: bool) -> PageRead {
+/// A dump page that the adoption brings, by its namespace and the model of its newest
+/// revision.
+struct Accepted {
+    ns: i32,
+    model: String,
+    /// It is an Interface page, whose revisions are all of that model.
+    interface: bool,
+}
+
+/// Whether the adoption brings a dump page, by its namespace and its models alone; what
+/// became of it where it does not.
+fn accepted(page: &Page) -> Result<Accepted, PageRead> {
     let Ok(ns) = i32::try_from(page.header.ns) else {
-        return PageRead::Deferred(format!("namespace {} is out of range", page.header.ns));
+        return Err(PageRead::Deferred(format!(
+            "namespace {} is out of range",
+            page.header.ns
+        )));
     };
     let Some(namespace) = Namespaces::embedded().get(ns) else {
-        return PageRead::Deferred(format!("namespace {ns} is not registered here"));
+        return Err(PageRead::Deferred(format!(
+            "namespace {ns} is not registered here"
+        )));
     };
     let model = page
         .revisions
@@ -100,15 +114,18 @@ pub fn read_page(page: &Page, issuer: &str, current_only: bool) -> PageRead {
         .and_then(|r| r.model.clone())
         .unwrap_or_else(|| namespace.new_page_model(&page.header.title));
     if namespace.kind != scatter_titles::Kind::Pages {
-        return PageRead::Deferred(format!("`{}` holds no pages here", namespace.canonical));
+        return Err(PageRead::Deferred(format!(
+            "`{}` holds no pages here",
+            namespace.canonical
+        )));
     }
     let interface = ns == scatter_titles::INTERFACE;
     if interface && let Some(why) = not_a_message(page, &model) {
-        return PageRead::Ignored(why);
+        return Err(PageRead::Ignored(why));
     }
     let model = if interface { "text".to_string() } else { model };
     if !namespace.allows_model(&model) {
-        return PageRead::Deferred(format!(
+        return Err(PageRead::Deferred(format!(
             "`{}` pages are not `{model}` here{}",
             namespace.canonical,
             if namespace.default_model.as_deref() == Some("triplespace-talk") {
@@ -116,8 +133,33 @@ pub fn read_page(page: &Page, issuer: &str, current_only: bool) -> PageRead {
             } else {
                 ""
             }
-        ));
+        )));
     }
+    Ok(Accepted {
+        ns,
+        model,
+        interface,
+    })
+}
+
+/// Whether the adoption brings a dump page that is no entity's, so that its page ID and
+/// its revision IDs are ones the adoption writes (0035 §4).
+#[must_use]
+pub fn is_brought(page: &Page) -> bool {
+    accepted(page).is_ok()
+}
+
+/// Reads a dump page as document page revisions.
+#[must_use]
+pub fn read_page(page: &Page, issuer: &str, current_only: bool) -> PageRead {
+    let Accepted {
+        ns,
+        model,
+        interface,
+    } = match accepted(page) {
+        Ok(accepted) => accepted,
+        Err(why) => return why,
+    };
     let title = if ns == 0 {
         page.header.title.clone()
     } else {

@@ -49,8 +49,12 @@ Rules for every host:
 
 - **No two may be the same.** The CLI refuses a wiki whose host is already another wiki's, the
   farm's or the auth host's.
+- **An address is used once.** The host and the slug of a wiki that was deleted stay used. To
+  give either to a new wiki, say so when you create it: see
+  [Using an address again](#using-an-address-again).
 - **The port is part of the host.** In production, use the default HTTPS port and leave it out of
-  every base URL.
+  every base URL. `https://a.example:443` counts as both `https://a.example` and
+  `http://a.example:443`, so no other wiki can have either.
 - **Only the exact host is served.** `www.wiki.example.org` is not `wiki.example.org`. The server
   answers any host it does not know with `421 Misdirected Request`, so redirect alternative names
   at the proxy (step 3).
@@ -423,7 +427,9 @@ from a timer.
 On `Special:Tenants`, **Create a wiki** takes the slug, the base URL, the name, the owner's
 account name, and a reason. Set up the wiki's DNS and proxy first (steps 2 and 3): the page does
 not check them. Below the form, **Requests** shows each request's state: pending, created, or
-refused with the reason, such as a slug or host already taken.
+refused with the reason, such as a slug or host already taken. Tick **This is
+a new use of an address that another wiki had** only when it is one; see
+[Using an address again](#using-an-address-again).
 
 **The owner's sign-in.** Tick **The owner signs in with my login** to make yourself the new
 wiki's owner with the login you already have. Otherwise, once the wiki is created, press
@@ -480,14 +486,47 @@ wikis, with the button on the wiki's row:
   `meta=siteinfo`. **Unfreeze** undoes it.
 - **Delete** freezes the wiki and erases it after a grace period, 90 days unless the instance
   says otherwise. The row shows the date. **Cancel deletion** makes the wiki active again any
-  time before then. Once erased, its data is gone from the database, and its host is free for
-  a new wiki; remove its DNS record and proxy entry yourself. To change the grace period:
+  time before then. Once erased, its data is gone from the database; remove its DNS record and
+  proxy entry yourself. Its slug and host stay used (below). To change the grace period:
 
   ```sh
   triplespace settings set --instance tenants.delete_grace_days 30
   ```
 
 - The primary wiki cannot be frozen or deleted until another wiki has taken the primary role.
+
+### Using an address again
+
+A wiki's slug and its host are each used once. A new wiki with the slug or the host of one that
+was erased is refused with `ts-address-used`, and the refusal says which wiki had it and when it
+was erased. This protects anyone who still has links to the first wiki, or who keeps its signed
+checkpoints, from taking the second for the same wiki.
+
+If you do mean to use the address again, declare it:
+
+- at a terminal, add `--new-use` to `triplespace tenant create`. `triplespace tenant setup`
+  tells you that the address was used and asks;
+- on `Special:Tenants`, tick **This is a new use of an address that another wiki had**;
+- in the REST API, send `"new_use": true`.
+
+```sh
+triplespace tenant create --tenant alpha --base https://alpha.example.net \
+    --name "Alpha" --owner-name Bob --owner-password-file bob.pw --new-use
+```
+
+The new wiki starts from nothing: items, pages, revisions and accounts are numbered from 1
+again, so `https://alpha.example.net/entity/Q1` will be another thing than it was. Its checkpoints
+are signed under names of their own, `alpha.example.net/use/2/log/…`. The declaration covers the
+wikis erased until then: if the new wiki is erased too, a third needs its own. Declaring a new
+use of an address that no wiki had is refused, since the address is then probably mistyped.
+
+**The slug waits for the old wiki's files.** If the erased wiki had files or exports, a new wiki
+can have its slug only once they are deleted. The running server does that, within a few
+minutes of the erasure; the first time after an upgrade it also looks for the files of wikis
+erased before. Until then the request stays pending, and `triplespace provision` prints
+`waits` with the reason. `tenant create` says that the request is filed and ends: the
+provisioner creates the wiki later, and you give its owner a password with
+`triplespace password set`. A wiki with another slug on the old host does not wait.
 
 **Handing over the primary role.** An owner of the primary wiki offers the role to another
 wiki under **Offer the primary role** on `Special:Tenants` at the farm base. The offer stays open

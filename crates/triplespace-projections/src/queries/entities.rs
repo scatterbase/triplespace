@@ -11,7 +11,7 @@ use scatter_log_postgres::PgClient;
 use scatter_wikibase_changeset::Retention;
 use tokio_postgres::Error;
 
-use crate::acl_read::{Hidden, held_in};
+use crate::acl_read::{Former, Hidden, former_type, held_in, taken_from};
 use crate::activity::visibility;
 use crate::common::{describe, parse_surrogate_key, surrogate_key};
 use crate::revision_state::decode;
@@ -34,7 +34,8 @@ pub fn graph_filter(id: &str, graphs: &str) -> String {
 /// The condition that a row of `view.entity` under `alias` is one this viewer may read,
 /// short of the tenant's and the entity namespaces' own restrictions, which empty the
 /// list before it is asked ([`Hidden::every_entity`]): it is not deleted, not hidden by
-/// ID or set, not of a hidden type, and held by no hidden graph. `ids`, `types` and
+/// ID or set, not of a hidden type nor what is left of an entity of one
+/// ([`crate::acl_read::Former`]), and held by no hidden graph. `ids`, `types` and
 /// `graphs` name the parameters that carry [`Hidden::entity_ids`],
 /// [`Hidden::entity_types`] and [`Hidden::graph_list`]; the tenant is `$1`.
 // implements 0056 §8 (A31)
@@ -42,7 +43,9 @@ pub fn graph_filter(id: &str, graphs: &str) -> String {
 pub fn readable(alias: &str, ids: &str, types: &str, graphs: &str) -> String {
     format!(
         "NOT {alias}.deleted AND NOT ({alias}.id = ANY({ids})) \
-         AND NOT ({alias}.type = ANY({types})) AND {}",
+         AND NOT ({alias}.type = ANY({types}) \
+                  OR (cardinality({types}::text[]) > 0 AND ({}) = ANY({types}))) AND {}",
+        former_type(&format!("{alias}.id"), "$1"),
         graph_filter(&format!("{alias}.id"), graphs)
     )
 }
@@ -639,6 +642,8 @@ pub struct Labelled {
     /// Its label, `(language, text)`, in the first language of the chain that has one:
     /// its own before its cluster's.
     pub label: Option<(String, String)>,
+    /// What it was before an erasure.
+    pub former: Former,
 }
 
 /// Those of `ids` the instance holds, each with how it is held and its label in the first
@@ -657,11 +662,12 @@ pub async fn labelled<C: PgClient>(
 ) -> Result<Vec<Labelled>, Error> {
     let rows = client
         .query(
-            "SELECT a.id, e.tenant = '' AS shared,
+            &format!(
+                "SELECT a.id, e.tenant = '' AS shared,
                     ARRAY(SELECT s.graph FROM view.entity_source s
                           WHERE s.entity_id = a.id AND s.tenant IN ($1, '')) AS graphs,
                     e.type,
-                    t.lang, t.text
+                    t.lang, t.text, ({}), ({})
              FROM unnest($2::text[]) AS a(id)
              JOIN LATERAL (
                SELECT x.tenant, x.cluster_id, x.canonical_id, x.type FROM view.entity x
@@ -680,6 +686,9 @@ pub async fn labelled<C: PgClient>(
                ORDER BY array_position($3, x.lang), (x.entity_id = a.id) DESC,
                         (x.entity_id = e.canonical_id) DESC, (x.tenant = $1) DESC, x.entity_id
                LIMIT 1) t ON true",
+                former_type("a.id", "$1"),
+                taken_from("a.id", "$1")
+            ),
             &[&tenant, &ids, &chain],
         )
         .await?;
@@ -693,6 +702,10 @@ pub async fn labelled<C: PgClient>(
             label: r
                 .get::<_, Option<String>>(4)
                 .zip(r.get::<_, Option<String>>(5)),
+            former: Former {
+                entity_type: r.get(6),
+                graphs: r.get(7),
+            },
         })
         .collect())
 }

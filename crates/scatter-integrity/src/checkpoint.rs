@@ -38,7 +38,19 @@ pub fn host_of(base: &str) -> String {
 /// The origin line of a tenant partition: `{host}/log/{name}` (0006 §6; 0015 §5).
 #[must_use]
 pub fn tenant_origin(host: &str, partition_name: &str) -> String {
-    format!("{host}/log/{partition_name}")
+    tenant_origin_of_use(host, 1, partition_name)
+}
+
+/// The origin line of a partition of the tenant that is the `use_number`-th to have `host`
+/// (01 §4.2; 0006 A84): [`tenant_origin`] for the first, and
+/// `{host}/use/{n}/log/{name}` for each after it, so that two logs never have one name.
+#[must_use]
+pub fn tenant_origin_of_use(host: &str, use_number: u64, partition_name: &str) -> String {
+    if use_number <= 1 {
+        format!("{host}/log/{partition_name}")
+    } else {
+        format!("{host}/use/{use_number}/log/{partition_name}")
+    }
 }
 
 /// The origin line of an instance partition: `{farm host}/instance/log/{name}` (0046 §7).
@@ -199,6 +211,15 @@ mod tests {
         assert_eq!(
             tenant_origin("librarybase.org", "local"),
             "librarybase.org/log/local"
+        );
+        // 01 §4.2; 0006 A84: a host used again names its logs by the use.
+        assert_eq!(
+            tenant_origin_of_use("librarybase.org", 1, "local"),
+            tenant_origin("librarybase.org", "local")
+        );
+        assert_eq!(
+            tenant_origin_of_use("librarybase.org", 2, "source/wd"),
+            "librarybase.org/use/2/log/source/wd"
         );
         assert_eq!(
             instance_origin("scatter.example", "mirror/wikidata"),

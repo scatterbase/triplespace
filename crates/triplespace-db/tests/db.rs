@@ -1063,6 +1063,7 @@ async fn roles_hold_what_they_use_of_the_log() {
         "UPDATE log.segment_manifest SET signed_note = ''",
         "DELETE FROM log.segment_manifest",
         "TRUNCATE log.record",
+        "TRUNCATE log.record_0000000000000007",
         "ALTER TABLE log.record DISABLE TRIGGER append_only_update",
     ];
     for r in [
@@ -1109,6 +1110,74 @@ async fn roles_hold_what_they_use_of_the_log() {
             assert_eq!(as_role(r, sql).await, denied, "{r}: {sql}");
         }
     }
+}
+
+// 0013 §2, A138, A140; 03 §2.1, §2.4: the two ways of making a partition make the same record
+// table, with its indexes, its options and the triggers that refuse to rewrite it, and a table
+// a running server made with the function as it was gets the one it lacked.
+#[tokio::test]
+async fn both_ways_of_making_a_record_table_refuse_its_truncate() {
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    migrator().apply(&mut client).await.unwrap();
+    let segments = Segments::new(1).unwrap();
+    let info = PartitionInfo::compactable;
+    scatter_log_postgres::log::create_partition(&client, 7, segments, &info(7))
+        .await
+        .unwrap();
+    scatter_log_postgres::log::create_partition_via(
+        &client,
+        8,
+        segments,
+        &info(8),
+        triplespace_db::grants::CREATE_RECORD_TABLE,
+    )
+    .await
+    .unwrap();
+    let made = async |p: u64| -> Vec<Vec<String>> {
+        let table = format!("record_{p:016x}");
+        let mut out = Vec::new();
+        for sql in [
+            "SELECT pg_get_indexdef(indexrelid) FROM pg_index WHERE indrelid = $1::text::regclass ORDER BY 1",
+            "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid = $1::text::regclass ORDER BY 1",
+            "SELECT unnest(reloptions) FROM pg_class WHERE oid = $1::text::regclass ORDER BY 1",
+        ] {
+            let rows = client.query(sql, &[&format!("log.{table}")]).await.unwrap();
+            out.push(
+                rows.iter()
+                    .map(|r| r.get::<_, String>(0).replace(&table, "TABLE"))
+                    .collect(),
+            );
+        }
+        out
+    };
+    let table = made(7).await;
+    assert_eq!(table[1].len(), 3, "{:?}", table[1]);
+    assert_eq!(table, made(8).await);
+
+    let truncate = async |p: u64| {
+        client
+            .batch_execute(&format!("TRUNCATE log.record_{p:016x}"))
+            .await
+            .map_err(|e| e.code().unwrap().code().to_string())
+    };
+    for p in [7, 8] {
+        assert_eq!(truncate(p).await, Err("LOGAO".to_string()), "{p}");
+    }
+    client
+        .batch_execute("DROP TRIGGER append_only_truncate ON log.record_0000000000000008")
+        .await
+        .unwrap();
+    assert_eq!(truncate(8).await, Ok(()));
+    let migration = triplespace_db::MIGRATIONS
+        .iter()
+        .find(|m| m.name == "0109_record_table_truncate")
+        .unwrap();
+    client.batch_execute(migration.sql).await.unwrap();
+    assert_eq!(truncate(8).await, Err("LOGAO".to_string()));
+    assert_eq!(made(7).await, made(8).await);
 }
 
 // 0129 §1; 22 §1.2 rule 13; 0024 A32: the migration that states "one actor owns a signing

@@ -448,6 +448,7 @@ async fn tenant_requests_from_the_site() {
         "{done:?}"
     );
     let r = farm.page("/wiki/Special:Tenants").await;
+    assert!(!r.text.contains("⧼"), "a label is missing: {}", r.text);
     assert!(r.text.contains("Frozen: read-only"), "{}", r.text);
     assert!(r.text.contains("value=\"unfreeze\""), "{}", r.text);
 
@@ -508,6 +509,129 @@ async fn tenant_requests_from_the_site() {
     );
     let info = beta.api("action=query&meta=siteinfo").await;
     assert_eq!(info["query"]["general"]["readonly"], false, "{info}");
+
+    // 08 §1.1; 0111 A6: the address of a wiki that was erased is used. The form says so,
+    // unless its box declares a new use, which the request names by the erasure it follows.
+    triplespace_cli::settings::run(triplespace_cli::settings::Settings::Set(
+        triplespace_cli::settings::Set {
+            at: triplespace_cli::settings::Where {
+                key_file,
+                database,
+                tenant: None,
+                instance: true,
+            },
+            key: "tenants.delete_grace_days".into(),
+            value: "0".into(),
+            default: false,
+            lock: false,
+            tenancy: false,
+            summary: None,
+        },
+    ))
+    .await
+    .unwrap();
+    let r = farm.page("/wiki/Special:Tenants").await;
+    assert!(
+        r.text
+            .contains("name=\"new_use\" value=\"1\"><span class=\"cdx-checkbox__icon\">"),
+        "{}",
+        r.text
+    );
+    let mut issuers = Vec::new();
+    let mut made = Vec::new();
+    for (declared, refused) in [(false, false), (false, true), (true, false)] {
+        let token = farm.csrf().await;
+        let mut fields = vec![
+            ("token", token.as_str()),
+            ("slug", "gamma"),
+            ("base", "https://gamma.example"),
+            ("owner_name", "Carol"),
+        ];
+        if declared {
+            fields.push(("new_use", "1"));
+        }
+        let r = farm
+            .page_post("/w/index.php?title=Special:Tenants", &fields)
+            .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
+        let done = provisioner.pass().await.unwrap();
+        let listed = farm.rest("GET", "/tenancy/requests", None).await.body;
+        let filed = &listed["requests"][0];
+        assert_eq!(filed["new_use"].is_array(), declared, "{filed}");
+        if refused {
+            assert!(
+                matches!(&done[..], [(_, Outcome::Refused(c, _))] if c == "ts-address-used"),
+                "{done:?}"
+            );
+            let r = farm.page("/wiki/Special:Tenants").await;
+            assert!(
+                r.text
+                    .contains("ts-address-used: the slug `gamma` and the host"),
+                "{}",
+                r.text
+            );
+            continue;
+        }
+        let [(_, Outcome::Created(created))] = &done[..] else {
+            panic!("{done:?}");
+        };
+        // The same server answers for it, as the wiki it is.
+        let mut gamma = Client {
+            router: farm.router.clone(),
+            host: "gamma.example",
+            cookie: None,
+        };
+        let carol = gamma.api("action=query&list=users&ususers=Carol").await;
+        assert_eq!(carol["query"]["users"][0]["userid"], 1, "{carol}");
+        issuers.push(created.entry.issuer.clone());
+        made.push(filed["id"].as_u64().unwrap());
+        if !declared {
+            let token = farm.csrf().await;
+            farm.page_post(
+                "/w/index.php?title=Special:Tenants",
+                &[("token", &token), ("act", "delete"), ("slug", "gamma")],
+            )
+            .await;
+            let done = provisioner.pass().await.unwrap();
+            assert!(
+                matches!(&done[..], [_, (slug, Outcome::Erased)] if slug == "gamma"),
+                "{done:?}"
+            );
+        }
+        // 0111 §5: an invitation is to own the wiki that the request made. That of an erased
+        // wiki gives none, neither before the slug is another's nor to the one that has it.
+        for (i, id) in made.iter().enumerate() {
+            let token = farm.csrf().await;
+            let r = farm
+                .rest(
+                    "POST",
+                    &format!("/tenancy/requests/{id}/invitation"),
+                    Some(json!({"token": token})),
+                )
+                .await;
+            if i == 1 {
+                assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+            } else {
+                assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+                assert_eq!(r.body["code"], "ts-invitation-not-created", "{}", r.body);
+            }
+        }
+    }
+    assert_eq!(issuers.len(), 2);
+    assert_ne!(issuers[0], issuers[1]);
+    let token = farm.csrf().await;
+    let r = farm
+        .rest(
+            "POST",
+            "/tenancy/requests",
+            Some(
+                json!({"slug": "delta", "base": "https://delta.example", "owner_name": "Dan",
+                        "new_use": "yes", "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-tenant-request-invalid", "{}", r.body);
 
     // 0046 §5: an offer through the page, withdrawn through the API.
     let token = farm.csrf().await;

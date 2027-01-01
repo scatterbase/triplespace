@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use scatter_providers::Registry;
+use scatter_wikibase_fusion::key::{Resolver, ResolverRegistry};
 use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::id::{EntityId, StatementId, Subject};
@@ -151,6 +152,17 @@ pub enum Problem {
     WireShape,
     /// An `add` or `remove` that does nothing.
     Empty,
+    /// An ID that no entity has: it has a colon, and is neither a keyed type's nor one that an
+    /// entity source of the tenant's can have (04 §2.1; 0009 A20).
+    NotAnEntity(EntityId),
+    /// The title of a resolver (`doi:10.1000/xyz`), which finds the entity that holds a value
+    /// and is none itself (06 §3.1; 0009 A20).
+    ResolverTitle {
+        /// The ID given.
+        id: EntityId,
+        /// The resolver its prefix names.
+        resolver: Box<Resolver>,
+    },
     /// `create` or `create-or-add` of a keyed entity, which exists by its key (0009 §4).
     KeyedCreate(EntityId),
     /// `tombstone`, `redirect` or `convert` of a keyed entity (0009 §10).
@@ -282,6 +294,19 @@ impl fmt::Display for Problem {
             Self::PageTerms => f.write_str("a page's change set carries statements only"),
             Self::WireShape => f.write_str("a wire-only shape: resolve it before validating"),
             Self::Empty => f.write_str("the operation does nothing"),
+            Self::NotAnEntity(id) => {
+                write!(f, "`{id}` is not an entity ID: {NO_ENTITYS_ID}")
+            }
+            Self::ResolverTitle { id, resolver } => {
+                let name = &resolver.name;
+                write!(f, "`{id}` is not an entity ID: `{name}` is a resolver, which finds the entity that holds a value and cannot itself be edited; ")?;
+                if resolver.binding == "sitelink" {
+                    f.write_str("find the entity by its sitelink and use its own ID")
+                } else {
+                    let key = id.keyed_parts().map_or("", |(_, key)| key);
+                    write!(f, "look up `{}:{key}` and use the ID of the entity it finds", resolver.namespace)
+                }
+            }
             Self::KeyedCreate(id) => write!(f, "`{id}` exists by its key; write it with `add`"),
             Self::KeyedOperation(id) => write!(f, "the operation does not apply to a keyed entity (`{id}`)"),
             Self::IdMismatch { id, entity } => write!(f, "`id` is `{id}` but the entity's is `{entity}`"),
@@ -333,10 +358,71 @@ impl fmt::Display for Problem {
 
 impl std::error::Error for Problem {}
 
+/// What is said of an ID with a colon that no entity has.
+pub const NO_ENTITYS_ID: &str = "it is the ID of no keyed type and of no entity source";
+
+/// Whether an entity can have this ID. One with a colon is a keyed entity's or that of one of
+/// the tenant's entity sources, which `providers` holds; any other prefix names no entity,
+/// whether it is a resolver's (`doi:10.1000/xyz`) or nothing's (`isbn:9780306406157`). This is
+/// the one place that says so (04 §2.1; 0009 A20): a client's write, a batch's line and the
+/// numbering of keyed entities all ask here. A source's ID is read whole (`lb:x` is none, where
+/// `lb` has items and properties). Of a keyed type's only the prefix is: a key its type's
+/// grammar refuses, and a foreign ID of no provider, are for others to judge.
+///
+/// # Errors
+///
+/// [`Problem::ResolverTitle`] for a resolver's prefix, [`Problem::NotAnEntity`] for any other.
+pub fn can_name_an_entity(id: &EntityId, providers: &Registry) -> Result<(), Problem> {
+    let Some((prefix, _)) = id.keyed_parts() else {
+        return Ok(());
+    };
+    if scatter_keyed::KeyedRegistry::default_registry()
+        .by_name(prefix)
+        .is_some()
+        || providers.parse_foreign_id(id.as_str()).is_ok()
+    {
+        return Ok(());
+    }
+    Err(match ResolverRegistry::default_registry().by_name(prefix) {
+        Some(resolver) => Problem::ResolverTitle {
+            id: id.clone(),
+            resolver: Box::new(resolver.clone()),
+        },
+        None => Problem::NotAnEntity(id.clone()),
+    })
+}
+
+/// The entities an operation is about: its subject, the members of a link, both ends of a
+/// redirect, and all that a `retain` names.
+fn named(op: &Operation) -> Vec<&EntityId> {
+    let mut out: Vec<&EntityId> = match op {
+        Operation::Put { id, .. }
+        | Operation::Tombstone { id, .. }
+        | Operation::Convert { id, .. } => vec![id],
+        Operation::Redirect { from, to, .. } => vec![from, to],
+        Operation::Add { id, .. }
+        | Operation::Remove { id, .. }
+        | Operation::Override { id, .. } => id.iter().collect(),
+        Operation::Retain { id, ids, .. } => id.iter().chain(ids).collect(),
+        _ => Vec::new(),
+    };
+    for id in op.link_ids().unwrap_or_default() {
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
 /// Validates one operation. Empty means it passed.
 #[must_use]
 pub fn validate(op: &Operation, cx: &Context<'_>) -> Vec<Problem> {
     let mut out = Vec::new();
+    for id in named(op) {
+        if let Err(p) = can_name_an_entity(id, cx.providers) {
+            out.push(p);
+        }
+    }
     graph_and_mode(op, cx, &mut out);
     shape(op, cx, &mut out);
     for s in op.statements() {

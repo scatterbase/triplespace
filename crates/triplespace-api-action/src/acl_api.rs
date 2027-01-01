@@ -81,6 +81,14 @@ pub fn target_of(kind: &str, id: &str) -> Result<Target, ApiError> {
     }
 }
 
+/// Whether an erasure took the target whole. Its records and the events about it are still
+/// there, and a restriction on it, set or lifted now, acts on them (0126 A83).
+async fn gone(ctx: &Ctx, what: scatter_actors::acl::SetMember) -> Result<bool, ApiError> {
+    triplespace_projections::gone::is_gone(ctx.db(), &ctx.tenant.slug, &what)
+        .await
+        .map_err(ApiError::internal)
+}
+
 /// The ACLs that decide whether the caller may know the target exists and act on it: its
 /// chain (09 §4.4). `None` when the target does not exist.
 async fn chain_of(ctx: &Ctx, target: &Target) -> Result<Option<Vec<Acl>>, ApiError> {
@@ -91,7 +99,7 @@ async fn chain_of(ctx: &Ctx, target: &Target) -> Result<Option<Vec<Acl>>, ApiErr
             let exists = queries::pages::named(ctx.db(), tenant, *id)
                 .await?
                 .is_some();
-            if !exists {
+            if !exists && !gone(ctx, scatter_actors::acl::SetMember::Page(*id)).await? {
                 return Ok(None);
             }
             Some(
@@ -103,7 +111,7 @@ async fn chain_of(ctx: &Ctx, target: &Target) -> Result<Option<Vec<Acl>>, ApiErr
         Target::Entity(id) => {
             // Held by the tenant itself (a mirror's row is the provider's).
             let exists = queries::entities::held_by_tenant(ctx.db(), tenant, id.as_str()).await?;
-            if !exists {
+            if !exists && !gone(ctx, scatter_actors::acl::SetMember::Entity(id.clone())).await? {
                 return Ok(None);
             }
             Some(
@@ -171,6 +179,15 @@ async fn known_chain(ctx: &Ctx, target: &Target) -> Result<Vec<Acl>, ApiError> {
         return Err(no_target(&target.key()));
     }
     Ok(chain)
+}
+
+/// Refuses a write to an entity target whose ID no entity can have (0009 A20).
+async fn check_target(ctx: &Ctx, target: &Target) -> Result<(), ApiError> {
+    if let Target::Entity(id) = target {
+        let id = crate::modules::entities::parse_id(id)?;
+        crate::modules::entities::check_written(&id, ctx.registry().await?)?;
+    }
+    Ok(())
 }
 
 /// The JSON of a target's ACL and the visibility its chain resolves to.
@@ -274,6 +291,7 @@ pub async fn write(
     body: &Map<String, Value>,
 ) -> Result<Value, ApiError> {
     ctx.caller.require("read")?;
+    check_target(ctx, &target).await?;
     let chain = known_chain(ctx, &target).await?;
     check_chain(ctx, &target, &chain).await?;
     let restrictions = restrictions_of(body)?;
@@ -351,6 +369,7 @@ pub async fn write(
 /// As [`write()`]; `ts-no-acl` when there is none.
 pub async fn retire(ctx: &Ctx, target: Target, reason: &str) -> Result<Value, ApiError> {
     ctx.caller.require("read")?;
+    check_target(ctx, &target).await?;
     let chain = known_chain(ctx, &target).await?;
     check_chain(ctx, &target, &chain).await?;
     let existing = current(ctx, &target).await?;
@@ -443,6 +462,7 @@ async fn check_member(
         scatter_actors::acl::SetMember::Page(p) => Target::Page(*p),
         scatter_actors::acl::SetMember::Entity(e) => Target::Entity(e.clone()),
     };
+    check_target(ctx, &target).await?;
     let chain = known_chain(ctx, &target).await?;
     if adding {
         check_chain(ctx, &target, &chain).await?;

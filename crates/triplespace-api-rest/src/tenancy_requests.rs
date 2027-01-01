@@ -2,18 +2,20 @@
 //! `ts-createtenant`, an instance right:
 //!
 //! - `POST /tenancy/requests` with `{slug, base, name?, owner_name, owner_login_source?,
-//!   reason?, token}` files a request as the caller, announces it with
+//!   new_use?, reason?, token}` files a request as the caller, announces it with
 //!   `NOTIFY ts_tenant_request`, and answers `202` with it, `pending`. Only the shape is
 //!   checked here: whether the slug is free, the base a host of its own and the owner login
 //!   source a login's are the provisioner's checks, and a request failing them is filed and
-//!   refused, with the reason, rather than turned away (0111 §4).
+//!   refused, with the reason, rather than turned away (0111 §4). `new_use: true` declares
+//!   a new use of an address that an erased tenant had: the request then names the
+//!   erasures that ended the earlier uses, which are found here (08 §1.1; A6).
 //! - `GET /tenancy/requests` lists every request, newest first, with its state: `pending`,
 //!   `created`, or `refused` with the refusal's code and comment; `GET /tenancy/requests/{id}`
 //!   reads one, by its offset in the instance `log`.
 //!
 //! A request holds what the instance `log` does not serve, the owner and the owner login
 //! source (0111 A1), so reading is for holders of the right too, and nothing is cached.
-//! With `Special:Tenants` in `triplespace-ui`, this implements 0111 §7 (A2).
+//! With `Special:Tenants` in `triplespace-ui`, this implements 0111 §7 (A7).
 
 use axum::body::Bytes;
 use axum::extract::{Extension, Path, State};
@@ -27,6 +29,7 @@ use triplespace_api_action::App;
 use triplespace_api_action::auth::Caller;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::tenant::{Tenant, at_farm};
+use triplespace_api_ingest::address::Earlier;
 use triplespace_api_ingest::tenant_requests::{self, Ask, CHANNEL, RIGHT};
 
 use crate::entity_route::{error, internal};
@@ -84,6 +87,33 @@ fn text(o: &Map<String, Value>, k: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// What a body asks for, and whether it declares a new use of the address, or why it is no
+/// request.
+fn ask_of(object: &Map<String, Value>) -> Result<(Ask, bool), String> {
+    let new_use = match object.get("new_use") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(declared)) => *declared,
+        Some(_) => return Err("`new_use` is true or false".into()),
+    };
+    let ask = Ask {
+        slug: text(object, "slug").unwrap_or_default(),
+        base: text(object, "base").unwrap_or_default(),
+        name: text(object, "name"),
+        owner_name: text(object, "owner_name").unwrap_or_default(),
+        owner_login_source: text(object, "owner_login_source"),
+        act: text(object, "act").unwrap_or_default(),
+        ..Default::default()
+    };
+    if ask.act() == tenant_requests::act::ACCEPT_PRIMARY {
+        return Err(
+            "the primary role is accepted on the offered tenant, with POST /tenancy/acceptance"
+                .into(),
+        );
+    }
+    ask.check_shape()?;
+    Ok((ask, new_use))
+}
+
 /// `POST /tenancy/requests`.
 pub async fn post(
     State(app): State<App>,
@@ -113,26 +143,15 @@ pub async fn post(
     if let Err(r) = check_token(&app, &caller, &headers, &object) {
         return r;
     }
-    let ask = Ask {
-        slug: text(&object, "slug").unwrap_or_default(),
-        base: text(&object, "base").unwrap_or_default(),
-        name: text(&object, "name"),
-        owner_name: text(&object, "owner_name").unwrap_or_default(),
-        owner_login_source: text(&object, "owner_login_source"),
-        adopt: None,
-        owner_id: None,
-        act: text(&object, "act").unwrap_or_default(),
-        ..Default::default()
+    let (mut ask, new_use) = match ask_of(&object) {
+        Ok(x) => x,
+        Err(why) => return error(StatusCode::BAD_REQUEST, "ts-tenant-request-invalid", why),
     };
-    if ask.act() == tenant_requests::act::ACCEPT_PRIMARY {
-        return error(
-            StatusCode::BAD_REQUEST,
-            "ts-tenant-request-invalid",
-            "the primary role is accepted on the offered tenant, with POST /tenancy/acceptance",
-        );
-    }
-    if let Err(why) = ask.check_shape() {
-        return error(StatusCode::BAD_REQUEST, "ts-tenant-request-invalid", why);
+    if new_use && ask.act() == tenant_requests::act::CREATE {
+        ask.new_use = match Earlier::read(&**client, &ask.slug, &ask.base).await {
+            Ok(earlier) => Some(earlier.erasures().into_iter().collect()),
+            Err(e) => return internal(&e),
+        };
     }
     let reason = text(&object, "reason");
     let store = app.store();
@@ -314,7 +333,7 @@ pub async fn invite(
         Ok(e) => e,
         Err(e) => return internal(&e),
     };
-    let Some(entry) = entries.into_iter().find(|e| e.filed.offset == id) else {
+    let Some(entry) = entries.iter().find(|e| e.filed.offset == id) else {
         return error(
             StatusCode::NOT_FOUND,
             "nosuchrequest",
@@ -335,9 +354,9 @@ pub async fn invite(
             "the request named the owner's login; the owner signs in with it",
         );
     }
-    let (created, owner) = match owner_of(&**client, &entry).await {
+    let (created, owner) = match owner_of(&**client, &entries, entry).await {
         Ok(x) => x,
-        Err(e) => return internal(&e),
+        Err(r) => return r,
     };
     let accounts = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
@@ -374,17 +393,35 @@ pub async fn invite(
     )
 }
 
-/// The tenant a request created and its owner account's actor key.
+/// The tenant a request created and its owner account's actor key. The tenant may have been
+/// erased since, and its slug be that of one a later of the `entries` created (08 §1.1).
 async fn owner_of<C: tokio_postgres::GenericClient>(
     client: &C,
+    entries: &[tenant_requests::Entry],
     entry: &tenant_requests::Entry,
-) -> Result<(triplespace_projections::tenants::TenantEntry, String), String> {
+) -> Result<(triplespace_projections::tenants::TenantEntry, String), Response> {
+    let again = entries.iter().any(|e| {
+        e.filed.offset > entry.filed.offset
+            && e.ask.act() == tenant_requests::act::CREATE
+            && e.ask.slug == entry.ask.slug
+            && e.state == tenant_requests::State::Created
+    });
+    let holder = triplespace_api_ingest::address::holder(client, &entry.ask.slug)
+        .await
+        .map_err(|e| internal(&e))?;
+    if again || holder.is_none() {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "ts-invitation-not-created",
+            "the tenant the request created has been erased",
+        ));
+    }
     let created = triplespace_projections::tenants::tenants(client)
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| internal(&e))?
         .into_iter()
         .find(|t| t.slug == entry.ask.slug)
-        .ok_or_else(|| "the created tenant is not projected yet".to_string())?;
+        .ok_or_else(|| internal(&"the created tenant is not projected yet"))?;
     let owner =
         scatter_actors::key::ActorKey::numeric(&created.issuer, entry.ask.owner_id.unwrap_or(1))
             .to_string();

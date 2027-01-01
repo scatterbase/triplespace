@@ -51,6 +51,7 @@ use triplespace_api_action::auth::Caller;
 use triplespace_api_action::entity_json::{canonical_in, is_source_id};
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
+use triplespace_api_action::modules::entities::check_written;
 use triplespace_api_action::tenant;
 use triplespace_api_ingest::erasure::{
     Asked, EraseError, Erased, Subject, erase, erase_mirror, erase_subject, release_mirror,
@@ -135,6 +136,7 @@ fn erase_of(offset: u64, body: &Map<String, Value>) -> Result<Erase, Response> {
         parts,
         reason: text("reason").ok_or_else(|| missing("reason"))?,
         authority: text("authority").ok_or_else(|| missing("authority"))?,
+        stood: Vec::new(),
     })
 }
 
@@ -352,11 +354,18 @@ pub async fn entity(
         Ok(c) => c,
         Err(e) => return internal(&e.info),
     };
+    let registry = match app.registry_for(&**client, &r.tenant.slug).await {
+        Ok(registry) => registry,
+        Err(e) => return internal(&e),
+    };
     drop(client);
     let Allowed { actor, object } = match allowed(&app, &caller, &headers, &body) {
         Ok(a) => a,
         Err(r) => return r,
     };
+    if let Err(e) = check_written(&r.id, registry) {
+        return crate::acl::refused(&e);
+    }
     let asked = match asked(&object, &actor) {
         Ok(a) => a,
         Err(r) => return r,

@@ -1,8 +1,8 @@
 # 0111. Creating a tenant by request
 
-- **Status:** Accepted
+- **Status:** Accepted with proposed amendment (A7)
 - **Date:** 2026-11-16
-- **Updated:** 2026-12-31 (A5)
+- **Updated:** 2027-01-01 (A7)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0015](0015-record-format-and-partition-registry.md), [0079](0079-derived-issuer-codes.md), [0089](0089-the-auth-host-and-instance-logins.md)
 
@@ -211,3 +211,34 @@ Replaced text: 08 §6.3.
 - **Summary:** The provisioner waits at most two seconds for a lock that shuts readers out of the log, and drops an erased tenant's tables last. Dropping a record table takes the whole log from every reader and writer, and Postgres waits for that until no transaction has the log open. The provisioner erases a tenant by itself when its grace period ends, so with a backup running at that moment every edit of every wiki waited until the backup was done. There is no way to detach a partition beside its readers here, since `DETACH … CONCURRENTLY` runs in no transaction and no function, and the tenant's record says `erased` in the unit of work that erases it. So the wait is bounded, the unit is undone when it gives up, and the request or the erasure is due still at the next look, within a minute; the provisioner says what it waits for. On an instance that always has a transaction open on the log for more than two seconds the erasure would never come: the message is then repeated each minute. Before the erasure's work begins, the tenant's tables are frozen again, which a backup that has them open stops, so that the work is seldom done only to be undone. The rows of a tenant's trees take about a second a million to delete, and were deleted after the tables, with the log shut: the tables now give up their names, which is what lets those rows go (0013 A126), and are dropped at the end. Unfreezing and deleting a frozen tenant drop a trigger, which shuts out those who read the tenant's own tables, and are bounded the same way. The first freeze of a tenant is not: it waits for that tenant's own writers and stops no reader, and a bound would let a long import put it off for ever. The function that makes a later tenant's tables now also gives `ts_server` its `MAINTAIN` on the accounts partition's, as 03 §1.2 says: until the next `migrate`, the erasure worker could not vacuum that table. Chapter text: 03 §2.4; 08 §6.6.
 
 Replaced text: 03 §2.4, that the record tables are dropped first.
+
+### A6. An address is used once, unless a new use of it is declared
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, design discussion of 2027-01-01
+- **Change:** amends §2, §4; extends §6, §7, §10
+- **Summary:** The slug and the host of an erased tenant stay used, and a request for a tenant that names either is refused with `ts-address-used`, unless the request declares a new use of it. An erasure freed both before. A new wiki on the host of an erased one then had the same origins for its logs, signed by the same key, so that two checkpoints of one size with different roots stood under one name, which a witness reads as a log that forked. "By default, no reuse. However, the instance operator should have an option to add a record that delineates between the first usage of an address and a new usage." The record is the request itself, and no new kind: its `new_use` names the `tenant/erase` records that ended the last use of the slug and of the host, exactly, so that a statement written for one erasure does not cover a later one. The program that files the request finds their offsets, and whoever may file it may declare. What was used is read from the history of the `tenant:` records, since the registry's row of a slug is overwritten when it is taken again. A new use is a full reset: entities, pages, revisions and accounts are numbered from 1 again. Its logs are named by the use (0006 A84). A new use of a slug waits until the erased tenant's files are gone, and the request is pending meanwhile. Chapter text: 08 §1.1, §1.2, §1.4, §6.6.
+
+Replaced text: 08 §1.4, the list of checks.
+
+### A7. Calls made building the rule that an address is used once
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the rule that an address is used once, 2027-01-01; unconfirmed
+- **Change:** extends §3, §4, §5, §6, §7, §10
+- **Summary:** The calls made building A6:
+  - **A declaration where nothing was used is refused,** with `ts-tenant-invalid`. Whoever declares a new use believes another wiki had the address, so the address is more likely mistyped than the statement idle, and a slug and a host cannot be changed afterwards.
+  - **Only the host is numbered.** `use` counts the tenants that have had the host, whatever their slugs; a slug taken again on a host never used before is a first use, with plain origins. Uses from before the rule count, so the next one on a host that two tenants had already, under the same names, is the third, and a partition the second gets from now on is named by `use/2`.
+  - **Two hosts are told apart only if their origins differ too.** An origin keeps a port that is its scheme's own, so `https://a.example:443` and `http://a.example:443` were two hosts with one origin. Hosts are compared both ways, between live tenants as well, and a use is numbered above every one either way finds. No origin changes.
+  - **A request is carried out once, by whoever gets there first.** `tenant create` files and carries out under the provisioner's lock, for which each now waits, and whether the request is done is asked again in the unit of work that creates the tenant or refuses. A provisioner woken by the filing could take the tenant the command had just made for an earlier use, and refuse the request for good. Behind a long erasure the command waits.
+  - **What is fixed for good is read from the log,** and not from a registry that may be behind it: the names of a partition made later, a tenant's next `tenant:` record, the state an act is checked against, and whether a deleted tenant is to be erased. No actor key is made with the issuer code of a registry row that says erased.
+  - **`tenant create` does not wait.** Where the erased tenant's files are still there it ends with an error that names the request, which stays pending for the provisioner. A password given with it is not kept, and the message says so.
+  - **`tenant setup` asks,** once the slug and the host are given, whether a new use is declared, and its default is no.
+  - **What was written late goes.** A request being answered as a tenant is erased may write rows under its slug after they were deleted, so they are deleted again as the new tenant is made. The new tenant's visibility epoch begins at the clock, every server drops what its memory holds of the slug, and the earlier tenants' tags are purged from the proxy.
+  - **An earlier tenant's dumps are withdrawn,** since they are kept by the slug: a dump that saw none of the tenant's own partitions, or that does not say what it saw and is older than the tenant. They are deleted when the new tenant's first dump is written.
+  - **An invitation is to own the wiki that its request made.** Once that wiki is erased the request gives none (`ts-invitation-not-created`); it gave one to own whichever wiki had the slug next.
+  - **An offer of the primary role lapses** when the tenant it was made to is erased, or the next tenant with the slug could accept it.
+
+  Chapter text: 08 §1.1, §1.4, §6.6, §7.5; 03 §12.2; 09 §9.7.
+
+Replaced text: none.

@@ -21,7 +21,7 @@ async fn reserve(c: &mut Client, token: &str, title: &str, protections: &str) ->
 }
 
 /// The ID a reservation of `title` holds.
-async fn reserved(c: &mut Client, token: &str, title: &str, protections: &str) -> u64 {
+pub(super) async fn reserved(c: &mut Client, token: &str, title: &str, protections: &str) -> u64 {
     let r = reserve(c, token, title, protections).await;
     r["protect"]["pageid"]
         .as_u64()

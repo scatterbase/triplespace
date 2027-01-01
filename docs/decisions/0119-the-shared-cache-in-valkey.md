@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-29 (A17)
+- **Updated:** 2027-01-01 (A18)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -236,3 +236,12 @@ Replaced text: 03 §9.4.
 - **Summary:** An erasure makes every suggestion list of its tenant unreachable in its own unit of work, since it moves the tenant's L0 epoch (0014 A52), which A16 put in the lists' keys. Until now nothing an erasure moved was in such a key, so a list kept before one still answered with what was erased until L1's consumer had read the `suggest:` tag of A11 and A15 (0126 Q17); the tag is still queued, so that the bytes leave memory. The epoch in the key is the one the reader's index was read under, which the request reads before it looks in L1, so a list computed after an erasure is never kept under a key from before it that is still asked for, and the route sends no query for the epoch. The form of the key and the pattern the tag deletes by are unchanged: `-{epoch}`, or `h` and the hash of the index with the epoch. Lists kept with the visibility epoch when a server is upgraded lapse within their 60 seconds. Decided in 0126 A56. Chapter text: 03 §9.4, §9.6 step 2, §12.1.
 
 Replaced text: 03 §9.6.
+
+### A18. The cache epoch moves to the clock at every rebuild
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building what a restore leaves wrong in the numbers that others remember, 2027-01-01; unconfirmed
+- **Change:** amends §6
+- **Summary:** Every rebuild, a restore's among them, moves the cache epoch to the time in microseconds, or to one past the last where the clock is behind that. A5 started it from the clock and a rebuild added one. A backup carries the epoch, so the original, rebuilt after the backup, and the restored instance both came to the same next number, and a Valkey that had served the first could answer the second from its entries. One rule for every rebuild was chosen over one for a restore alone, since a copy of the database can be rebuilt without a restore. The epoch is compared for equality only, so nothing that reads it changes. Chapter text: 03 §9.4.
+
+Replaced text: 03 §9.4.

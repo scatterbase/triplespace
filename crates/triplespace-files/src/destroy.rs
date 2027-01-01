@@ -11,6 +11,10 @@
 //! An upload takes the same lock before its record is appended ([`hold`]), so the job
 //! never deletes bytes that a record about to commit names.
 //!
+//! A row with no hash stands for the whole scope of an erased tenant (12 §5.3; 0039 A29): it
+//! is taken off the queue once the scope is empty and nothing can add to it any more, which
+//! is what a new tenant with the slug waits for.
+//!
 //! [`sweep`] is the orphan sweep (0039 §3, §14): the objects of a tenant's scope that no
 //! version references and no stash entry names, once they are older than
 //! `files.orphan_grace`, which is what an upload that stored its bytes and never wrote its
@@ -29,6 +33,11 @@ use crate::UploadError;
 /// The most hashes one pass takes.
 const BATCH: i64 = 100;
 
+/// How long after the erasure of a tenant something begun before it may still add a file to
+/// its scope: an export job asks after its claim every 20 seconds and is given up after two
+/// minutes (16 §2.2). The scope is emptied at once, and looked at again after this.
+const STILL_WRITING: &str = "3 minutes";
+
 fn db<E: std::fmt::Display>(e: E) -> UploadError {
     UploadError::Db(e.to_string())
 }
@@ -45,6 +54,9 @@ pub struct Pass {
     /// Hashes left queued because the file views are behind their partition: the count
     /// is then no evidence, and the hash is tried again.
     pub deferred: usize,
+    /// Whole scopes of erased tenants found empty and taken off the queue: a new tenant may
+    /// have the slug.
+    pub emptied: usize,
 }
 
 /// What became of one queued hash.
@@ -52,6 +64,7 @@ enum Outcome {
     Destroyed,
     Kept,
     Deferred,
+    Emptied,
 }
 
 /// Holds a hash for an upload about to append a record that names it: takes the hash's
@@ -99,10 +112,16 @@ pub async fn pass(
     let mut out = Pass::default();
     for row in queued {
         let (scope, sha256): (String, String) = (row.get(0), row.get(1));
-        match one(blobs, client, &scope, &sha256).await {
+        let done = if sha256 == views::WHOLE_SCOPE {
+            whole(blobs, client, &scope).await
+        } else {
+            one(blobs, client, &scope, &sha256).await
+        };
+        match done {
             Ok(Outcome::Destroyed) => out.destroyed += 1,
             Ok(Outcome::Kept) => out.kept += 1,
             Ok(Outcome::Deferred) => out.deferred += 1,
+            Ok(Outcome::Emptied) => out.emptied += 1,
             Err(_) => {
                 out.failed += 1;
                 client
@@ -161,6 +180,46 @@ async fn one(
     })
 }
 
+/// The whole scope of an erased tenant: what is in it goes, and the row with it once
+/// nothing can still be writing there.
+async fn whole(
+    blobs: &BlobStore,
+    client: &mut tokio_postgres::Client,
+    tenant: &str,
+) -> Result<Outcome, UploadError> {
+    let tx = client.transaction().await?;
+    // Asked before the scope is emptied, so that what was written until then is.
+    let settled: bool = tx
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM ops.blob_delete
+                             WHERE scope = $1 AND sha256 = $2
+                               AND queued < now() - $3::text::interval)",
+            &[&tenant, &views::WHOLE_SCOPE, &STILL_WRITING],
+        )
+        .await?
+        .get(0);
+    let taken = scatter_log_postgres::registry::of_tenant(&tx, tenant)
+        .await
+        .map_err(db)?;
+    if taken.is_empty() {
+        // Not yet the registry's word for it, or a count that stands: looked at again.
+        if empty_scope(blobs, &tx, tenant).await?.is_none() || !settled {
+            return Ok(Outcome::Deferred);
+        }
+    }
+    tx.execute(
+        "DELETE FROM ops.blob_delete WHERE scope = $1 AND sha256 = $2",
+        &[&tenant, &views::WHOLE_SCOPE],
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(if taken.is_empty() {
+        Outcome::Emptied
+    } else {
+        Outcome::Kept
+    })
+}
+
 /// What an orphan sweep of one scope did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Swept {
@@ -180,30 +239,53 @@ pub struct Swept {
 /// Deletes the whole blob scope of an erased tenant (08 §6.6; 12 §5.3; 0039 A26): every
 /// object under it, its thumbnails, stash objects and job outputs included, since no
 /// record of the tenant is left to name any of them. Nothing is deleted unless the
-/// tenant is still erased and nothing names its scope ([`views::scope_in_use`]), which a
-/// tenant given the slug again would.
+/// tenant is still erased, has no partition and nothing names its scope
+/// ([`views::scope_in_use`]), which a tenant given the slug again would.
 ///
 /// # Errors
 ///
 /// The store's or the database's failure.
 pub async fn erase_scope(
     blobs: &BlobStore,
-    client: &tokio_postgres::Client,
+    client: &mut tokio_postgres::Client,
     tenant: &str,
 ) -> Result<Swept, UploadError> {
-    let mut out = Swept::default();
+    let tx = client.transaction().await?;
+    let erased = empty_scope(blobs, &tx, tenant).await?.unwrap_or(0);
+    tx.commit().await?;
+    Ok(Swept {
+        erased,
+        ..Swept::default()
+    })
+}
+
+/// Empties the scope, under its lock, and says how many objects were in it: `None`, with
+/// nothing deleted, where it is not an erased tenant's that nothing names.
+async fn empty_scope(
+    blobs: &BlobStore,
+    tx: &tokio_postgres::Transaction<'_>,
+    tenant: &str,
+) -> Result<Option<u64>, UploadError> {
     if tenant.is_empty() {
-        return Ok(out);
+        return Ok(None);
     }
-    let erased = triplespace_projections::tenants::tenant(client, tenant)
+    // A new tenant with the slug is made under the same lock, and has partitions from then
+    // on, whatever a rebuild has the registry say meanwhile (0111 A6).
+    views::lock_scope(tx, tenant).await.map_err(db)?;
+    let erased = triplespace_projections::tenants::tenant(tx, tenant)
         .await?
         .is_some_and(|t| t.status == "erased");
-    if !erased || views::scope_in_use(client, tenant).await.map_err(db)? {
-        return Ok(out);
+    if !erased
+        || !scatter_log_postgres::registry::of_tenant(tx, tenant)
+            .await
+            .map_err(db)?
+            .is_empty()
+        || views::scope_in_use(tx, tenant).await.map_err(db)?
+    {
+        return Ok(None);
     }
     let scope = Scope::parse(views::scope_of(tenant)).map_err(db)?;
-    out.erased = blobs.delete_prefix(&Prefix::scope(&scope)).await?;
-    Ok(out)
+    Ok(Some(blobs.delete_prefix(&Prefix::scope(&scope)).await?))
 }
 
 /// The orphan sweep of `tenant`'s scope ("" for the instance's own): each object older

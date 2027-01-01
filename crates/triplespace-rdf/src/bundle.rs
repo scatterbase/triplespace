@@ -10,7 +10,7 @@ use std::path::Path;
 use scatter_actors::{Effective, KeyRecord, ReadDecision, Timestamp, read_decision};
 pub use scatter_integrity::bundle::Withhold;
 use scatter_integrity::bundle::{BundlePartition, Needs, add_extract, export_scoped};
-use scatter_integrity::checkpoint::{instance_origin, tenant_origin};
+use scatter_integrity::checkpoint::{instance_origin, tenant_origin_of_use};
 use scatter_integrity::keys::KeyChain;
 use scatter_integrity::records::{Entry, RecordsPartition};
 use scatter_log::body::{ATTESTATION, Body, COMMENT, CONTENT, CORE_PARTS, MAX_PARTS};
@@ -29,6 +29,7 @@ pub use scatter_integrity::checkpoint::host_of;
 use triplespace_projections::common::target_kind;
 use triplespace_projections::erasure;
 use triplespace_projections::feed::{self, Viewer};
+use triplespace_projections::tenants::{self, TenantEntry};
 
 fn now_micros() -> u64 {
     u64::try_from(
@@ -134,14 +135,10 @@ impl From<scatter_log_postgres::registry::Registered> for PartitionRow {
 
 /// The tenant's current base, from the instance registry.
 pub async fn tenant_base<C: GenericClient>(client: &C, tenant: &str) -> Result<String, String> {
-    client
-        .query_opt(
-            "SELECT config->>'base' FROM view.registry WHERE tenant = '' AND kind = 'tenant' AND code = $1",
-            &[&tenant],
-        )
+    tenants::tenant(client, tenant)
         .await
         .map_err(|e| e.to_string())?
-        .and_then(|r| r.get::<_, Option<String>>(0))
+        .map(|t| t.base)
         .ok_or_else(|| format!("no base for tenant `{tenant}`"))
 }
 
@@ -150,8 +147,10 @@ pub async fn tenant_base<C: GenericClient>(client: &C, tenant: &str) -> Result<S
 /// tenant aliased to a new host signs under the host it was created under. Only a
 /// partition created before `log.partition.origin` existed, and that no migration could
 /// fill, falls back to its first checkpoint's or manifest's origin, and before any to one
-/// derived from the tenant's current host, or the farm's: the best that can be done when
-/// the host at creation was not recorded (0006 A29).
+/// derived from the tenant's current host and which use of it the tenant is, or the farm's:
+/// the best that can be done when the host at creation was not recorded (0006 A29, A84). The
+/// first checkpoint then fixes it, so it is taken from the tenant's record in the log and not
+/// from the registry, which may be behind.
 pub async fn origin_of<C: PgClient + GenericClient>(
     client: &C,
     row: &PartitionRow,
@@ -180,10 +179,11 @@ pub async fn origin_of<C: PgClient + GenericClient>(
     Ok(if row.tenant.is_empty() {
         instance_origin(farm_host, &row.name)
     } else {
-        tenant_origin(
-            &host_of(&tenant_base(client, &row.tenant).await?),
-            &row.name,
-        )
+        let tenant = tenants::recorded(client, &row.tenant)
+            .await?
+            .and_then(|config| TenantEntry::from_config(row.tenant.clone(), &config))
+            .ok_or_else(|| format!("no record of a base for tenant `{}`", row.tenant))?;
+        tenant_origin_of_use(&host_of(&tenant.base), tenant.host_use, &row.name)
     })
 }
 
@@ -251,8 +251,8 @@ const VIEW_ERASURES: &str = "ts-viewerasures";
 type Window = (Option<i64>, Option<i64>, Option<Vec<i64>>);
 
 /// The `erase` records among those a reader decides on, each with the part that holds its
-/// basis ([`erasure::basis_part`]).
-type Bases = BTreeMap<(u64, u64), usize>;
+/// basis ([`erasure::basis_part`]) and the key it names, if it names one.
+type Bases = BTreeMap<(u64, u64), (usize, Option<String>)>;
 
 /// What a reader may read on one tenant: what an export scope keeps of each record.
 pub struct Reader {
@@ -325,7 +325,9 @@ impl Reader {
     /// basis in its content, the content is withheld. The rest of an `erase` record is
     /// shown though its target is not readable, a page that is gone, deleted or restricted
     /// for moderation: its header, the feeds and the parts it erased say the same, and
-    /// without it the log could not account for them (01 §8.3).
+    /// without it the log could not account for them (01 §8.3). One whose target is absent
+    /// for the reader is absent too, and so is every record it would account for: by its
+    /// activity row, or where it has none by the entity it names (`decide_erasures`).
     ///
     /// # Errors
     ///
@@ -381,6 +383,7 @@ impl Reader {
             .map_err(|e| format!("reading view.activity: {e}"))?;
         let window = (from, to, at);
         let bases = Self::bases(tx, ids, &window).await?;
+        let mut unlisted = bases.clone();
         let at = Timestamp(now_micros());
         let actors: Vec<String> = rows
             .iter()
@@ -393,6 +396,7 @@ impl Reader {
         for r in &rows {
             let partition = scatter_log_postgres::ids::partition_from_db(r.get(0));
             let offset = u64::try_from(r.get::<_, i64>(1)).unwrap_or_default();
+            unlisted.remove(&(partition, offset));
             let kind: Option<i16> = r.get(2);
             let id: Option<String> = r.get(3);
             let of_kind: Option<i16> = r.get::<_, Option<String>>(4).and_then(|k| k.parse().ok());
@@ -439,8 +443,9 @@ impl Reader {
             .await?;
         self.decide_versions(tx, tenant, ids, window, &mut out)
             .await?;
+        self.decide_erasures(tx, tenant, unlisted, &mut out).await?;
         // Last, so that no rule above it can give a basis back.
-        for (at_record, basis) in bases {
+        for (at_record, (basis, _)) in bases {
             withhold_too(&mut out, at_record, basis);
         }
         Ok(out)
@@ -476,9 +481,70 @@ impl Reader {
                 );
                 let body = Body::decode(r.get(Slice::FIRST + 2))
                     .map_err(|e| format!("reading the log's records: {e}"))?;
-                Ok((at_record, erasure::basis_part(&body)))
+                let content = body.content().value().ok().flatten();
+                let key = content
+                    .as_ref()
+                    .and_then(|c| c.get("targets")?.get("key")?.as_text())
+                    .map(str::to_owned);
+                Ok((at_record, (erasure::basis_part(&body), key)))
             })
             .collect()
+    }
+
+    /// Withholds whole, in `out`, those of `erasures` that took an entity the reader may not
+    /// know of (09 §5.3; 0126 A84). They are the `erase` records with no activity row, which
+    /// a takedown writes in an entity source's partition.
+    async fn decide_erasures<C: PgClient>(
+        &self,
+        tx: &C,
+        tenant: &str,
+        erasures: Bases,
+        out: &mut BTreeMap<(u64, u64), Withhold>,
+    ) -> Result<(), String> {
+        let keyed: Vec<((u64, u64), String)> = erasures
+            .into_iter()
+            .filter_map(|(at_record, (_, key))| Some((at_record, key?)))
+            .collect();
+        let bound: Vec<i64> = keyed
+            .iter()
+            .map(|((partition, _), _)| scatter_log_postgres::ids::partition_to_db(*partition))
+            .collect();
+        let keys: Vec<String> = keyed.iter().map(|(_, key)| key.clone()).collect();
+        let mut params: Vec<feed::Param> = vec![
+            Box::new(tenant.to_string()),
+            Box::new(bound),
+            Box::new(keys),
+        ];
+        let Some(targets) =
+            feed::visible_targets(&self.viewer.hidden, &mut params).filter(|_| !keyed.is_empty())
+        else {
+            return Ok(());
+        };
+        let refs: Vec<&(dyn ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn ToSql + Sync))
+            .collect();
+        let shown = tx
+            .query(
+                &format!(
+                    "SELECT coalesce(({targets}), false)
+                     FROM (SELECT $1::text AS tenant, x.partition, {}::smallint AS target_kind,
+                                  x.target_id, NULL::jsonb AS params, x.n
+                           FROM unnest($2::bigint[], $3::text[])
+                                WITH ORDINALITY AS x(partition, target_id, n)) a
+                     ORDER BY a.n",
+                    target_kind::ENTITY
+                ),
+                &refs,
+            )
+            .await
+            .map_err(|e| format!("reading what an erasure took: {e}"))?;
+        for ((at_record, _), shown) in keyed.into_iter().zip(shown) {
+            if !shown.get::<_, bool>(0) {
+                out.insert(at_record, Withhold::Record);
+            }
+        }
+        Ok(())
     }
 
     /// The parts of `record` that are kept from the rest and given to this reader, of those

@@ -1532,7 +1532,7 @@ async fn the_update_stream_follows_the_lists() {
             .unwrap()
             .map(|h| h.cursor.epoch)
     };
-    assert_eq!(head(&w.db).await, Some(1));
+    let first = head(&w.db).await.expect("the stream is served");
     let german = json!({"sitelinks.hosts": ["de.wikipedia.org"]});
     o.sets("tenant", &german).await;
     assert_eq!(
@@ -1541,7 +1541,9 @@ async fn the_update_stream_follows_the_lists() {
         "not served until it is filled again"
     );
     drain(&w.database).await;
-    assert_eq!(head(&w.db).await, Some(2));
+    // A later epoch has a higher number (0032 A29).
+    let second = head(&w.db).await.expect("filled again");
+    assert!(second > first, "{second} after {first}");
 
     let (from, mut store) = dumped(&w.database, &dumps).await;
     let says = |store: &BTreeSet<String>, text: &str| store.iter().any(|l| l.contains(text));
@@ -1584,7 +1586,7 @@ async fn the_update_stream_follows_the_lists() {
     drain(&w.database).await;
     assert_eq!(
         head(&w.db).await,
-        Some(2),
+        Some(second),
         "the farm's list begins no epoch"
     );
 

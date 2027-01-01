@@ -197,6 +197,7 @@ fn tenant_create(
         operator: None,
         auth_base: Some(format!("https://{AUTH}")),
         owner_login_of: None,
+        new_use: false,
     }
 }
 

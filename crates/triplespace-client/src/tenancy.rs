@@ -63,8 +63,8 @@ pub struct Tenancy {
 /// A refusal of a tenant request.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct RequestRefusal {
-    /// The code: `ts-not-entitled`, `ts-tenant-invalid`, `ts-auth-base-required`,
-    /// `ts-owner-no-login`.
+    /// The code: `ts-not-entitled`, `ts-tenant-invalid`, `ts-address-used`,
+    /// `ts-auth-base-required`, `ts-owner-no-login`.
     pub code: String,
     /// Why.
     #[serde(default)]
@@ -127,6 +127,9 @@ pub struct TenantAsk {
     pub token: String,
     /// The act; empty for `create`.
     pub act: String,
+    /// For a creation, whether it declares a new use of an address that an erased wiki had
+    /// (08 §1.1).
+    pub new_use: bool,
 }
 
 /// An invitation just issued: its code, shown once, and the address to send.
@@ -238,7 +241,7 @@ impl Client {
                     "name": optional(&ask.name), "owner_name": ask.owner_name.trim(),
                     "owner_login_source": optional(&ask.owner_login_source),
                     "reason": optional(&ask.reason), "token": ask.token,
-                    "act": optional(&ask.act),
+                    "act": optional(&ask.act), "new_use": ask.new_use,
                 }),
             )
             .await?;

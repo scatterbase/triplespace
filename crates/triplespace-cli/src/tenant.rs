@@ -42,6 +42,7 @@ use scatter_log::tree::Segments;
 use scatter_log_postgres::{PartitionInfo, log, sequences};
 use scatter_projection::Backend as _;
 use tokio_postgres::Client;
+use triplespace_api_ingest::address::{Earlier, same_host};
 use triplespace_api_ingest::instance_act::{check_key, hold_key, key_chain};
 use triplespace_projections::Farm;
 use triplespace_projections::actors::payload;
@@ -50,6 +51,8 @@ use triplespace_projections::tenants::{self, TenantEntry};
 use crate::common::{
     connect, draft, draft_attested, farm_of, now, random_partition, signing_key, store,
 };
+
+pub use triplespace_api_ingest::address::host_of;
 
 /// The segment exponent for every partition the CLI makes (01 §4.1).
 pub const SEGMENT_K: u8 = scatter_log::tree::DEFAULT_SEGMENT_K;
@@ -115,17 +118,6 @@ pub fn check_name(slug: &str, adopt: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// The host of a base URL, lower-cased, with any port.
-#[must_use]
-pub fn host_of(base: &str) -> Option<String> {
-    url::Url::parse(base).ok().and_then(|u| {
-        u.host_str().map(|h| match u.port() {
-            Some(p) => format!("{}:{p}", h.to_ascii_lowercase()),
-            None => h.to_ascii_lowercase(),
-        })
-    })
-}
-
 /// Checks a base URL: http or https, with a host, and no path but `/` (0018 §1).
 pub fn check_base(base: &str) -> Result<String> {
     let url = url::Url::parse(base).with_context(|| format!("`{base}` is not a URL"))?;
@@ -181,15 +173,24 @@ pub struct Created {
     pub owner_name: String,
 }
 
+/// The tenant a partition is made for.
+#[derive(Debug, Clone, Copy)]
+pub struct Holder<'a> {
+    /// Its slug.
+    pub slug: &'a str,
+    /// Which use of its host it is (08 §1.1), by which its logs are named.
+    pub host_use: u64,
+}
+
 fn info(
     graph: &scatter_log::registry::Graph,
     name: &str,
-    tenant: Option<&str>,
+    tenant: Option<Holder<'_>>,
     iri_base: &str,
 ) -> PartitionInfo {
     let iri_base = iri_base.trim_end_matches('/');
     PartitionInfo {
-        tenant: tenant.map(str::to_owned),
+        tenant: tenant.map(|t| t.slug.to_owned()),
         name: name.to_string(),
         graph_iri: match tenant {
             Some(_) => format!("{iri_base}/graph/{name}"),
@@ -199,10 +200,12 @@ fn info(
         integrity: graph.integrity.unwrap_or(Integrity::Logged),
         export: graph.export,
         hash: scatter_log::registry::HASH_SHA256.into(),
-        // Fixed here, under the host the partition is created under, and never derived
-        // again (01 §4.2; 0006 A29).
+        // Fixed here, under the host the partition is created under and the tenant's use of
+        // it, and never derived again (01 §4.2; 0006 A29, A84).
         origin: Some(scatter_log_postgres::partition::origin_under(
-            iri_base, tenant, name,
+            iri_base,
+            tenant.map(|t| t.host_use),
+            name,
         )),
     }
 }
@@ -228,7 +231,7 @@ pub async fn open_partition(
     client: &Client,
     registry: &GraphRegistry,
     name: &str,
-    tenant: Option<&str>,
+    tenant: Option<Holder<'_>>,
     iri_base: &str,
 ) -> Result<(u64, GraphEntry)> {
     let (graph, _) = registry
@@ -255,7 +258,7 @@ pub async fn found(
     key: &SigningKey,
     authority: Option<&Authority>,
     info_base: &str,
-    tenant: Option<&str>,
+    tenant: Option<Holder<'_>>,
     comment: &str,
     t: u64,
 ) -> Result<(Genesis, Appended)> {
@@ -368,7 +371,7 @@ pub async fn check_free(
         if t.slug == spec.slug {
             bail!("a tenant `{}` already exists", spec.slug);
         }
-        if host_of(&t.base).as_deref() == Some(host.as_str()) {
+        if same_host(&t.base, &spec.base) {
             bail!("`{host}` is already the host of tenant `{}`", t.slug);
         }
     }
@@ -385,7 +388,8 @@ pub async fn check_free(
 
 /// Creates a tenant: its founding record and code, its `tenant:` record, its partitions,
 /// its sequences, the `owner` group and the owner's account (0016 §3; 0018 §2; 0079).
-/// The caller has checked the slug and base are free, and projects afterwards.
+/// The caller has checked that the slug and base are free, and that the request declares a
+/// new use where `earlier` tells of one, and projects afterwards.
 #[allow(clippy::too_many_lines)]
 pub async fn create(
     client: &Client,
@@ -393,12 +397,20 @@ pub async fn create(
     farm: &Farm,
     spec: &Spec,
     attester: &Attester,
+    earlier: &Earlier,
     t: u64,
 ) -> Result<Created> {
     // The key signs the founding record, which opens the tenant's key chain: with one the
     // instance has left, the tenant's chain would never verify (0006 A70).
     hold_key(client, key).await?;
+    if !earlier.is_none() {
+        begin_again(client, &spec.slug, earlier).await?;
+    }
     let registry = GraphRegistry::embedded();
+    let holder = Holder {
+        slug: &spec.slug,
+        host_use: earlier.next(),
+    };
 
     // 1–2. The founding record, then the issuer code from its leaf.
     let founding_authority = match attester {
@@ -413,7 +425,7 @@ pub async fn create(
         key,
         Some(&founding_authority),
         &spec.base,
-        Some(&spec.slug),
+        Some(holder),
         "tenant create",
         t,
     )
@@ -429,6 +441,10 @@ pub async fn create(
     });
     if let Some(source) = &spec.adopt {
         entry["adopted_from"] = serde_json::Value::String(source.clone());
+    }
+    // Which use of its host it is, where it is not the first (08 §1.1; 0111 A6).
+    if holder.host_use > 1 {
+        entry["use"] = serde_json::json!(holder.host_use);
     }
     let authority = match attester {
         Attester::Instance(a) => a,
@@ -457,7 +473,7 @@ pub async fn create(
     let mut partitions: BTreeMap<&'static str, u64> = BTreeMap::new();
     for name in PARTITIONS {
         let (partition, graph) =
-            open_partition(client, &registry, name, Some(&spec.slug), &spec.base).await?;
+            open_partition(client, &registry, name, Some(holder), &spec.base).await?;
         partitions.insert(name, partition);
         let d = draft_attested(
             PAYLOAD_CONFIG,
@@ -537,6 +553,7 @@ pub async fn create(
             adopted_from: spec.adopt.clone(),
             status: "active".into(),
             erase_after: None,
+            host_use: holder.host_use,
         },
         config,
         partitions,
@@ -544,6 +561,26 @@ pub async fn create(
         owner_id,
         owner_name: spec.owner_name.clone(),
     })
+}
+
+/// Has a tenant made under a slug or a host that another had begin with nothing of the
+/// other's (08 §1.1; 0111 A6), in the transaction that makes it: what a request that was
+/// being answered when the other was erased has written since under the slug goes, and the
+/// caches are kept from what they hold of it
+/// ([`triplespace_projections::tenants::begin_again`]).
+async fn begin_again(client: &Client, slug: &str, earlier: &Earlier) -> Result<()> {
+    // Nothing deletes the erased tenant's blobs under the new one's from here on
+    // (`triplespace_files::destroy::erase_scope`).
+    triplespace_projections::files::lock_scope(client, slug)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    if earlier.slug.is_some() {
+        crate::lifecycle::delete_rows(client, &["view", "ops"], slug, &[]).await?;
+    }
+    let others: Vec<&str> = earlier.slugs().into_iter().collect();
+    triplespace_projections::tenants::begin_again(client, slug, &others)
+        .await
+        .map_err(anyhow::Error::msg)
 }
 
 /// Runs `work` inside `BEGIN … COMMIT` on `client`, rolling back if it fails. The log's
@@ -745,6 +782,11 @@ pub struct Create {
     /// owner account is bound to, so that the owner signs in with it (0111 §5).
     #[arg(long, value_name = "ACTOR_KEY")]
     pub owner_login_of: Option<String>,
+    /// Declare a new use of the slug or the host, which a wiki that has since been erased
+    /// had: without it, an address is used once. The new wiki is another wiki: its entities,
+    /// pages, revisions and accounts are numbered from 1 again.
+    #[arg(long)]
+    pub new_use: bool,
 }
 
 /// `tenant list`.
@@ -813,7 +855,7 @@ async fn run_create(args: Create) -> Result<()> {
 /// `tenant create` with the owner's password already in hand: what `tenant setup` runs
 /// once its questions are answered. It files a tenant request as the operator and carries
 /// it out at once, in this process, then sets the owner's password if one is given: at the
-/// server's terminal, a password is not typed into a form. This implements 0111 §6.
+/// server's terminal, a password is not typed into a form. This implements 0111 §6 (A7).
 pub async fn create_with(args: Create, password: Option<&str>) -> Result<()> {
     check_owner_password(password)?;
     let client = connect(&args.database).await?;
@@ -849,6 +891,18 @@ pub async fn create_with(args: Create, password: Option<&str>) -> Result<()> {
         owner_name: args.owner_name.clone(),
     };
     check_free(&client, &spec, &farm, auth_base).await?;
+    let earlier = Earlier::read(&client, &spec.slug, &spec.base)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    let new_use = args
+        .new_use
+        .then(|| earlier.erasures().into_iter().collect::<Vec<u64>>());
+    if let Err((code, why)) = earlier.check(new_use.as_deref()) {
+        bail!(
+            "{code}: {why}{}",
+            if args.new_use { "" } else { " (--new-use)" }
+        );
+    }
     let key = current_key(&client, &args.key_file).await?;
     let operator = operator(&client, args.operator).await?;
     let ask = crate::provision::Ask {
@@ -859,30 +913,45 @@ pub async fn create_with(args: Create, password: Option<&str>) -> Result<()> {
         owner_login_source: args.owner_login_of.clone(),
         adopt: spec.adopt.clone(),
         owner_id: spec.owner,
+        new_use,
         ..Default::default()
     };
-    let authority =
-        crate::provision::file(&args.database, &operator, &ask, Some("tenant create")).await?;
     let provisioner = crate::provision::Provisioner {
         database: args.database.clone(),
         accounts_database: args.database.clone(),
         key,
         auth_base: auth_base.map(str::to_owned),
     };
-    let request = crate::provision::Request {
-        authority,
-        actor: Some(operator.clone()),
-        ask,
-    };
-    let created = match provisioner.carry_out(&client, &request).await? {
+    // Alone from before the request is filed, which a running provisioner is told of.
+    let (authority, outcome) = crate::provision::alone(&client, async {
+        let authority =
+            crate::provision::file(&args.database, &operator, &ask, Some("tenant create")).await?;
+        let request = crate::provision::Request {
+            authority,
+            actor: Some(operator.clone()),
+            ask,
+        };
+        let outcome = provisioner.carry_out(&client, &request).await?;
+        Ok((authority, outcome))
+    })
+    .await?;
+    let created = match outcome {
         crate::provision::Outcome::Created(c) => *c,
         crate::provision::Outcome::Refused(code, why) => bail!("{code}: {why}"),
+        crate::provision::Outcome::Waits(why) => bail!(
+            "request {} is filed and waits: {why}. `triplespace provision` creates the wiki \
+             then; its owner has no password until `triplespace password set` gives one",
+            authority.offset
+        ),
         crate::provision::Outcome::Done
         | crate::provision::Outcome::Carried(_)
         | crate::provision::Outcome::Erased => bail!("the request was already carried out"),
     };
     let password = owner_password(&args.database, &farm, &created, password, now()).await?;
     println!("tenant created by {operator}, request {}", authority.offset);
+    if !earlier.is_none() {
+        println!("  new use       {}", earlier.describe());
+    }
     print_created(&created, &spec, password || args.owner_login_of.is_some());
     Ok(())
 }

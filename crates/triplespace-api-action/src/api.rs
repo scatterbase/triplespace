@@ -525,7 +525,7 @@ async fn dispatch(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
 }
 
 /// A module's run, boxed (see `action_modules`).
-type ActionFuture<'a> =
+pub(crate) type ActionFuture<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<ApiResponse, ApiError>> + Send + 'a>>;
 
 /// Declares every `action=` module once: its name, whether it must be POSTed, and what runs

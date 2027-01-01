@@ -377,7 +377,8 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
         .await
         .unwrap()
         .expect("filled");
-    assert_eq!(head.cursor.epoch, 1);
+    // 0032 A29: an epoch is when it began, in microseconds since 1970.
+    assert!(head.cursor.epoch > 1_700_000_000_000_000, "{}", head.cursor);
     dump(&database, &dumps).await;
     let (cursor, mut resolved) = dump_lines(&dumps, "wikibase-skolem.nt.gz");
     let (_, mut local) = dump_lines(&dumps, "local-skolem.nq.gz");
@@ -506,7 +507,10 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
     let r = fetch(format!("{REST}/updates/cursor"), None).await;
     assert_eq!(r.status(), StatusCode::OK);
     let head: Value = serde_json::from_str(&text(r).await).unwrap();
-    assert_eq!(head["cursor"], format!("1:{}", events.last().unwrap().seq));
+    assert_eq!(
+        head["cursor"],
+        format!("{}:{}", from.epoch, events.last().unwrap().seq)
+    );
 
     let r = fetch(format!("{REST}/updates?from={from}"), None).await;
     assert_eq!(r.status(), StatusCode::OK);
@@ -529,7 +533,10 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
         events.len(),
         "{document}"
     );
-    assert!(document.starts_with("# cursor 1:"), "{document}");
+    assert!(
+        document.starts_with(&format!("# cursor {}:", from.epoch)),
+        "{document}"
+    );
     assert!(
         document.contains(&format!("; tenant {TENANT}; entities ")),
         "{document}"
@@ -567,7 +574,7 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
     // The event stream resumes from `Last-Event-ID`: its first event is the second.
     let r = fetch(
         format!("{REST}/updates/stream?graphs=resolved,local"),
-        Some(&format!("1:{}", events[0].seq)),
+        Some(&format!("{}:{}", from.epoch, events[0].seq)),
     )
     .await;
     assert_eq!(r.status(), StatusCode::OK);
@@ -580,7 +587,7 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
     }
     assert!(seen.starts_with(": cursor "), "{seen}");
     assert!(
-        seen.contains(&format!("\nid: 1:{}\n", events[1].seq)),
+        seen.contains(&format!("\nid: {}:{}\n", from.epoch, events[1].seq)),
         "{seen}"
     );
     assert!(seen.contains("\nevent: update\n"), "{seen}");
@@ -595,7 +602,7 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
     let last = events.last().unwrap().seq;
     let r = fetch(
         format!("{REST}/updates/stream?graphs=resolved,local"),
-        Some(&format!("1:{last}")),
+        Some(&format!("{}:{last}", from.epoch)),
     )
     .await;
     assert_eq!(r.status(), StatusCode::OK);
@@ -620,6 +627,30 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
         ))
         .await
         .unwrap();
+
+    // One that is open while the tenant serves none waits, and ends once the stream is served
+    // in another epoch, whose events it never sends under its own positions (0032 A29).
+    let r = fetch(
+        format!("{REST}/updates/stream?graphs=resolved,local"),
+        Some(&format!("{}:{}", from.epoch, events[0].seq)),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let sets = async |what: &str| {
+        let sql = format!("UPDATE ops.tenant_epoch SET {what} WHERE tenant = $1");
+        assert_eq!(client.execute(&sql, &[&TENANT]).await.unwrap(), 1);
+    };
+    sets("filled = false").await;
+    let open = tokio::spawn(text(r));
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert!(!open.is_finished(), "it waits");
+    sets("filled = true, epoch = epoch + 1").await;
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(20), open)
+        .await
+        .expect("the stream ends")
+        .unwrap();
+    assert!(!sent.contains("event: update"), "{sent}");
+    sets("epoch = epoch - 1").await;
 
     // `triplespace sparql-sync` (02 §6.4): from the first dump's cursor it posts the
     // stream to a store's update endpoint with the store's token, the marker triple with
@@ -781,7 +812,7 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
         .await
         .unwrap()
         .expect("filled again");
-    assert_eq!(refilled.cursor.epoch, before.cursor.epoch + 1);
+    assert!(refilled.cursor.epoch > before.cursor.epoch);
     assert_eq!(queued(&client).await, 0);
     let r = fetch(format!("{REST}/updates?from={}", before.cursor), None).await;
     assert_eq!(r.status(), StatusCode::GONE, "the old epoch's cursor");
@@ -1157,8 +1188,8 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
             .unwrap()
             .unwrap()
             .cursor;
-        epoch += 1;
-        assert_eq!(after.epoch, epoch, "{method}");
+        assert!(after.epoch > epoch, "{method}");
+        epoch = after.epoch;
         assert_eq!(
             deltas(&client).await,
             0,
@@ -1184,4 +1215,47 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
     assert_eq!(deltas(&client).await, 0);
     let r = fetch(format!("{REST}/updates/cursor"), None).await;
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
+
+    // 0032 §6 (A29): an erased tenant's row goes with it, and one made again under its slug
+    // begins no epoch the first one had.
+    client
+        .execute("DELETE FROM ops.tenant_epoch WHERE tenant = $1", &[&TENANT])
+        .await
+        .unwrap();
+    let served = async || {
+        app.work_until_idle(100_000).await.unwrap();
+        updates::head(&client, TENANT)
+            .await
+            .unwrap()
+            .expect("the stream is served")
+            .cursor
+    };
+    updates::set_enabled(&client, TENANT, true).await.unwrap();
+    let again = served().await;
+    assert!(again.epoch > epoch, "{again} after {epoch}");
+    let r = fetch(format!("{REST}/updates?from={before}"), None).await;
+    assert_eq!(r.status(), StatusCode::GONE, "the erased tenant's cursor");
+    // Under a clock that has gone back, the next is one past the last.
+    let ahead = again.epoch + 1_000_000_000_000;
+    let sql = "UPDATE ops.tenant_epoch SET epoch = $2 WHERE tenant = $1";
+    client.execute(sql, &[&TENANT, &ahead]).await.unwrap();
+    updates::set_enabled(&client, TENANT, true).await.unwrap();
+    assert_eq!(served().await.epoch, ahead + 1);
+
+    // 0103 A25: a stream that an earlier restore left unfilled, with nothing queued to fill
+    // it, is filled once the migration has run, which queues one fill however often it runs,
+    // and none for a stream that is served.
+    let migration = triplespace_db::MIGRATIONS
+        .iter()
+        .find(|m| m.name == "0108_streams_restored")
+        .unwrap();
+    client.batch_execute(migration.sql).await.unwrap();
+    assert_eq!(queued(&client).await, 0);
+    let sql = "UPDATE ops.tenant_epoch SET filled = false WHERE tenant = $1";
+    client.execute(sql, &[&TENANT]).await.unwrap();
+    for _ in 0..2 {
+        client.batch_execute(migration.sql).await.unwrap();
+    }
+    assert_eq!(queued(&client).await, 1);
+    assert_eq!(served().await.epoch, ahead + 2);
 }

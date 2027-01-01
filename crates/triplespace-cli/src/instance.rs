@@ -318,8 +318,16 @@ async fn write(
         owner: args.owner,
         owner_name: args.owner_name.clone(),
     };
-    let created =
-        tenant::create(client, key, &farm, &spec, &Attester::Instance(founding), t).await?;
+    let created = tenant::create(
+        client,
+        key,
+        &farm,
+        &spec,
+        &Attester::Instance(founding),
+        &triplespace_api_ingest::address::Earlier::default(),
+        t,
+    )
+    .await?;
     log::append(
         client,
         CONFIG_PARTITION,

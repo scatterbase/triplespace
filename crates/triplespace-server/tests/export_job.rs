@@ -711,6 +711,7 @@ async fn an_erasure_takes_the_kept_export_files() {
             parts: None,
             reason: "privacy".into(),
             authority: "ticket:77".into(),
+            stood: Vec::new(),
         },
         None,
         &actor,

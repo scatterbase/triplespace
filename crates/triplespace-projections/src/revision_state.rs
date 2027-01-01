@@ -633,6 +633,30 @@ pub(crate) async fn forget_at(cx: &PgCx, partition: i64, offset: i64) -> Result<
     .map_err(|e| sql(&e))
 }
 
+/// Where the tenant's revisions with these IDs are, an entity's or a page's: for each that
+/// has a row, its key, its partition and its offset. An adoption's read of what is here
+/// (05 §7.3); it answers no principal.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn places_of<C: scatter_log_postgres::PgClient>(
+    client: &C,
+    tenant: &str,
+    revids: &[i64],
+) -> Result<Vec<(i64, String, i64, i64)>, tokio_postgres::Error> {
+    Ok(client
+        .query(
+            "SELECT revid, entity_id, partition, \"offset\" FROM view.entity_revision
+             WHERE tenant = $1 AND revid = ANY($2)",
+            &[&tenant, &revids],
+        )
+        .await?
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
+        .collect())
+}
+
 /// Deletes the states a partition's records wrote for a tenant, for a reset of the page
 /// projection.
 ///

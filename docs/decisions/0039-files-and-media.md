@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-23 (A28)
+- **Updated:** 2027-01-01 (A29)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0007](0007-actor-identity.md), [0019](0019-discussions.md), [0040](0040-instance-prerogatives.md), [0041](0041-content-models.md)
 
@@ -377,3 +377,12 @@ Replaced text: 12 §4.4.
 - **Summary:** Hiding or erasing a file version queues the purge of all four tags its media answers carry: its bytes', its file's, its record's and its page's. A version is one subject of 0127 §2, and what hides or erases a subject queues the tags that an answer about it carries, from the one function both use (0127 A4). A24 left the `blob:` and `file:` tags queued by nothing, and A25 had an erasure queue the hash's tag only when it took the last reference to the bytes; an answer was reached all the same, by its record's and its page's tags, so what changes is that the two file tags are now queued, at the cost of fetching again the file's other versions and other files of the same bytes. Chapter text: 12 §4.4, §5.3.
 
 Replaced text: 12 §4.4, §5.3.
+
+### A29. An erased tenant's scope is queued, and a new use of its slug waits for it
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the rule that an address is used once, 2027-01-01; unconfirmed
+- **Change:** amends §9 (A26)
+- **Summary:** The erasure of a tenant that may have left anything in the blob store adds a row to `ops.blob_delete` with the scope and an empty hash, and no new tenant is given the slug (0111 A6) until the blob worker has taken the row away. A26 left the scope to the hourly sweep and let a new tenant's files stop it, which would have kept the erased tenant's files for ever under the new tenant's name. The queue already had the scope, the attempts and the worker, so no table was added. The worker empties the scope at once, and takes the row off once it finds the scope empty three minutes or more after the erasure, since an export job that was running may store its file for up to two after its last sign of life; it then notifies the provisioner. Whether the tenant may have left anything is asked before its rows are deleted: a file, a stashed upload, an object already queued, an export job, or views that are behind. Where there is nothing no row is written, so an instance with no blob store does not wait. An instance whose wiki had files waits for as long as no server runs with the blob store; taking the slug before that would leave the files. Tenants erased before this get a row from migration `0111_erased_scope`, since the database does not say whether they had files: there, a slug is taken again once a server has run. A restore of a backup written before that migration runs it again once the log is back. The worker and the making of a tenant take one lock, and the worker leaves a scope alone while a tenant with the slug has partitions. Chapter text: 12 §5.3; 03 §4.9; 08 §1.4, §6.6.
+
+Replaced text: 12 §5.3, that a new tenant given the slug stops the sweep by naming the scope.

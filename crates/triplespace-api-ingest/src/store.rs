@@ -3,13 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
+use scatter_actors::acl::Target;
+use scatter_ingest::store::{EarlierAdoption, Numbered, RevisionAt, Span};
 use scatter_ingest::{Cursor, IngestError, IngestStore, PageHolder, Sequence};
 use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::header::Header;
 use scatter_log::record::Record;
 use scatter_log::store::{Appended, Draft, Slot};
 use scatter_log_postgres::PgClient;
-use scatter_log_postgres::ids::{from_db, partition_from_db};
+use scatter_log_postgres::ids::{from_db, partition_from_db, to_db};
 use scatter_log_postgres::{log, reads, sequences};
 use scatter_projection::{
     Backend, Budget, Pipeline, ProjectionError, QueueLag, Queued, Stored, Work,
@@ -1145,14 +1147,217 @@ impl IngestStore for PgIngest {
             .map_err(db)
     }
 
-    async fn adoption_sources(
+    async fn adoptions(
         &self,
         cx: &mut PgCx,
         tenant: &str,
-    ) -> Result<Vec<String>, IngestError> {
-        queries::jobs::adoption_sources(cx, tenant)
+    ) -> Result<Vec<EarlierAdoption>, IngestError> {
+        let jobs = queries::jobs::adoptions(cx, tenant).await.map_err(db)?;
+        if jobs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let offsets: Vec<u64> = jobs
+            .iter()
+            .map(|(_, _, _, start)| from_db(*start))
+            .collect::<Result<_, _>>()?;
+        let times = match partition_lookup(cx, tenant, "log").await? {
+            Some(log) => reads::times_at(&*cx, log, &offsets).await?,
+            None => BTreeMap::new(),
+        };
+        jobs.into_iter()
+            .zip(offsets)
+            .map(|((job, source, floors, _), start)| {
+                Ok(EarlierAdoption {
+                    job_id: from_db(job)?,
+                    source,
+                    // Of a start with no record nothing is known to be younger.
+                    started: times.get(&start).copied().unwrap_or(u64::MAX),
+                    floors: floors.and_then(|f| serde_json::from_value(f).ok()),
+                })
+            })
+            .collect()
+    }
+
+    async fn entity_floor(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        entity_type: &str,
+    ) -> Result<u64, IngestError> {
+        let floor = queries::jobs::entity_floor(&*cx, tenant, entity_type)
+            .await
+            .map_err(db)?;
+        Ok(from_db(floor)?)
+    }
+
+    async fn page_id_and_floor(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        key: &str,
+        entity_type: &str,
+    ) -> Result<(Option<u64>, u64), IngestError> {
+        let cx = &*cx;
+        let owner = (!tenant.is_empty()).then_some(tenant);
+        let (page_id, floor) = tokio::join!(
+            reads::page_id_of(cx, owner, key),
+            queries::jobs::entity_floor(cx, tenant, entity_type),
+        );
+        Ok((page_id?, from_db(floor.map_err(db)?)?))
+    }
+
+    async fn named_accounts(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        keys: &[String],
+        names: &[String],
+    ) -> Result<Vec<(String, String)>, IngestError> {
+        queries::actors::named_accounts(&*cx, tenant, keys, names)
             .await
             .map_err(db)
+    }
+
+    /// `local`, `pages` and the entity sources', by name, which is the order they are
+    /// locked in.
+    async fn numbered_partitions(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+    ) -> Result<Vec<u64>, IngestError> {
+        Ok(log::partitions_of(&*cx, tenant)
+            .await?
+            .into_iter()
+            .filter(|(_, name)| {
+                matches!(name.as_str(), "local" | "pages") || name.starts_with("source/")
+            })
+            .map(|(partition, _)| partition)
+            .collect())
+    }
+
+    async fn numbered(
+        &self,
+        cx: &mut PgCx,
+        partition: u64,
+        from: u64,
+        pages: Span,
+        revisions: Span,
+    ) -> Result<Vec<Numbered>, IngestError> {
+        Ok(reads::numbered(
+            &*cx,
+            partition,
+            from,
+            (pages.above, pages.to),
+            (revisions.above, revisions.to),
+        )
+        .await?
+        .into_iter()
+        .map(|(offset, page_id, revid)| Numbered {
+            offset,
+            page_id,
+            revid,
+        })
+        .collect())
+    }
+
+    /// Talk pages by their rows, and by the keys of the `log`'s ACLs the sets and the titles
+    /// that were ever reserved (09 §4.7, §4.8): an ACL that was lifted has no row.
+    async fn page_ids_taken(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        pages: Span,
+        acls: u64,
+        from: u64,
+    ) -> Result<Vec<(u64, String)>, IngestError> {
+        let mut taken = BTreeMap::new();
+        for id in queries::pages::talk_pages(&*cx, tenant, to_db(pages.above)?, to_db(pages.to)?)
+            .await
+            .map_err(db)?
+        {
+            taken.insert(from_db(id)?, "a talk page".to_owned());
+        }
+        let size = log::size(&*cx, acls).await?;
+        for key in reads::keys_between(&*cx, acls, from, size).await? {
+            let (id, what) = match Target::parse(&key) {
+                Ok(Target::Set(id)) => (id, "a restriction set"),
+                Ok(Target::Page(id)) => (id, "a reserved title"),
+                _ => continue,
+            };
+            if pages.holds(id) {
+                taken.entry(id).or_insert_with(|| what.to_owned());
+            }
+        }
+        Ok(taken.into_iter().collect())
+    }
+
+    async fn entities_reserved(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+    ) -> Result<Vec<EntityId>, IngestError> {
+        crate::reservations::held(&*cx, tenant, std::time::SystemTime::now())
+            .await
+            .map_err(store)
+    }
+
+    async fn revisions_at(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        revids: &[u64],
+    ) -> Result<BTreeMap<u64, RevisionAt>, IngestError> {
+        if revids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let revids: Vec<i64> = revids.iter().map(|&r| to_db(r)).collect::<Result<_, _>>()?;
+        triplespace_projections::revision_state::places_of(&*cx, tenant, &revids)
+            .await
+            .map_err(db)?
+            .into_iter()
+            .map(|(revid, key, partition, offset)| {
+                Ok((
+                    from_db(revid)?,
+                    RevisionAt {
+                        partition: partition_from_db(partition),
+                        key,
+                        offset: from_db(offset)?,
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    async fn offsets_of_revids(
+        &self,
+        cx: &mut PgCx,
+        partition: u64,
+        key: &str,
+        revids: &[u64],
+    ) -> Result<BTreeMap<u64, u64>, IngestError> {
+        Ok(reads::offsets_of_revids(&*cx, partition, key, revids).await?)
+    }
+
+    async fn records_of_key(
+        &self,
+        cx: &mut PgCx,
+        partition: u64,
+        key: &str,
+    ) -> Result<Vec<Record>, IngestError> {
+        Ok(log::read_by_key(&*cx, partition, key)
+            .await?
+            .into_iter()
+            .map(|(_, record)| record)
+            .collect())
+    }
+
+    async fn latest_for_keys(
+        &self,
+        cx: &mut PgCx,
+        partition: u64,
+        keys: &[String],
+    ) -> Result<BTreeMap<String, (u64, Header)>, IngestError> {
+        Ok(reads::latest_headers(&*cx, partition, keys).await?)
     }
 
     async fn running_jobs(

@@ -12,8 +12,8 @@ use scatter_ingest::adopt::{
     Adopted, AdoptedItem, AdoptedPage, Adoption, Author, Floors, run_adoption,
 };
 use scatter_ingest::{
-    Attestation, BlockEntry, BlockPayload, IngestError, Request, SyncItem, run_batch, run_batch_in,
-    run_sync, write_many, write_operation,
+    Attestation, BlockEntry, BlockPayload, IngestError, Request, SourceIds, SyncItem, run_batch,
+    run_batch_in, run_sync, write_many, write_operation,
 };
 use scatter_log::body::Body;
 use scatter_log::cbor::Value;
@@ -279,6 +279,7 @@ async fn adoption_batch_sync_and_edit_end_to_end() {
             log: 700,
             user: 40,
         },
+        ids: SourceIds::default(),
         accounts: vec![account("librarybase:7", "Editor")],
         property_types: BTreeMap::new(),
         job_id: None,
@@ -366,6 +367,7 @@ async fn adoption_batch_sync_and_edit_end_to_end() {
             history: false,
             current_state_dump: false,
             floors: Floors::default(),
+            ids: SourceIds::default(),
             accounts: vec![],
             property_types: BTreeMap::new(),
             job_id: None,
@@ -2319,6 +2321,7 @@ async fn a_run_of_page_revisions_leaves_what_one_at_a_time_leaves() {
             log: 700,
             user: 40,
         },
+        ids: SourceIds::default(),
         accounts: vec![account("librarybase:7", "Editor")],
         property_types: BTreeMap::new(),
         job_id: None,
@@ -2464,6 +2467,7 @@ async fn an_adoption_in_blocks_leaves_what_one_revision_at_a_time_leaves() {
             log: 700,
             user: 40,
         },
+        ids: SourceIds::default(),
         accounts: vec![account("librarybase:7", "Editor")],
         property_types: BTreeMap::new(),
         job_id: None,
@@ -2601,6 +2605,7 @@ async fn a_history_adoption_over_postgres() {
             log: 700,
             user: 40,
         },
+        ids: SourceIds::default(),
         accounts: vec![account("librarybase:7", "Editor")],
         property_types: BTreeMap::new(),
         job_id: None,
@@ -2807,7 +2812,6 @@ async fn a_tenant_declares_and_loads_an_entity_source() {
             &p,
             &mut cx,
             TENANT,
-            "https://librarybase.org",
             "librarybase:1",
             &who,
             taken,
@@ -2833,7 +2837,6 @@ async fn a_tenant_declares_and_loads_an_entity_source() {
         &p,
         &mut cx,
         TENANT,
-        "https://librarybase.org",
         // One of the tenant's own: the operator would need an instance act (08 §8.1).
         "librarybase:1",
         &who,
@@ -2996,7 +2999,6 @@ async fn a_tenant_declares_and_loads_an_entity_source() {
         &p,
         &mut cx,
         TENANT,
-        "https://librarybase.org",
         // One of the tenant's own: the operator would need an instance act (08 §8.1).
         "librarybase:1",
         &who,

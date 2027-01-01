@@ -154,7 +154,7 @@ A resolver is a namespace whose titles are keys of a property bound to it by rol
 
 ### 3.1 A resolver is a namespace bound to a property
 
-*Sources: [0029](../decisions/0029-resolver-namespaces.md) §1, A12.*
+*Sources: [0029](../decisions/0029-resolver-namespaces.md) §1, A12; [0009](../decisions/0009-keyed-entity-types-and-domain.md) A20.*
 
 A resolver is a registry entry, a `config` record of kind `resolver` in the tenant `config` ([23](23-configuration-and-registry.md) §2.2), with defaults in `docs/registry/resolvers.toml`. It records:
 
@@ -171,7 +171,7 @@ A resolver is a registry entry, a `config` record of kind `resolver` in the tena
 
 **Until a tenant binds roles of its own, a resolver binds Wikidata's property** for its role, named by the registry's `wikidata` field (`P356` for DOI), in the form an instance mirroring Wikidata holds it, `WDP356`, as the statement UI reads its roles ([0029](../decisions/0029-resolver-namespaces.md) A12). A bound property's values are compared by the resolver's key everywhere: `view.identifier` is keyed so, a match key's lookup reads it so, and statement fusion, the merge of an identical statement and an import's diff compare so, so a DOI written in either case is one value. The stored value is kept as its graph wrote it. Rows indexed before were re-keyed by a migration where they were bare ASCII DOIs, and any other takes its key when its entity is next composed.
 
-**DOI is the first resolver, and is not a keyed type.** A DOI is a value an entity carries, not a subject to say things about, and a citation record stays an item with a DOI statement. The `doi:` prefix reserved for a keyed type is withdrawn.
+**DOI is the first resolver, and is not a keyed type.** A DOI is a value an entity carries, not a subject to say things about, and a citation record stays an item with a DOI statement. The `doi:` prefix reserved for a keyed type is withdrawn. So `doi:10.1000/xyz` is a key to look up and no entity's ID: a write to it is refused, and the refusal names the page `DOI:10.1000/xyz` and `GET /resolve` (§3.3), which find the entity to edit ([0009](../decisions/0009-keyed-entity-types-and-domain.md) A20; [04](04-entities-and-identifiers.md) §2.1).
 
 ### 3.2 The `resolver` namespace kind
 

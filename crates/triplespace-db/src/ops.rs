@@ -60,11 +60,11 @@ pub const OPS_TABLES: &[(&str, Backup)] = &[
     // Part of every cache key (03 §9.6): starting again from 0 could meet entries a CDN
     // still holds from before.
     ("visibility_epoch", Backup::Carried),
-    // A cursor is meaningful against its epoch alone (03 §4.11): starting again from 0
-    // would let a cursor from before the restore pass as current.
+    // Which streams were on (03 §4.11): a restore fills each again, in an epoch of its own
+    // (0103 A25).
     ("tenant_epoch", Backup::Carried),
-    // Part of every L1 key (03 §9.4): starting again from 0 could meet entries a Valkey
-    // still holds from before; the restore's rebuild bumps it past them.
+    // Part of every L1 key (03 §9.4): the restore's rebuild moves it on, to the clock or
+    // past this one, and so past what a Valkey still holds from before (0119 A18).
     ("cache_epoch", Backup::Carried),
     // The restore's own migrations write it.
     ("migration", Backup::Left),
@@ -73,7 +73,8 @@ pub const OPS_TABLES: &[(&str, Backup)] = &[
     ("projection_work", Backup::Left),
     // A partition stopped at a record: composition runs again on the restored instance.
     ("composition_failure", Backup::Left),
-    // Purges for caches a restored instance does not have.
+    // The replay queues those of the log's records again, under IDs past any the other
+    // instance gave (0103 A25).
     ("purge", Backup::Left),
     // A position in that queue, for a cache the restored instance may not be behind.
     ("purge_hook", Backup::Left),

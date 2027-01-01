@@ -1057,11 +1057,18 @@ async fn fill_ids(
     Ok(rows.map_err(e)?.iter().map(|r| r.get(0)).collect())
 }
 
-/// Ends a fill: the tenant's epoch begins where the fill did.
+/// Ends a fill: the tenant's epoch begins where the fill did. This is the one place an epoch
+/// begins, and its number is the clock in microseconds, or one past the old where that is
+/// ahead, as the L0 epoch's is ([`triplespace_projections::common::bump_l0_epoch`]): so no
+/// stream repeats an epoch that readers hold positions in, neither that of a restored
+/// database, whose original may have begun others since the backup, nor that of a tenant made
+/// again under the slug of an erased one.
+// 0032 §6 (A29)
 async fn finish_fill(cx: &PgCx, tenant: &str, start: i64) -> Result<(), String> {
     cx.execute(
         "UPDATE ops.tenant_epoch
-            SET epoch = epoch + 1, filled = true, rendering_version = $2, horizon = $3,
+            SET epoch = greatest(epoch + 1, (extract(epoch FROM clock_timestamp()) * 1000000)::bigint),
+                filled = true, rendering_version = $2, horizon = $3,
                 fill_at = NULL, fill_start = NULL, fill_shared = false
           WHERE tenant = $1",
         &[&tenant, &RENDERING_VERSION, &start],
@@ -1440,7 +1447,9 @@ pub async fn sweep_tenant<C: PgClient>(
 /// A position in a tenant's stream, `{epoch}:{seq}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cursor {
-    /// The tenant's epoch.
+    /// The tenant's epoch: when it began, in microseconds since 1970, or a small number where
+    /// it began before epochs were taken from the clock (0032 A29). A cursor is good against
+    /// the same epoch alone, and nothing orders them.
     pub epoch: i64,
     /// The last `seq` applied.
     pub seq: i64,
@@ -1874,8 +1883,10 @@ mod tests {
     // 02 §6.4: a cursor is `{epoch}:{seq}`.
     #[test]
     fn a_cursor_round_trips() {
-        let c = Cursor { epoch: 3, seq: 41 };
-        assert_eq!(Cursor::parse(&c.to_string()), Some(c));
+        for epoch in [3, 1_798_761_600_000_000] {
+            let c = Cursor { epoch, seq: 41 };
+            assert_eq!(Cursor::parse(&c.to_string()), Some(c));
+        }
         assert_eq!(Cursor::parse("41"), None);
     }
 }

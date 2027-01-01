@@ -33,25 +33,29 @@
 //! tenant's `pages` partition under the source's page ID and revision ID, with the same
 //! attribution as an entity revision, and skipped on a re-run when present.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use scatter_log::record::Record;
 use scatter_log::store::Draft;
-use scatter_projection::{Budget, Pipeline};
+use scatter_projection::{Budget, Pipeline, par_map};
 use scatter_providers::Registry;
 use scatter_wikibase_changeset::{
     Context, Graph, JobHeader, Mode, Operation, ProviderOrder, validate,
 };
 use scatter_wikibase_model::entity::Entity;
-use scatter_wikibase_model::id::EntityId;
+use scatter_wikibase_model::hash::{HashMismatches, Hasher};
+use scatter_wikibase_model::id::{EntityId, Subject};
 use scatter_wikibase_model::value::DataType;
 use serde::{Deserialize, Serialize};
 
 use crate::IngestError;
+use crate::adopt_again::{
+    Adoptions, Drawn, Here, Said, SourceIds, Standing, Wanted, refuse_given_out,
+};
 use crate::job::{Counts, Job, Reject};
-use crate::store::{IngestStore, Sequence};
+use crate::store::{EarlierAdoption, IngestStore, Sequence};
 use crate::write::{
-    Attestation, BlockEntry, BlockPayload, RawRecord, Request, append_projected, write_many,
+    Attestation, BlockEntry, BlockPayload, RawRecord, Request, append_projected,
+    append_projected_many, with_statement_ids, write_many,
 };
 
 /// The actor payload type (payloads-actors.md), for the surrogates the job mints.
@@ -218,6 +222,9 @@ pub struct Adoption {
     pub current_state_dump: bool,
     /// The floors.
     pub floors: Floors,
+    /// The source's numbers that this adoption writes, which are checked against those the
+    /// tenant gave out itself (0035 §4, A20). Ones left out are not.
+    pub ids: SourceIds,
     /// The source's accounts as actor-record drafts, keyed by actor key, for the tenant's
     /// `actors` partition; one already present is left alone (0035 §5).
     pub accounts: Vec<Draft>,
@@ -240,18 +247,20 @@ pub struct AdoptionOutcome {
     pub job_id: u64,
     /// The counts.
     pub counts: Counts,
+    /// Of the rejects, the revisions that are here with something other in them, or whose
+    /// place here was taken by a change made here (0035 §3): a source that changed.
+    pub conflicts: u64,
     /// Accounts written (those not already present).
     pub accounts: u64,
     /// The rejects.
     pub rejects: Vec<Reject>,
 }
 
-async fn preconditions<S: IngestStore>(
-    store: &S,
-    cx: &mut S::Cx,
+/// What is refused before the tenant's records are looked at (0035 §2).
+fn preconditions(
     tenant: &str,
     adoption: &Adoption,
-    local: u64,
+    earlier: &[EarlierAdoption],
 ) -> Result<(), IngestError> {
     if !adoption.frozen {
         return Err(IngestError::AdoptionRefused(
@@ -275,20 +284,10 @@ async fn preconditions<S: IngestStore>(
             adoption.issuer
         )));
     }
-    if !store.only_adoptions(cx, local).await? {
-        return Err(IngestError::AdoptionRefused(
-            "the local partition holds entity records that are not adoptions".into(),
-        ));
-    }
-    if let Some(other) = store
-        .adoption_sources(cx, tenant)
-        .await?
-        .into_iter()
-        .find(|s| *s != adoption.source)
-    {
+    if let Some(other) = earlier.iter().find(|e| e.source != adoption.source) {
         return Err(IngestError::AdoptionRefused(format!(
-            "the tenant was adopted from `{other}`, not `{}`",
-            adoption.source
+            "the tenant was adopted from `{}`, not `{}`",
+            other.source, adoption.source
         )));
     }
     Ok(())
@@ -338,7 +337,8 @@ pub async fn run_adoption<S: IngestStore>(
     now: u64,
     batch: usize,
 ) -> Result<AdoptionOutcome, IngestError> {
-    run_adoption_then(
+    // Boxed: too large a future for a caller to hold in its own.
+    Box::pin(run_adoption_then(
         store,
         pipeline,
         tenant,
@@ -349,7 +349,7 @@ pub async fn run_adoption<S: IngestStore>(
         now,
         batch,
         async |_| Ok(serde_json::Map::new()),
-    )
+    ))
     .await
 }
 
@@ -372,15 +372,50 @@ pub async fn run_adoption_then<S: IngestStore>(
     batch: usize,
     after: impl AsyncFnOnce(u64) -> Result<serde_json::Map<String, serde_json::Value>, IngestError>,
 ) -> Result<AdoptionOutcome, IngestError> {
-    let mut cx = store.begin().await?;
-    let local = store
-        .partition(&mut cx, tenant, "local")
+    let mut adoption = adoption;
+    adoption.ids.sort();
+    let adoption = adoption;
+    // Each round but the last follows an adoption that began while this one waited.
+    let (mut cx, mut adoptions, drawn) = loop {
+        let mut cx = store.begin().await?;
+        let local = store
+            .partition(&mut cx, tenant, "local")
+            .await?
+            .ok_or_else(|| IngestError::NoPartition {
+                tenant: tenant.to_string(),
+                graph: "local".into(),
+            })?;
+        let drawn = Drawn {
+            actors: store.partition(&mut cx, tenant, "actors").await?,
+            log: store.partition(&mut cx, tenant, "log").await?,
+            local,
+            pages: store.partition(&mut cx, tenant, "pages").await?,
+        };
+        let earlier = store.adoptions(&mut cx, tenant).await?;
+        preconditions(tenant, &adoption, &earlier)?;
+        let adoptions = Adoptions::of(earlier.clone());
+        // Takes the locks that the numbers are drawn under, which this unit holds until the
+        // floors are raised: a number drawn after it is above the dump's (0035 §4, A20).
+        if refuse_given_out(
+            store, &mut cx, tenant, &adoption, &earlier, &adoptions, &drawn,
+        )
         .await?
-        .ok_or_else(|| IngestError::NoPartition {
-            tenant: tenant.to_string(),
-            graph: "local".into(),
-        })?;
-    preconditions(store, &mut cx, tenant, &adoption, local).await?;
+        {
+            break (cx, adoptions, drawn);
+        }
+        store.rollback(cx).await?;
+    };
+    let Drawn {
+        actors,
+        local,
+        pages,
+        ..
+    } = drawn;
+    if !store.only_adoptions(&mut cx, local).await? {
+        return Err(IngestError::AdoptionRefused(
+            "the local partition holds entity records that are not adoptions".into(),
+        ));
+    }
 
     let mut header = JobHeader::local(&adoption.source);
     header.version = Some(adoption.version.clone());
@@ -395,14 +430,6 @@ pub async fn run_adoption_then<S: IngestStore>(
     header
         .params
         .insert("history".into(), history_name(adoption.history).into());
-    let pages = store.partition(&mut cx, tenant, "pages").await?;
-    let actors = store.partition(&mut cx, tenant, "actors").await?;
-    // The accounts come before the `log` in the order every writer takes (03 §9.10).
-    if !adoption.accounts.is_empty()
-        && let Some(actors) = actors
-    {
-        store.lock_partition(&mut cx, actors).await?;
-    }
     let mut job = Job::start(store, pipeline, &mut cx, tenant, header, attestation, now).await?;
     // Besides its graph, an adoption writes the tenant's pages and actors (0006 A36).
     for (partition, graph) in [(pages, "pages"), (actors, "actors")] {
@@ -411,52 +438,21 @@ pub async fn run_adoption_then<S: IngestStore>(
         }
     }
     set_floors(store, &mut cx, tenant, &adoption.floors).await?;
-
-    // Accounts (0035 §5): the source's users under the tenant's issuer, skipping any
-    // already present, such as the owner `instance create --adopt` made.
-    let mut accounts = 0u64;
-    if !adoption.accounts.is_empty() {
-        let actors = actors.ok_or_else(|| IngestError::NoPartition {
-            tenant: tenant.to_string(),
-            graph: "actors".into(),
-        })?;
-        for mut draft in adoption.accounts.clone() {
-            let key = draft.key.clone().unwrap_or_default();
-            if store.latest_for_key(&mut cx, actors, &key).await?.is_some() {
-                continue;
-            }
-            if draft.logid.is_none() {
-                draft.logid = Some(store.next_id(&mut cx, tenant, &Sequence::Log).await?);
-            }
-            append_projected(store, pipeline, &mut cx, actors, draft, Budget::NONE).await?;
-            accounts += 1;
-        }
-    }
+    // With the start, under the lock their names were compared under (0035 §5).
+    let accounts = write_accounts(store, pipeline, &mut cx, tenant, actors, &adoption).await?;
+    let started = store.time(&mut cx, now).await?;
     store.commit(cx).await?;
+    adoptions.begun(job.id, started, Some(adoption.floors.clone()));
 
-    let order = ProviderOrder::default();
-    let cx_v = Context {
-        graph: Graph::Local,
-        mode: Some(Mode::Adopt),
-        order: &order,
-        providers: registry,
-        types: &adoption.property_types,
-        strict_properties: false,
-    };
     let job_attestation = job.record_attestation();
-    // An adopted entity's IDs are the source's own, so its hashes are computed as a local
-    // entity's are.
-    let hasher = scatter_wikibase_model::hash::Hasher::local();
     let mut counts = Counts::default();
+    let mut conflicts = 0u64;
     let mut rejects = Vec::new();
     let mut progress = Progress::default();
     let mut surrogates: BTreeMap<(String, String), String> = BTreeMap::new();
-    let mut entities = 0u64;
     let unit = AdoptionUnit {
         tenant,
         adoption: &adoption,
-        job_attestation: &job_attestation,
-        now,
         actors,
         local,
         pages,
@@ -478,136 +474,61 @@ pub async fn run_adoption_then<S: IngestStore>(
         // An erasure may have come between two units, and waits for this one from here
         // on (0035 A17): what stands is read again under the locks.
         unit.lock(store, &mut cx).await?;
-        progress.forget();
-        for (line, item) in taken {
-            let adopted = match item {
-                AdoptedItem::Entity(a) => a,
-                AdoptedItem::Page(page) => {
-                    match adopt_page(
-                        store,
-                        pipeline,
-                        &mut cx,
-                        &unit,
-                        page,
-                        &mut progress,
-                        &mut surrogates,
-                    )
-                    .await?
-                    {
-                        PageOutcome::Written => counts.adopted += 1,
-                        PageOutcome::Present => counts.unchanged += 1,
-                        PageOutcome::Erased => {
-                            counts.unchanged += 1;
-                            counts.erased += 1;
-                        }
-                        PageOutcome::Conflict(reason) => {
-                            counts.rejected += 1;
-                            let r = Reject {
-                                line,
-                                match_key: None,
-                                reason,
-                            };
-                            job.reject(r.clone());
-                            rejects.push(r);
-                        }
-                    }
-                    continue;
-                }
-            };
-            let id: EntityId = adopted.id.clone();
-            // What stands of the entity comes before anything the revision says: a reject quotes
-            // what is wrong with one, and of what was erased here nothing is written again, in
-            // the job's own record either (0035 A17).
-            let standing = progress
-                .standing(
-                    store,
-                    pipeline,
-                    &mut cx,
-                    &unit,
-                    (&Graph::Local, id.as_str()),
-                    adopted.source_revid,
-                )
-                .await?;
-            if standing == Standing::Erased {
-                counts.unchanged += 1;
-                counts.erased += 1;
-                continue;
+        progress.queued.clear();
+        let wanted = taken
+            .iter()
+            .map(|(_, item)| unit.wanted(item))
+            .collect::<Result<Vec<_>, _>>()?;
+        let here = Here::read(store, &mut cx, tenant, &adoption, &adoptions, &wanted).await?;
+        // Each revision is set against what is here on every core: the two are encoded, and
+        // where they differ decoded.
+        let revisions: Vec<_> = taken.into_iter().zip(wanted).collect();
+        let judged = par_map(revisions, |((line, item), wanted)| {
+            judge(line, item, wanted, &here, &unit)
+        });
+        for revision in judged {
+            let mut revision = revision?;
+            if matches!(revision.standing, Standing::New { .. }) {
+                progress
+                    .among_queued(store, pipeline, &mut cx, &unit, &adoptions, &mut revision)
+                    .await?;
             }
-            // The hash guard, as for a mirror (0006 §2, A48): the source's hashes come from
-            // Wikibase's own code, so each is recomputed and dropped where it matches. Its
-            // mismatches count, or fail the job, once the revision is to be written.
-            let mut entity = adopted.entity;
-            let mismatches = entity
-                .as_mut()
-                .map(|e| hasher.reconcile(e))
-                .unwrap_or_default();
-            let op = Operation::Adopt {
-                id: id.clone(),
-                entity,
-                redirect: adopted.redirect,
-                source_revid: adopted.source_revid,
-                source_parentid: adopted.source_parentid,
-                source_time: adopted.source_time,
-                source_pageid: adopted.source_pageid,
-                minor: adopted.minor,
-                withheld: adopted.withheld,
-            };
-            let reject =
-                |reason: String, counts: &mut Counts, job: &mut Job, rejects: &mut Vec<Reject>| {
-                    counts.rejected += 1;
-                    let r = Reject {
-                        line,
-                        match_key: None,
-                        reason,
-                    };
-                    job.reject(r.clone());
-                    rejects.push(r);
-                };
-            let problems = validate(&op, &cx_v);
-            if !problems.is_empty() {
-                reject(
-                    format!(
-                        "`{id}` revision {}: {}",
-                        adopted.source_revid,
-                        problems
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join("; ")
-                    ),
-                    &mut counts,
-                    &mut job,
-                    &mut rejects,
-                );
-                continue;
-            }
-            // Idempotent resume (0035 §3): present with the same content is skipped,
-            // present with other content is rejected.
-            match standing {
-                Standing::New { first } => entities += u64::from(first),
-                Standing::Present | Standing::Erased => {
+            let reason = match (&revision.standing, revision.problems.take()) {
+                (Standing::Same, _) => {
                     counts.unchanged += 1;
                     continue;
                 }
-                Standing::Holds(content_hash) => {
-                    let content = serde_json::to_value(&op).map_err(|e| e.to_string())?;
-                    if content_hash == Some(hash_of(&content)?) {
-                        counts.unchanged += 1;
-                    } else {
-                        reject(
-                            format!(
-                                "`{id}` revision {} is present with other content (ts-adopt-conflict)",
-                                adopted.source_revid
-                            ),
-                            &mut counts,
-                            &mut job,
-                            &mut rejects,
-                        );
-                    }
+                (Standing::Erased, _) => {
+                    counts.unchanged += 1;
+                    counts.erased += 1;
                     continue;
                 }
+                (Standing::New { .. }, None) => None,
+                (Standing::New { .. } | Standing::Changed | Standing::Behind, Some(problems)) => {
+                    Some(format!("{}: {problems}", revision.name()))
+                }
+                (Standing::Behind, None) => Some(format!(
+                    "{} is not here, and cannot be put in front of a later one that is",
+                    revision.name()
+                )),
+                (standing, _) => standing.conflict().map(|conflict| {
+                    conflicts += 1;
+                    format!("{} {conflict} (ts-adopt-conflict)", revision.name())
+                }),
+            };
+            if let Some(reason) = reason {
+                counts.rejected += 1;
+                let r = Reject {
+                    line: revision.line,
+                    match_key: None,
+                    reason,
+                };
+                job.reject(r.clone());
+                rejects.push(r);
+                continue;
             }
-            let actor = match &adopted.author {
+            let (author, comment, mismatches) = revision.said.taken();
+            let actor = match &author {
                 Author::Job => Some(job_attestation.actor.clone()),
                 Author::Actor(key) => Some(key.clone()),
                 Author::Hidden => None,
@@ -625,25 +546,18 @@ pub async fn run_adoption_then<S: IngestStore>(
                     .await?,
                 ),
             };
-            if let Err(e) = job.reconciled(id.as_str(), &mismatches) {
+            if let Err(e) = job.reconciled(&revision.wanted.1, &mismatches) {
                 return Err(job.abort(store, pipeline, cx, e, now).await);
             }
             let mut request = Request::new(tenant, job_attestation.as_actor(actor.as_deref()), now);
             request.budget = Budget::NONE;
             if adoption.history {
-                request.revid = Some(adopted.source_revid);
-                request.comment = adopted.comment.filter(|c| !c.is_empty());
+                request.revid = Some(revision.wanted.2);
+                request.comment = comment.filter(|c| !c.is_empty());
             }
-            if !progress.block.takes(&Graph::Local) {
-                progress.flush(store, pipeline, &mut cx, &unit).await?;
-            }
-            progress.entity.queued(id.as_str(), adopted.source_revid);
-            progress.block.push(
-                Graph::Local,
-                id.as_str().to_string(),
-                request,
-                Queued::Entity(op),
-            );
+            progress
+                .push(store, pipeline, &mut cx, &unit, revision, request)
+                .await?;
             counts.adopted += 1;
         }
         progress.flush(store, pipeline, &mut cx, &unit).await?;
@@ -667,7 +581,10 @@ pub async fn run_adoption_then<S: IngestStore>(
     );
     extra.insert("accounts".into(), accounts.into());
     extra.insert("history".into(), history_name(adoption.history).into());
-    extra.insert("entities".into(), entities.into());
+    extra.insert("entities".into(), progress.new_entities.into());
+    if conflicts > 0 {
+        extra.insert("conflicts".into(), conflicts.into());
+    }
     if progress.new_pages > 0 {
         extra.insert("pages".into(), progress.new_pages.into());
     }
@@ -681,26 +598,226 @@ pub async fn run_adoption_then<S: IngestStore>(
     Ok(AdoptionOutcome {
         job_id: job.id,
         counts,
+        conflicts,
         accounts,
         rejects,
     })
 }
 
-/// What an adopted page revision came to.
-enum PageOutcome {
-    Written,
-    Present,
-    /// Passed over: it, or the page it is of, was erased here.
-    Erased,
-    Conflict(String),
+/// How many accounts are appended as one block.
+const ACCOUNTS: usize = 1000;
+
+/// Writes the source's accounts that are not here yet as actor records, in the unit of work
+/// that starts the job, which holds `actors`, and returns how many it wrote (0035 §5). One
+/// already present is left alone, such as the owner `instance create --adopt` made.
+async fn write_accounts<S: IngestStore>(
+    store: &S,
+    pipeline: &Pipeline<S>,
+    cx: &mut S::Cx,
+    tenant: &str,
+    actors: Option<u64>,
+    adoption: &Adoption,
+) -> Result<u64, IngestError> {
+    if adoption.accounts.is_empty() {
+        return Ok(0);
+    }
+    let actors = actors.ok_or_else(|| IngestError::NoPartition {
+        tenant: tenant.to_string(),
+        graph: "actors".into(),
+    })?;
+    // Asked before the first is written: the planner has no statistics on a partition that
+    // this unit is filling, and a look for a key in it then reads all of it.
+    let keys: Vec<String> = adoption
+        .accounts
+        .iter()
+        .filter_map(|draft| draft.key.clone())
+        .collect();
+    let mut present = BTreeSet::new();
+    for some in keys.chunks(ACCOUNTS) {
+        present.extend(store.latest_for_keys(cx, actors, some).await?.into_keys());
+    }
+    let absent: Vec<&Draft> = adoption
+        .accounts
+        .iter()
+        .filter(|draft| !draft.key.as_ref().is_some_and(|k| present.contains(k)))
+        .collect();
+    for some in absent.chunks(ACCOUNTS) {
+        let mut logids = store
+            .next_ids(cx, tenant, &Sequence::Log, some.len())
+            .await?
+            .into_iter();
+        let block = some
+            .iter()
+            .map(|draft| {
+                let logid = draft.logid.or_else(|| logids.next());
+                let draft = Draft {
+                    logid,
+                    ..(*draft).clone()
+                };
+                let commitment = draft.body.commitment();
+                (draft, commitment)
+            })
+            .collect();
+        append_projected_many(store, pipeline, cx, actors, block, Budget::NONE).await?;
+    }
+    Ok(absent.len() as u64)
+}
+
+/// A revision of the dump as the job would write it, and how it stands to what is here.
+struct Judged {
+    /// Where it is in the dump.
+    line: usize,
+    wanted: Wanted,
+    standing: Standing,
+    /// What is wrong with it, where it would have to be written.
+    problems: Option<String>,
+    said: Revision,
+}
+
+/// What a revision of the dump is written from.
+// A unit holds so many of them at most, so the variants' size difference costs little.
+#[allow(clippy::large_enum_variant)]
+enum Revision {
+    Entity {
+        op: Operation,
+        /// The hashes that differ from the source's (0006 A48).
+        mismatches: HashMismatches,
+        comment: Option<String>,
+        author: Author,
+    },
+    Page(AdoptedPage),
+}
+
+impl Revision {
+    fn said(&self) -> (Said<'_>, Option<&str>) {
+        match self {
+            Self::Entity { op, comment, .. } => (Said::Entity(op), comment.as_deref()),
+            Self::Page(page) => (Said::Page(page), page.comment.as_deref()),
+        }
+    }
+
+    /// The author, the comment and the mismatches, for the write.
+    fn taken(&mut self) -> (Author, Option<String>, HashMismatches) {
+        match self {
+            Self::Entity {
+                mismatches,
+                comment,
+                author,
+                ..
+            } => (author.clone(), comment.take(), std::mem::take(mismatches)),
+            Self::Page(page) => (
+                page.author.clone(),
+                page.comment.take(),
+                HashMismatches::default(),
+            ),
+        }
+    }
+}
+
+impl Judged {
+    /// The revision as a reject names it.
+    fn name(&self) -> String {
+        let (_, key, revid) = &self.wanted;
+        match self.said {
+            Revision::Entity { .. } => format!("`{key}` revision {revid}"),
+            Revision::Page(_) => format!("page {key} revision {revid}"),
+        }
+    }
+}
+
+/// Sets a revision against what is here (0035 §3). Of what was erased here nothing is said,
+/// in the job's own record either, as a reject would quote what is wrong with it (A17); and
+/// what is here already is not checked again.
+fn judge(
+    line: usize,
+    item: AdoptedItem,
+    wanted: Wanted,
+    here: &Here,
+    unit: &AdoptionUnit<'_>,
+) -> Result<Judged, IngestError> {
+    let said = match item {
+        AdoptedItem::Entity(adopted) => {
+            // The hash guard, as for a mirror (0006 §2, A48): the source's hashes come from
+            // Wikibase's own code, so each is recomputed and dropped where it matches. Its
+            // mismatches count, or fail the job, once the revision is to be written. An
+            // adopted entity's IDs are the source's own, so its hashes are computed as a
+            // local entity's are.
+            let mut entity = adopted.entity;
+            let mismatches = entity
+                .as_mut()
+                .map(|e| Hasher::local().reconcile(e))
+                .unwrap_or_default();
+            let op = Operation::Adopt {
+                id: adopted.id,
+                entity,
+                redirect: adopted.redirect,
+                source_revid: adopted.source_revid,
+                source_parentid: adopted.source_parentid,
+                source_time: adopted.source_time,
+                source_pageid: adopted.source_pageid,
+                minor: adopted.minor,
+                withheld: adopted.withheld,
+            };
+            Revision::Entity {
+                op: with_ids(op),
+                mismatches,
+                comment: adopted.comment,
+                author: adopted.author,
+            }
+        }
+        AdoptedItem::Page(page) => Revision::Page(page),
+    };
+    let (what, comment) = said.said();
+    let standing = here.standing(&wanted, what, comment, unit.adoption.history)?;
+    let problems = match (&said, &standing) {
+        (
+            Revision::Entity { op, .. },
+            Standing::New { .. } | Standing::Changed | Standing::Behind,
+        ) => {
+            let cx = Context {
+                graph: Graph::Local,
+                mode: Some(Mode::Adopt),
+                order: &ProviderOrder::default(),
+                providers: unit.registry,
+                types: &unit.adoption.property_types,
+                strict_properties: false,
+            };
+            let problems: Vec<String> = validate(op, &cx).iter().map(ToString::to_string).collect();
+            (!problems.is_empty()).then(|| problems.join("; "))
+        }
+        _ => None,
+    };
+    Ok(Judged {
+        line,
+        wanted,
+        standing,
+        problems,
+        said,
+    })
+}
+
+/// The operation with the IDs its write gives to statements that have none, as its record
+/// has them.
+fn with_ids(op: Operation) -> Operation {
+    let Operation::Adopt {
+        id,
+        entity: Some(entity),
+        ..
+    } = &op
+    else {
+        return op;
+    };
+    if entity.all_statements().all(|s| s.id.is_some()) {
+        return op;
+    }
+    let subject = Subject::Entity(id.clone());
+    with_statement_ids(&op, &subject)
 }
 
 /// The job-wide inputs a revision's write needs.
 struct AdoptionUnit<'a> {
     tenant: &'a str,
     adoption: &'a Adoption,
-    job_attestation: &'a Attestation,
-    now: u64,
     /// The tenant's `actors` partition, which takes the surrogates of unnamed authors.
     actors: Option<u64>,
     local: u64,
@@ -724,15 +841,18 @@ impl AdoptionUnit<'_> {
         Ok(())
     }
 
-    /// The partition of `graph`.
-    fn partition(&self, graph: &Graph) -> Result<u64, IngestError> {
-        match graph {
-            Graph::Local => Ok(self.local),
-            _ => self.pages.ok_or_else(|| IngestError::NoPartition {
-                tenant: self.tenant.to_string(),
-                graph: "pages".into(),
-            }),
-        }
+    /// The partition a revision goes to, its key there and its revision ID.
+    fn wanted(&self, item: &AdoptedItem) -> Result<Wanted, IngestError> {
+        Ok(match item {
+            AdoptedItem::Entity(a) => (self.local, a.id.as_str().to_string(), a.source_revid),
+            AdoptedItem::Page(p) => {
+                let pages = self.pages.ok_or_else(|| IngestError::NoPartition {
+                    tenant: self.tenant.to_string(),
+                    graph: "pages".into(),
+                })?;
+                (pages, p.page_id.to_string(), p.source_revid)
+            }
+        })
     }
 }
 
@@ -744,110 +864,99 @@ enum Queued {
     Page(RawRecord),
 }
 
-/// The revisions decided and not yet written: one graph's, in order (0013 A88).
-#[derive(Default)]
-struct Block {
-    graph: Option<Graph>,
-    items: Vec<(Request, Queued)>,
-    keys: std::collections::BTreeSet<String>,
-}
-
-impl Block {
-    /// Whether a revision of `graph` can join the block: it is empty or of that graph.
-    /// Entity and page revisions are not mixed, so that the revision IDs a
-    /// `--current-only` adoption mints are taken in the order the revisions come.
-    fn takes(&self, graph: &Graph) -> bool {
-        self.graph.as_ref().is_none_or(|g| g == graph)
-    }
-
-    /// Whether a record under `key` of `graph` waits in the block.
-    fn holds(&self, graph: &Graph, key: &str) -> bool {
-        self.graph.as_ref() == Some(graph) && self.keys.contains(key)
-    }
-
-    fn push(&mut self, graph: Graph, key: String, request: Request, queued: Queued) {
-        self.graph = Some(graph);
-        self.keys.insert(key);
-        self.items.push((request, queued));
-    }
-}
-
-/// Where the job is: the entity and the page it is on, and the block it is filling.
+/// The revisions of the unit that are to be written: those that wait as a block, one
+/// graph's, in order (0013 A88), and how far the unit has come.
 #[derive(Default)]
 struct Progress {
-    entity: Resume,
-    page: Resume,
-    /// Pages written to for the first time by this run.
+    graph: Option<Graph>,
+    block: Vec<(Request, Queued)>,
+    /// The newest revision the unit writes of each entity and page, by partition and key.
+    queued: BTreeMap<(u64, String), u64>,
+    /// Entities written to for the first time by this run.
+    new_entities: u64,
+    /// Pages, likewise.
     new_pages: u64,
-    block: Block,
 }
 
 impl Progress {
-    /// Forgets what stood of the entity and the page the job is on, to have it read again.
-    fn forget(&mut self) {
-        self.entity = Resume::default();
-        self.page = Resume::default();
-    }
-
-    /// What is known of the subject the job is on in `graph`.
-    fn resume(&mut self, graph: &Graph) -> &mut Resume {
-        match graph {
-            Graph::Local => &mut self.entity,
-            _ => &mut self.page,
-        }
-    }
-
-    /// How revision `revid` of the entity or page under `key` stands to what the tenant
-    /// holds of it (0035 §3).
-    async fn standing<S: IngestStore>(
+    /// Settles how a revision that was not here when the unit began stands to those the unit
+    /// has queued since. One that a dump repeats is set against the first, once that is
+    /// written.
+    async fn among_queued<S: IngestStore>(
         &mut self,
         store: &S,
         pipeline: &Pipeline<S>,
         cx: &mut S::Cx,
         unit: &AdoptionUnit<'_>,
-        (graph, key): (&Graph, &str),
-        revid: u64,
-    ) -> Result<Standing, IngestError> {
-        let history = unit.adoption.history;
-        if self.resume(graph).key.as_deref() != Some(key) {
-            // One the job comes back to while its records wait in the block is read once
-            // they are written.
-            if self.block.holds(graph, key) {
-                self.flush(store, pipeline, cx, unit).await?;
-            }
-            let newest = Present::read(store, cx, unit.partition(graph)?, key).await?;
-            if history && let Some((_, record)) = &newest {
-                refuse_behind_current(key, record)?;
-            }
-            *self.resume(graph) = Resume {
-                key: Some(key.to_string()),
-                newest: newest.map(|(present, _)| present),
-            };
-        }
-        // The content of a record still in the block is known once it is written.
-        if self
-            .resume(graph)
-            .newest
-            .is_some_and(|p| p.held == Held::Unwritten && (!history || p.revid == revid))
-        {
-            self.flush(store, pipeline, cx, unit).await?;
-        }
-        let Some(present) = self.resume(graph).newest else {
-            return Ok(Standing::New { first: true });
+        adoptions: &Adoptions,
+        revision: &mut Judged,
+    ) -> Result<(), IngestError> {
+        let (partition, key, revid) = &revision.wanted;
+        let Some(&newest) = self.queued.get(&(*partition, key.clone())) else {
+            return Ok(());
         };
-        Ok(match present.held {
-            Held::Gone => Standing::Erased,
-            _ if history && revid < present.revid => Standing::Present,
-            _ if history && revid > present.revid => Standing::New { first: false },
-            Held::Erased => Standing::Erased,
-            Held::Content(hash) => Standing::Holds(Some(hash)),
-            Held::Other if history => Standing::Present,
-            Held::Unwritten | Held::Other => Standing::Holds(None),
-        })
+        if unit.adoption.history && *revid > newest {
+            revision.standing = Standing::New { first: false };
+            return Ok(());
+        }
+        self.flush(store, pipeline, cx, unit).await?;
+        let here = Here::read(
+            store,
+            cx,
+            unit.tenant,
+            unit.adoption,
+            adoptions,
+            std::slice::from_ref(&revision.wanted),
+        )
+        .await?;
+        let (said, comment) = revision.said.said();
+        revision.standing =
+            here.standing(&revision.wanted, said, comment, unit.adoption.history)?;
+        Ok(())
     }
 
-    /// Writes the block ([`write_many`]), and takes from the records written the content
-    /// of the newest record of the entity or page the job is on, for the resume check.
+    /// Queues a revision. Entity and page revisions are not mixed in a block, so that the
+    /// revision IDs a `--current-only` adoption mints are taken in the order the revisions
+    /// come.
+    async fn push<S: IngestStore>(
+        &mut self,
+        store: &S,
+        pipeline: &Pipeline<S>,
+        cx: &mut S::Cx,
+        unit: &AdoptionUnit<'_>,
+        revision: Judged,
+        request: Request,
+    ) -> Result<(), IngestError> {
+        let first = u64::from(revision.standing == Standing::New { first: true });
+        let (partition, key, revid) = revision.wanted;
+        let (graph, queued) = match revision.said {
+            Revision::Entity { op, .. } => {
+                self.new_entities += first;
+                (Graph::Local, Queued::Entity(op))
+            }
+            Revision::Page(page) => {
+                self.new_pages += first;
+                let raw = RawRecord {
+                    graph: "pages".into(),
+                    payload_type: page.payload_type,
+                    key: Some(key.clone()),
+                    page_id: Some(page.page_id),
+                    content: scatter_log::cbor::Value::from_json(&page.content),
+                    extra: page.extra,
+                };
+                (Graph::Pages, Queued::Page(raw))
+            }
+        };
+        if self.graph.as_ref().is_some_and(|g| *g != graph) {
+            self.flush(store, pipeline, cx, unit).await?;
+        }
+        self.graph = Some(graph);
+        self.block.push((request, queued));
+        self.queued.insert((partition, key), revid);
+        Ok(())
+    }
+
+    /// Writes the block ([`write_many`]).
     async fn flush<S: IngestStore>(
         &mut self,
         store: &S,
@@ -855,12 +964,15 @@ impl Progress {
         cx: &mut S::Cx,
         unit: &AdoptionUnit<'_>,
     ) -> Result<(), IngestError> {
-        let block = std::mem::take(&mut self.block);
-        let Some(graph) = block.graph else {
+        let Some(graph) = self.graph.take() else {
             return Ok(());
         };
+        let partition = match graph {
+            Graph::Local => unit.local,
+            _ => unit.pages.unwrap_or(unit.local),
+        };
+        let block = std::mem::take(&mut self.block);
         let entries: Vec<BlockEntry<'_>> = block
-            .items
             .iter()
             .map(|(request, queued)| BlockEntry {
                 request,
@@ -870,241 +982,23 @@ impl Progress {
                 },
             })
             .collect();
-        let records = write_many(
+        write_many(
             store,
             pipeline,
             cx,
-            unit.partition(&graph)?,
+            partition,
             &graph,
             &entries,
             Budget::NONE,
             unit.registry,
         )
         .await?;
-        let resume = self.resume(&graph);
-        if let (Some(key), Some(present)) = (&resume.key, &mut resume.newest)
-            && present.held == Held::Unwritten
-            && let Some(hash) = records
-                .iter()
-                .rev()
-                .find(|r| r.header().key.as_deref() == Some(key))
-                .and_then(|r| r.body().content().content_hash())
-        {
-            present.held = Held::Content(hash);
-        }
         Ok(())
     }
 }
 
-/// Queues one adopted page revision for its block, or finds it present (0035 §3, A13).
-async fn adopt_page<S: IngestStore>(
-    store: &S,
-    pipeline: &Pipeline<S>,
-    cx: &mut S::Cx,
-    unit: &AdoptionUnit<'_>,
-    page: AdoptedPage,
-    progress: &mut Progress,
-    surrogates: &mut BTreeMap<(String, String), String>,
-) -> Result<PageOutcome, IngestError> {
-    let tenant = unit.tenant;
-    let key = page.page_id.to_string();
-    let standing = progress
-        .standing(
-            store,
-            pipeline,
-            cx,
-            unit,
-            (&Graph::Pages, &key),
-            page.source_revid,
-        )
-        .await?;
-    match standing {
-        Standing::New { first } => progress.new_pages += u64::from(first),
-        Standing::Present => return Ok(PageOutcome::Present),
-        Standing::Erased => return Ok(PageOutcome::Erased),
-        Standing::Holds(content_hash) => {
-            return Ok(if content_hash == Some(hash_of(&page.content)?) {
-                PageOutcome::Present
-            } else {
-                PageOutcome::Conflict(format!(
-                    "page {} revision {} is present with other content (ts-adopt-conflict)",
-                    page.page_id, page.source_revid
-                ))
-            });
-        }
-    }
-    let actor = match &page.author {
-        Author::Job => Some(unit.job_attestation.actor.clone()),
-        Author::Actor(key) => Some(key.clone()),
-        Author::Hidden => None,
-        Author::Surrogate { kind, raw } => Some(
-            surrogate(
-                store,
-                pipeline,
-                cx,
-                tenant,
-                (kind, raw),
-                surrogates,
-                unit.job_attestation,
-                unit.now,
-            )
-            .await?,
-        ),
-    };
-    let mut request = Request::new(
-        tenant,
-        unit.job_attestation.as_actor(actor.as_deref()),
-        unit.now,
-    );
-    request.budget = Budget::NONE;
-    if unit.adoption.history {
-        request.revid = Some(page.source_revid);
-        request.comment = page.comment.filter(|c| !c.is_empty());
-    }
-    if !progress.block.takes(&Graph::Pages) {
-        progress.flush(store, pipeline, cx, unit).await?;
-    }
-    progress.page.queued(&key, page.source_revid);
-    progress.block.push(
-        Graph::Pages,
-        key.clone(),
-        request,
-        Queued::Page(RawRecord {
-            graph: "pages".into(),
-            payload_type: page.payload_type,
-            key: Some(key),
-            page_id: Some(page.page_id),
-            content: scatter_log::cbor::Value::from_json(&page.content),
-            extra: page.extra,
-        }),
-    );
-    Ok(PageOutcome::Written)
-}
-
 fn history_name(history: bool) -> &'static str {
     if history { "full" } else { "current" }
-}
-
-/// The content hash of a record with this content part.
-fn hash_of(content: &serde_json::Value) -> Result<[u8; 32], IngestError> {
-    scatter_log::body::Part::of(&scatter_log::cbor::Value::from_json(content))
-        .map_err(|e| e.to_string())?
-        .content_hash()
-        .ok_or_else(|| IngestError::Store("content present".into()))
-}
-
-/// How a revision of the source stands to what the tenant holds of its entity or page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Standing {
-    /// Not here: it is to be written.
-    New {
-        /// Nothing of the entity or page is here.
-        first: bool,
-    },
-    /// Here, behind the newest record.
-    Present,
-    /// Here, and the newest record's content has this hash; `None` where that record is no
-    /// revision.
-    Holds(Option<[u8; 32]>),
-    /// Passed over: its content was erased here, or its whole entity or page was
-    /// (0035 A17).
-    Erased,
-}
-
-/// The newest record present for an entity or a page, for the resume check.
-#[derive(Debug, Clone, Copy)]
-struct Present {
-    /// The ID of the newest revision.
-    revid: u64,
-    held: Held,
-}
-
-/// What the newest record present still says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Held {
-    /// Its content, by its hash.
-    Content([u8; 32]),
-    /// It waits in the block: its content is known once it is written.
-    Unwritten,
-    /// Its content was erased, and the entity or page stands.
-    Erased,
-    /// The entity or page was erased whole (01 §5.3).
-    Gone,
-    /// Another record followed the newest revision, which has none of its own: a version
-    /// of a file, under its page's key.
-    Other,
-}
-
-impl Present {
-    /// The newest record under `key`, and what it holds. An erased one is present: its
-    /// header still has the source's revision ID (01 §5.3).
-    async fn read<S: IngestStore>(
-        store: &S,
-        cx: &mut S::Cx,
-        partition: u64,
-        key: &str,
-    ) -> Result<Option<(Self, Record)>, IngestError> {
-        let Some((offset, header)) = store.latest_for_key(cx, partition, key).await? else {
-            return Ok(None);
-        };
-        let record = store
-            .read(cx, partition, offset)
-            .await?
-            .ok_or_else(|| IngestError::Store(format!("`{key}`'s newest record is compacted")))?;
-        let held = match record.body().content().content_hash() {
-            None if store.erased_whole(cx, partition, key).await?.is_some() => Held::Gone,
-            _ if header.revid.is_none() => Held::Other,
-            Some(hash) => Held::Content(hash),
-            None => Held::Erased,
-        };
-        let revid = match header.revid {
-            Some(revid) => revid,
-            None => store.highest_revid(cx, partition, key).await?.unwrap_or(0),
-        };
-        Ok(Some((Self { revid, held }, record)))
-    }
-}
-
-/// Refuses to adopt the history of an entity whose newest record a `--current-only`
-/// adoption wrote: it took a fresh revision ID, and history can no longer go in front of it
-/// (0035 §7).
-fn refuse_behind_current(key: &str, record: &Record) -> Result<(), IngestError> {
-    if let Some(Operation::Adopt { source_revid, .. }) = record
-        .body()
-        .content()
-        .value()
-        .ok()
-        .flatten()
-        .and_then(|v| v.to_json().ok())
-        .and_then(|v| serde_json::from_value::<Operation>(v).ok())
-        && record.header().revid != Some(source_revid)
-    {
-        return Err(IngestError::AdoptionRefused(format!(
-            "`{key}` was adopted with --current-only, so its history cannot be adopted in front of it; it is backfilled instead (0035 §7)"
-        )));
-    }
-    Ok(())
-}
-
-/// What the job knows of the entity or the page it is on: revisions come grouped by
-/// subject, so one lookup answers the resume check for all of a subject's revisions in a
-/// unit of work.
-#[derive(Debug, Default)]
-struct Resume {
-    key: Option<String>,
-    newest: Option<Present>,
-}
-
-impl Resume {
-    /// A revision of the subject joined the block: it is the newest, its content known
-    /// once the block is written ([`Progress::flush`]).
-    fn queued(&mut self, key: &str, revid: u64) {
-        self.key = Some(key.to_string());
-        self.newest = Some(Present {
-            revid,
-            held: Held::Unwritten,
-        });
-    }
 }
 
 /// The surrogate `actor:{n}` for a raw value, minted with its actor record in the

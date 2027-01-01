@@ -23,6 +23,7 @@ use scatter_wikibase_model::sites::SiteRegistry;
 use scatter_wikibase_model::value::DataType;
 
 use crate::IngestError;
+use crate::adopt::Floors;
 
 /// Why a store without concurrent bootstrap blocks refuses to write one.
 const NOT_CONCURRENT: &str = "this store writes one bootstrap block at a time";
@@ -97,6 +98,66 @@ pub struct Cursor {
     pub synced_at: u64,
     /// The size the record declared, or its content length.
     pub size: u64,
+}
+
+/// An adoption a tenant ran before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EarlierAdoption {
+    /// Its job.
+    pub job_id: u64,
+    /// The source's base URL.
+    pub source: String,
+    /// When its start record was appended, by that record: what it wrote is no older, and
+    /// what was made here before it is.
+    pub started: u64,
+    /// The floors it set: a number up to them is the source's, and one above them was given
+    /// out here (0035 §4). `None` where its record does not say.
+    pub floors: Option<Floors>,
+}
+
+/// The IDs above one number, up to another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    /// Not among them, nor anything below it.
+    pub above: u64,
+    /// The last of them.
+    pub to: u64,
+}
+
+impl Span {
+    /// Whether `n` is among them.
+    #[must_use]
+    pub fn holds(&self, n: u64) -> bool {
+        n > self.above && n <= self.to
+    }
+
+    /// Whether there are none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.to <= self.above
+    }
+}
+
+/// A record by the numbers its header has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Numbered {
+    /// Its offset.
+    pub offset: u64,
+    /// Its page ID.
+    pub page_id: Option<u64>,
+    /// Its revision ID.
+    pub revid: Option<u64>,
+}
+
+/// Where a tenant's revision is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevisionAt {
+    /// The partition.
+    pub partition: u64,
+    /// The key of its record: the entity, or the page's ID.
+    pub key: String,
+    /// The offset.
+    pub offset: u64,
 }
 
 /// The record a draft became, from where and when it was appended.
@@ -377,6 +438,34 @@ pub trait IngestStore: Backend {
         revid: u64,
     ) -> impl Future<Output = Result<Option<u64>, IngestError>> + Send;
 
+    /// [`Self::offset_of_revid`] for several revision IDs of one key; those with no record
+    /// are absent. The default asks one at a time.
+    fn offsets_of_revids(
+        &self,
+        cx: &mut Self::Cx,
+        partition: u64,
+        key: &str,
+        revids: &[u64],
+    ) -> impl Future<Output = Result<BTreeMap<u64, u64>, IngestError>> + Send {
+        async move {
+            let mut out = BTreeMap::new();
+            for &revid in revids {
+                if let Some(offset) = self.offset_of_revid(cx, partition, key, revid).await? {
+                    out.insert(revid, offset);
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    /// Every record under a key in a partition, in offset order.
+    fn records_of_key(
+        &self,
+        cx: &mut Self::Cx,
+        partition: u64,
+        key: &str,
+    ) -> impl Future<Output = Result<Vec<Record>, IngestError>> + Send;
+
     /// Every graph but `local` that holds a current record for an entity, the tenant's and
     /// the instance's, with that record's offset (`view.entity_source`).
     fn sources_of(
@@ -406,6 +495,25 @@ pub trait IngestStore: Backend {
         partition: u64,
         key: &str,
     ) -> impl Future<Output = Result<Option<(u64, Header)>, IngestError>> + Send;
+
+    /// [`Self::latest_for_key`] for several keys of a partition at once; keys with no record
+    /// are absent. The default asks one at a time.
+    fn latest_for_keys(
+        &self,
+        cx: &mut Self::Cx,
+        partition: u64,
+        keys: &[String],
+    ) -> impl Future<Output = Result<BTreeMap<String, (u64, Header)>, IngestError>> + Send {
+        async move {
+            let mut out = BTreeMap::new();
+            for key in keys {
+                if let Some(found) = self.latest_for_key(cx, partition, key).await? {
+                    out.insert(key.clone(), found);
+                }
+            }
+            Ok(out)
+        }
+    }
 
     /// The offset of the newest record under `key` in `partition` when the page, thread or
     /// entity it names was erased whole (0006 A39, A64, A71). A page or a thread was when no
@@ -683,12 +791,124 @@ pub trait IngestStore: Backend {
         raw: &str,
     ) -> impl Future<Output = Result<Option<String>, IngestError>> + Send;
 
-    /// The sources of the tenant's earlier adoption jobs (`view.job` with mode `adopt`).
-    fn adoption_sources(
+    /// The tenant's earlier adoption jobs (`view.job` with mode `adopt`).
+    fn adoptions(
         &self,
         cx: &mut Self::Cx,
         tenant: &str,
-    ) -> impl Future<Output = Result<Vec<String>, IngestError>> + Send;
+    ) -> impl Future<Output = Result<Vec<EarlierAdoption>, IngestError>> + Send;
+
+    /// The highest floor the tenant's adoptions set for a type of entity, 0 where none set
+    /// one (0035 §4): a number of the type at or below it was drawn before the floor was
+    /// raised.
+    fn entity_floor(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        entity_type: &str,
+    ) -> impl Future<Output = Result<u64, IngestError>> + Send {
+        async move {
+            Ok(self
+                .adoptions(cx, tenant)
+                .await?
+                .iter()
+                .filter_map(|a| a.floors.as_ref()?.entity.get(entity_type).copied())
+                .max()
+                .unwrap_or(0))
+        }
+    }
+
+    /// [`Self::page_id_of`] an entity and [`Self::entity_floor`] of its type: what the write
+    /// of a new one asks, in one trip where the store can.
+    fn page_id_and_floor(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        key: &str,
+        entity_type: &str,
+    ) -> impl Future<Output = Result<(Option<u64>, u64), IngestError>> + Send {
+        async move {
+            Ok((
+                self.page_id_of(cx, tenant, key).await?,
+                self.entity_floor(cx, tenant, entity_type).await?,
+            ))
+        }
+    }
+
+    /// The tenant's own accounts that have one of these keys or one of these names, as
+    /// `(key, name)`: under the lock of its `actors`, as they are until the unit of work
+    /// ends. One that vanished (07 §3.2) is found by the placeholder it shows, and not by its
+    /// key, since that is no name of its own.
+    fn named_accounts(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        keys: &[String],
+        names: &[String],
+    ) -> impl Future<Output = Result<Vec<(String, String)>, IngestError>> + Send;
+
+    /// The tenant's partitions whose records take page IDs and revision IDs from its
+    /// sequences, by name: `local` and `pages`, and in a store that has them its entity
+    /// sources'.
+    fn numbered_partitions(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+    ) -> impl Future<Output = Result<Vec<u64>, IngestError>> + Send {
+        async move {
+            let mut out = Vec::new();
+            for graph in ["local", "pages"] {
+                out.extend(self.partition(cx, tenant, graph).await?);
+            }
+            Ok(out)
+        }
+    }
+
+    /// The records of a partition at offset `from` or after it whose page ID is in `pages`
+    /// or whose revision ID is in `revisions`.
+    fn numbered(
+        &self,
+        cx: &mut Self::Cx,
+        partition: u64,
+        from: u64,
+        pages: Span,
+        revisions: Span,
+    ) -> impl Future<Output = Result<Vec<Numbered>, IngestError>> + Send;
+
+    /// The page IDs in `pages` that the tenant gave to something that has no record under
+    /// them, each with what it is: a talk page, and what the tenant's `log` names from
+    /// offset `from` on, a reserved title or a restriction set. An ACL of a page names its
+    /// ID there as a reserved title's does, so one that has records under it can be listed
+    /// too. The default has none.
+    fn page_ids_taken(
+        &self,
+        _cx: &mut Self::Cx,
+        _tenant: &str,
+        _pages: Span,
+        _log: u64,
+        _from: u64,
+    ) -> impl Future<Output = Result<Vec<(u64, String)>, IngestError>> + Send {
+        async { Ok(Vec::new()) }
+    }
+
+    /// The entity IDs kept for creates that have still to come (07 §5.4). The default keeps
+    /// none.
+    fn entities_reserved(
+        &self,
+        _cx: &mut Self::Cx,
+        _tenant: &str,
+    ) -> impl Future<Output = Result<Vec<EntityId>, IngestError>> + Send {
+        async { Ok(Vec::new()) }
+    }
+
+    /// Where the tenant's revisions with these IDs are, whatever entity or page each is of.
+    /// One whose record was erased may be absent: [`Self::offsets_of_revids`] finds it.
+    fn revisions_at(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        revids: &[u64],
+    ) -> impl Future<Output = Result<BTreeMap<u64, RevisionAt>, IngestError>> + Send;
 
     /// The tenant's jobs still `running` for a source and graph (`view.job`), oldest
     /// first: what the next load of the same source and graph marks interrupted (0011 A36).

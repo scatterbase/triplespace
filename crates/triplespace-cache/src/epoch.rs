@@ -1,6 +1,11 @@
-//! The cache epoch (03 §9.4): an instance-wide counter in `ops.cache_epoch` that every
-//! projection rebuild bumps, written at the front of every L1 key ([`crate::key`]), so a
+//! The cache epoch (03 §9.4): an instance-wide number in `ops.cache_epoch` that every
+//! projection rebuild moves on, written at the front of every L1 key ([`crate::key`]), so a
 //! key written before a rebuild never matches a body after it, whatever its version says.
+//!
+//! It is moved to the clock in microseconds, or one past the old where that is ahead, and
+//! not by one (0119 A18): a restore rebuilds too, from a backup's epoch, and the instance
+//! the backup was taken of may have counted on from the same one and filled the Valkey both
+//! of them use.
 //!
 //! A rebuild bumps it and says so on the L0 channel ([`NOTICE`]); a server reads it when
 //! it starts and whenever its L0 listener connects, and takes the new value from the
@@ -23,19 +28,22 @@ pub async fn read<C: GenericClient>(client: &C) -> Result<i64, tokio_postgres::E
     Ok(row.map_or(0, |r| r.get(0)))
 }
 
-/// Bumps the cache epoch and tells every server on `channel` (the L0 channel) when the
+/// Moves the cache epoch on and tells every server on `channel` (the L0 channel) when the
 /// transaction commits. Returns the new epoch.
 ///
 /// # Errors
 /// The database's.
+// 0119 §6 (A18)
 pub async fn bump<C: GenericClient>(
     client: &C,
     channel: &str,
 ) -> Result<i64, tokio_postgres::Error> {
     let row = client
         .query_one(
-            "INSERT INTO ops.cache_epoch (id, epoch) VALUES (true, 1)
-             ON CONFLICT (id) DO UPDATE SET epoch = ops.cache_epoch.epoch + 1
+            "INSERT INTO ops.cache_epoch (id, epoch)
+             VALUES (true, (extract(epoch FROM clock_timestamp()) * 1000000)::bigint)
+             ON CONFLICT (id) DO UPDATE
+             SET epoch = greatest(ops.cache_epoch.epoch + 1, EXCLUDED.epoch)
              RETURNING epoch",
             &[],
         )

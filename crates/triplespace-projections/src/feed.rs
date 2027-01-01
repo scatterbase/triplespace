@@ -472,9 +472,13 @@ pub type Param = Box<dyn ToSql + Sync + Send>;
 /// the row rules, which every feed applies in its `WHERE` and an export bundle's reader
 /// selects per row, so that a row absent from recent changes is absent from the bundle
 /// too (0006 A31; 0103 §1). A page's row is hidden with the page or its namespace, an
-/// entity's with the entity, its namespace (by its type) or the graph holding it, a
-/// revision-deletion event with the record it names (`params.of`), a namespace or set
-/// ACL's event with the target, and every row of a restricted graph's partition.
+/// entity's with the entity, its namespace (by its type) or the graph holding it, the
+/// event of a revision deletion or of the erasure of a record with what the record is
+/// about (`params.of`), a namespace or set ACL's event with the target, and every row of a
+/// restricted graph's partition. A page or an entity that an erasure took whole has no
+/// row to look up, and is hidden by where it stood ([`crate::gone`]; 0126 A83): a
+/// namespace is asked here and not in the index, so that a page erased between the two
+/// reads is not shown for having left the one and not reached the other.
 ///
 /// `None` when nothing is hidden. Otherwise a boolean expression over `a` alone, the
 /// page's namespace and the entity's type looked up, with its parameters appended to
@@ -496,18 +500,14 @@ pub fn visible_targets(hidden: &Hidden, params: &mut Vec<Param>) -> Option<Strin
     // A page of one of the namespaces `$n` names, by an ID expression.
     let page_in = |id: &str, n: &str| {
         format!(
-            "EXISTS (SELECT 1 FROM view.page x WHERE x.tenant = a.tenant
-                     AND x.page_id = CASE WHEN {id} ~ '^[0-9]+$' THEN ({id})::bigint END
-                     AND x.ns = ANY({n}))"
+            "(EXISTS (SELECT 1 FROM view.page x WHERE x.tenant = a.tenant
+                      AND x.page_id = CASE WHEN {id} ~ '^[0-9]+$' THEN ({id})::bigint END
+                      AND x.ns = ANY({n})) OR {})",
+            crate::gone::page_in(id, "a.tenant", n)
         )
     };
     // An entity of one of the types `$n` names, by an ID expression.
-    let entity_of = |id: &str, n: &str| {
-        format!(
-            "EXISTS (SELECT 1 FROM view.entity x WHERE x.tenant IN (a.tenant, '')
-                     AND x.id = {id} AND x.type = ANY({n}))"
-        )
-    };
+    let entity_of = |id: &str, n: &str| crate::acl_read::of_type(id, "a.tenant", n);
     let mut rules: Vec<String> = Vec::new();
     if hidden.all_pages {
         rules.push(format!(

@@ -563,6 +563,7 @@ async fn a_sources_namespace_resolves_and_mints() {
             parts: Some(vec!["content".into()]),
             reason: "privacy".into(),
             authority: "ticket:9141".into(),
+            stood: Vec::new(),
         },
         None,
         &owner_key,

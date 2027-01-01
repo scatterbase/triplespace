@@ -12,15 +12,16 @@
 //!   (`ts-primary-tenant`, 08 §7.6).
 //! - **Erasing** a deleted tenant whose grace period is over, on the provisioner's pass: a
 //!   `tenant/erase` log event, the tenant's rows in `view`, `ops` and `private` deleted, its
-//!   record tables, log bookkeeping and sequences dropped (`log.drop_tenant_storage`), and the
-//!   status `erased`, which frees its slug and host.
+//!   record tables, log bookkeeping and sequences dropped (`log.drop_tenant_storage`), its
+//!   files queued for the blob worker, and the status `erased`. Its slug and host stay used:
+//!   another tenant takes them only by a request that declares a new use (08 §1.1; A6).
 //! - **Accepting the primary role** offered to a tenant: the acceptance, filed by a member of
 //!   `owner` on the offered tenant, is checked against an open offer, and the new `primary`
 //!   record is appended, attested by the instance with the acceptance as its authority.
 //!
 //! Each act's outcome is a record in the instance `config` naming the request's offset in
 //! `request`: the tenant's next `tenant:` record, with its new `status`, or the `primary`
-//! record; a request is done once one names it. This implements 0111 §10 (A5).
+//! record; a request is done once one names it. This implements 0111 §10 (A7).
 
 use anyhow::{Context, Result};
 use scatter_actors::key::ActorKey;
@@ -33,7 +34,7 @@ use triplespace_api_ingest::instance_act::hold_key;
 use triplespace_api_ingest::tenant_requests::{self, act};
 use triplespace_projections::Farm;
 use triplespace_projections::common::PAYLOAD_LOGEVENT;
-use triplespace_projections::tenants;
+use triplespace_projections::tenants::{self, TenantEntry};
 
 use crate::common::{connect, connect_to_log, draft_attested, now};
 use crate::provision::{Outcome, Provisioner, Refusal, Request};
@@ -53,9 +54,12 @@ async fn partitions_of(client: &Client, slug: &str) -> Result<Vec<i64>> {
         .collect())
 }
 
-/// The tenant's `tenant:` record content, as the registry has it.
+/// The tenant's `tenant:` record content, as the log has it: the next one is made from it,
+/// and a tenant is erased by it, both for good.
 async fn tenant_config(client: &Client, slug: &str) -> Result<Option<serde_json::Value>> {
-    Ok(triplespace_projections::queries::registry::entry(client, "", "tenant", slug).await?)
+    tenants::recorded(client, slug)
+        .await
+        .map_err(anyhow::Error::msg)
 }
 
 /// The instance's grace period for a deleted tenant, in days.
@@ -149,9 +153,8 @@ impl Provisioner {
         farm: &Farm,
         request: &Request,
     ) -> Result<Outcome> {
-        if let Err(Refusal(code, why)) = self.check_act(client, request).await? {
-            self.refuse(client, farm, request, code, &why).await?;
-            return Ok(Outcome::Refused(code.into(), why));
+        if let Err(refusal) = self.check_act(client, request).await? {
+            return self.refuse(client, farm, request, refusal).await;
         }
         let ask = &request.ask;
         let t = now();
@@ -206,7 +209,10 @@ impl Provisioner {
         let ask = &request.ask;
         let actor = request.actor.as_deref();
         let primary = tenants::primary(client).await?;
-        let Some(tenant) = tenants::tenant(client, &ask.slug).await? else {
+        let Some(tenant) = tenant_config(client, &ask.slug)
+            .await?
+            .and_then(|config| TenantEntry::from_config(ask.slug.clone(), &config))
+        else {
             return Ok(Err(Refusal(
                 "ts-tenant-invalid",
                 format!("no tenant `{}`", ask.slug),
@@ -359,6 +365,12 @@ impl Provisioner {
             .collect();
         let mut erased = Vec::new();
         for (slug, request) in due {
+            // The registry finds them, and the log says whether this one is still deleted by
+            // that request: one undeleted or erased since may not be projected yet.
+            let config = tenant_config(client, &slug).await?.unwrap_or_default();
+            if config["status"] != "deleted" || config["request"] != request {
+                continue;
+            }
             match self.erase(client, farm, &slug, request).await {
                 Err(e) if in_use(&e) => say_in_use("the erasure", &slug),
                 done => {
@@ -413,12 +425,22 @@ impl Provisioner {
                 sequences::next(client, sequences::INSTANCE, &sequences::Sequence::Log).await?,
             );
             log::append(client, instance_log, d, &*crate::common::rules()).await?;
+            let stored = triplespace_projections::files::may_have_stored(client, slug)
+                .await
+                .map_err(anyhow::Error::msg)?;
             delete_rows(client, &["view", "ops"], slug, &partitions).await?;
             // The rows keyed by blob scope, which have no tenant column; the blob worker
-            // deletes the scope's bytes once nothing names it (0039 A26).
+            // deletes the scope's bytes once nothing names it (0039 A26), and until it has,
+            // a row says so, for which a new use of the slug waits (0111 A6). A tenant that
+            // had no files leaves none, so that nothing waits where no worker runs.
             triplespace_projections::files::forget_scope(client, slug)
                 .await
                 .map_err(anyhow::Error::msg)?;
+            if stored {
+                triplespace_projections::files::queue_scope(client, slug)
+                    .await
+                    .map_err(anyhow::Error::msg)?;
+            }
             at_most(client).await?;
             client
                 .execute(
@@ -450,7 +472,7 @@ impl Provisioner {
 /// Deletes the tenant's rows from every table in `schemas` with a `tenant` or a `partition`
 /// column: by tenant, and by the tenant's partitions. Found from the catalogue, so a table
 /// added later is covered.
-async fn delete_rows(
+pub(crate) async fn delete_rows(
     client: &Client,
     schemas: &[&str],
     slug: &str,

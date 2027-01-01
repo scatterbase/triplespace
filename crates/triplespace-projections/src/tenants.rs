@@ -7,7 +7,9 @@
 //! carry. The `tenant:` record holds both, so that reading an actor key back to its
 //! tenant, or minting one for it, never derives anything at request time.
 
+use scatter_log::header::CONFIG_PARTITION;
 use tokio_postgres::GenericClient;
+use triplespace_cache_control::Tag;
 
 use crate::actors::Farm;
 
@@ -27,6 +29,9 @@ pub struct TenantEntry {
     pub status: String,
     /// For a deleted tenant, when it is erased: microseconds since the epoch.
     pub erase_after: Option<u64>,
+    /// Which use of its host the tenant is (08 §1.1; 0111 A6), by which its logs are named:
+    /// 1 for the first, which the record does not say.
+    pub host_use: u64,
 }
 
 impl TenantEntry {
@@ -49,6 +54,10 @@ impl TenantEntry {
             erase_after: config
                 .get("erase_after")
                 .and_then(serde_json::Value::as_u64),
+            host_use: config
+                .get("use")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(1),
         })
     }
 
@@ -61,7 +70,7 @@ impl TenantEntry {
 
 /// Every registered tenant, by slug. A `tenant:` record without a base or an issuer code
 /// is not a tenant this version can serve, and is left out, as is an erased tenant, whose
-/// slug and host are free again (0111 A3).
+/// slug and host a new tenant takes only by a declared new use (08 §1.1; 0111 A3, A6).
 pub async fn tenants<C: GenericClient>(
     client: &C,
 ) -> Result<Vec<TenantEntry>, tokio_postgres::Error> {
@@ -95,8 +104,8 @@ pub async fn served<C: GenericClient>(
 pub const NOT_WHOLE: &str = triplespace_db::rebuild::STANDING;
 
 /// Whether the views are whole (03 §6.1; 0013 A133): `None` while a rebuild has emptied them
-/// and not made them all again, and otherwise how many rebuilds have (the cache epoch, 03
-/// §9.4, which each counts up before it takes its mark away).
+/// and not made them all again, and otherwise which rebuild did (the cache epoch, 03 §9.4,
+/// which each moves on before it takes its mark away).
 ///
 /// [`served`] asks for a request, as the request begins. What goes on reading after that, a
 /// stream or an export, asks when it begins and again once it has read and before it sends:
@@ -144,6 +153,43 @@ pub async fn erased<C: GenericClient>(client: &C) -> Result<Vec<String>, tokio_p
         .collect())
 }
 
+/// Keeps what the caches hold of a tenant that had the slug or the host before from being
+/// served as the new tenant `slug`'s (08 §1.1; 0111 A6), in the transaction that makes the
+/// new one. `others` are the slugs the tenants before it had.
+///
+/// - Its visibility epoch, and its L0 epoch with it, begin at the clock, as a restore's do:
+///   what L1 and a validator are keyed by is then no number the one before it had.
+/// - Every server drops what its L0 holds of the slug (`l0_changed`).
+/// - The tag of each of `others` is purged: a proxy keeps an answer by its URL, and so by
+///   the host, under the tag of the tenant that gave it.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn begin_again<C: scatter_log_postgres::PgClient>(
+    client: &C,
+    slug: &str,
+    others: &[&str],
+) -> Result<(), String> {
+    client
+        .execute(
+            "INSERT INTO ops.visibility_epoch (tenant, epoch, l0_epoch)
+             SELECT $1, t, t
+               FROM (SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint AS t) AS now
+             ON CONFLICT (tenant) DO UPDATE SET epoch = EXCLUDED.epoch,
+                                                 l0_epoch = EXCLUDED.l0_epoch",
+            &[&slug],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    crate::common::l0_changed(client, "registry", slug).await?;
+    let tags: Vec<Tag> = others
+        .iter()
+        .map(|s| Tag::Tenant((*s).to_owned()))
+        .collect();
+    crate::purges::queue(client, slug, &tags, crate::purges::Reason::Erase, None).await
+}
+
 /// One tenant by slug.
 pub async fn tenant<C: GenericClient>(
     client: &C,
@@ -156,6 +202,31 @@ pub async fn tenant<C: GenericClient>(
         )
         .await?;
     Ok(row.and_then(|r| TenantEntry::from_config(slug.to_string(), &r.get(0))))
+}
+
+/// What the newest `tenant:{slug}` record holds, read from the log: what decides anything
+/// that is fixed for good, the name of a log (01 §4.2) or another record of the tenant. The
+/// registry's row ([`tenant`]) is behind it where a process ended between its commit and the
+/// projection of what it wrote, and of a slug taken again it is then still the erased
+/// tenant's (08 §1.1).
+///
+/// # Errors
+///
+/// The database's, or an undecodable record.
+pub async fn recorded<C: GenericClient>(
+    client: &C,
+    slug: &str,
+) -> Result<Option<serde_json::Value>, String> {
+    let key = format!("tenant:{slug}");
+    let records = scatter_log_postgres::log::read_by_key(client.client(), CONFIG_PARTITION, &key)
+        .await
+        .map_err(|e| e.to_string())?;
+    for (_, record) in records.iter().rev() {
+        if let Some(v) = crate::common::content(record)? {
+            return Ok(Some(crate::common::to_jsonb(&v)));
+        }
+    }
+    Ok(None)
 }
 
 /// The tenant whose actor keys carry `issuer`, if it is one of this instance's.
@@ -187,12 +258,15 @@ pub async fn issuers<C: GenericClient>(
     Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
 }
 
-/// A tenant's issuer code, by slug.
+/// A tenant's issuer code, by slug, which its new actors' keys are made with: none where the
+/// row is an erased tenant's, whose code no new actor has, though the slug may be another's
+/// by now ([`recorded`]).
 pub async fn issuer_of<C: GenericClient>(
     client: &C,
     slug: &str,
 ) -> Result<Option<String>, tokio_postgres::Error> {
-    Ok(tenant(client, slug).await?.map(|t| t.issuer))
+    let t = tenant(client, slug).await?;
+    Ok(t.filter(|t| t.status != "erased").map(|t| t.issuer))
 }
 
 /// The slug of the primary tenant (0046 §2): the `primary` record's.

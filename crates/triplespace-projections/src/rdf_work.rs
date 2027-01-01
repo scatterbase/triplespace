@@ -13,7 +13,7 @@
 //! A bulk or bootstrap load switches the queueing off for its duration ([`load_begins`])
 //! and ends with a fill ([`load_ends`]), which records what every entity shows and begins
 //! a new epoch (0032 A18): a load is a reload, and a delta for each of its entities is
-//! work no consumer reads.
+//! work no consumer reads. A restore is one for every stream (0103 A25).
 //!
 //! The work key carries what the consumer needs beyond the entity: the transaction that
 //! composed the change, which becomes `rdf_delta.txn`, so that the deltas of one edit are

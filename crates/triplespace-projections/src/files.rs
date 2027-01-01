@@ -520,6 +520,80 @@ pub async fn scope_in_use<C: PgClient>(cx: &C, tenant: &str) -> Result<bool, Str
     .map_err(|e| sql(&e))
 }
 
+/// What stands for the hash in the row of `ops.blob_delete` that queues a whole scope, an
+/// erased tenant's (12 §5.3; 0039 A29): no hash is empty.
+pub const WHOLE_SCOPE: &str = "";
+
+/// Takes the lock on `tenant`'s whole scope until the caller's transaction ends: what
+/// deletes an erased tenant's scope holds it, and so does what gives the slug to a new
+/// tenant, so that the new tenant's files are never deleted as the old one's.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn lock_scope<C: PgClient>(cx: &C, tenant: &str) -> Result<(), String> {
+    lock(cx, scope_of(tenant), WHOLE_SCOPE).await
+}
+
+/// Whether `tenant` may have left anything in the blob store: a file, a stashed upload, an
+/// object still queued for deletion or an export job's file (or that of a job whose record
+/// an erasure took), or views that cannot say, since they are behind or a rebuild has them.
+/// Asked before its rows are deleted. What an upload stored and no record ever named is not
+/// counted: the orphan sweep removes it from a new tenant's scope as from any
+/// ([`scope_of`]).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn may_have_stored<C: PgClient>(cx: &C, tenant: &str) -> Result<bool, String> {
+    if scope_in_use(cx, tenant).await? || !caught_up(cx, tenant).await? {
+        return Ok(true);
+    }
+    cx.query_one(
+        "SELECT EXISTS (SELECT 1 FROM ops.blob_delete WHERE scope = $2)
+             OR EXISTS (SELECT 1 FROM view.job WHERE tenant = $1 AND source IN ('export', ''))
+             OR EXISTS (SELECT 1 FROM ops.job_queue WHERE tenant = $1 AND kind = 'export')
+             OR EXISTS (SELECT 1 FROM ops.rebuild)",
+        &[&tenant, &scope_of(tenant)],
+    )
+    .await
+    .map(|r| r.get(0))
+    .map_err(|e| sql(&e))
+}
+
+/// Queues the whole scope of an erased tenant for the blob worker (12 §5.3; 0039 A29). Until
+/// the worker has found it empty and taken the row away, no new tenant is given the slug
+/// ([`scope_waits`]): its scope would be the same.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn queue_scope<C: PgClient>(cx: &C, tenant: &str) -> Result<(), String> {
+    cx.execute(
+        "INSERT INTO ops.blob_delete (scope, sha256, reason) VALUES ($1, $2, 'tenant')
+         ON CONFLICT (scope, sha256) DO NOTHING",
+        &[&scope_of(tenant), &WHOLE_SCOPE],
+    )
+    .await
+    .map(|_| ())
+    .map_err(|e| sql(&e))
+}
+
+/// Whether the files of an erased tenant that had the slug are still to be deleted.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn scope_waits<C: PgClient>(cx: &C, tenant: &str) -> Result<bool, String> {
+    cx.query_one(
+        "SELECT EXISTS (SELECT 1 FROM ops.blob_delete WHERE scope = $1 AND sha256 = $2)",
+        &[&scope_of(tenant), &WHOLE_SCOPE],
+    )
+    .await
+    .map(|r| r.get(0))
+    .map_err(|e| sql(&e))
+}
+
 /// Queues a hash for the job that destroys its bytes, where no version references it:
 /// `true` where it is queued, by this call or an earlier one. The job checks the count
 /// again before it deletes anything (12 §5.3).

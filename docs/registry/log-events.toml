@@ -138,9 +138,9 @@ sources = "0011 §6.1; 0039 §16"
 [[event]]
 events = ["tenant/request", "tenant/refuse", "tenant/erase"]
 from = "A tenant request in the instance `log`, filed by an operator of the primary tenant, or by an owner of a tenant offered the primary role accepting it; the refusal the provisioner appends when a check fails, whose target is the request; and the record of a deleted tenant's erasure, which the provisioner appends when the grace period has passed, before dropping its partitions ([08](08-tenants-and-instances.md) §1.4, §6.6)"
-parameters = "`tenant/request`: the slug, the base when it creates a wiki, and `act`: `create`, `freeze`, `unfreeze`, `delete`, `undelete` or `accept-primary`, with `offer`, the offer's offset; `tenant/refuse`: `reason`, the refusal's code; `tenant/erase`: the slug"
+parameters = "`tenant/request`: the slug, the base when it creates a wiki, `new_use` when it declares a new use of an address, the offsets of the `tenant/erase` records that ended the earlier uses, and `act`: `create`, `freeze`, `unfreeze`, `delete`, `undelete` or `accept-primary`, with `offer`, the offer's offset; `tenant/refuse`: `reason`, the refusal's code; `tenant/erase`: the slug"
 visible_to = "Everyone who may read the farm base's log"
-sources = "0111 §2, §4, §10, A3"
+sources = "0111 §2, §4, §10, A3, A6"
 
 [[event]]
 events = ["instance/act"]
@@ -236,9 +236,9 @@ sources = "0011 §6.1, §7"
 [[event]]
 events = ["erase/erase"]
 from = "An `erase` record in any partition, the erasures of file deletion and takedown included; built for one in `local` or `pages`, and one in another partition has no event ([01](01-log-and-records.md) §5.3)"
-parameters = "What was erased: `offsets` or `key`, and `parts`. The reason class and the authority reference ([01](01-log-and-records.md) §5.1) for whoever may see them, which is not built: the event has neither, for anyone"
-visible_to = "Everyone; the reason class and authority reference are visible to holders of `ts-viewerasures`, who read them in the `erase` record itself ([09](09-security-and-moderation.md) §6.6)"
-sources = "0006 A80; 0011 §6.1, §7; 0016 A58; 0039 §16; 0040 §7"
+parameters = "What was erased: `offsets` or `key`, and `parts`; for an erasure by offset, `of`, the page or the entity its record was about. The reason class and the authority reference ([01](01-log-and-records.md) §5.1) for whoever may see them, which is not built: the event has neither, for anyone"
+visible_to = "Everyone; the reason class and authority reference are visible to holders of `ts-viewerasures`, who read them in the `erase` record itself. The event is hidden with a confidential page or entity ([09](09-security-and-moderation.md) §6.6)"
+sources = "0006 A80; 0011 §6.1, §7; 0016 A58; 0039 §16; 0040 §7; 0126 A84"
 
 [[event]]
 events = ["job/start", "job/finish", "job/fail", "job/revert", "job/interrupt"]

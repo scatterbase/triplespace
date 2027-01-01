@@ -58,6 +58,11 @@ pub struct Ask {
     pub act: String,
     /// For [`act::ACCEPT_PRIMARY`], the offer accepted: its offset in the instance `log`.
     pub offer: Option<u64>,
+    /// For a creation, the declaration of a new use of the address (08 §1.1; A6): the
+    /// `tenant/erase` records, by their offsets in the instance `log`, that ended the
+    /// latest use of the slug and of the host ([`crate::address`]). `None` where no new use
+    /// is declared.
+    pub new_use: Option<Vec<u64>>,
 }
 
 /// The acts a request asks for (0111 §1, §10; 08 §1.4).
@@ -102,7 +107,7 @@ impl Ask {
     /// The request's log event at `time`.
     #[must_use]
     pub fn event(&self, time: u64) -> serde_json::Value {
-        json!({
+        let mut event = json!({
             "type": "tenant", "action": "request", "time": time, "target": null,
             "params": {"slug": self.slug, "base": self.base, "act": self.act()},
             "request": {
@@ -110,7 +115,15 @@ impl Ask {
                 "owner_name": self.owner_name, "owner_login_source": self.owner_login_source,
                 "adopt": self.adopt, "owner_id": self.owner_id, "offer": self.offer,
             },
-        })
+        });
+        // Only where it is declared, and then beside the address it is about, among the
+        // public `params` too: it says why one name stands for two wikis.
+        if let Some(erasures) = &self.new_use {
+            for part in ["params", "request"] {
+                event[part]["new_use"] = json!(erasures);
+            }
+        }
+        event
     }
 
     /// The fields of a request's log event, `None` if it is not one.
@@ -132,6 +145,10 @@ impl Ask {
             owner_id: r.get("owner_id").and_then(serde_json::Value::as_u64),
             act: text("act").unwrap_or_else(|| act::CREATE.into()),
             offer: r.get("offer").and_then(serde_json::Value::as_u64),
+            new_use: r
+                .get("new_use")
+                .and_then(serde_json::Value::as_array)
+                .map(|a| a.iter().filter_map(serde_json::Value::as_u64).collect()),
         })
     }
 
@@ -272,6 +289,7 @@ impl Entry {
             "owner_login_source": self.ask.owner_login_source,
             "act": self.ask.act(),
             "offer": self.ask.offer,
+            "new_use": self.ask.new_use,
         });
         v["actor"] = actor;
         if let State::Refused { code, why } = &self.state {
@@ -282,7 +300,7 @@ impl Entry {
 }
 
 /// The instance's `log` partition, where it has one.
-async fn instance_log<C: GenericClient>(client: &C) -> Result<Option<u64>, String> {
+pub(crate) async fn instance_log<C: GenericClient>(client: &C) -> Result<Option<u64>, String> {
     Ok(
         scatter_log_postgres::registry::find(client.client(), None, "log")
             .await
@@ -291,7 +309,7 @@ async fn instance_log<C: GenericClient>(client: &C) -> Result<Option<u64>, Strin
     )
 }
 
-fn json_of(record: &Record) -> Result<Option<serde_json::Value>, String> {
+pub(crate) fn json_of(record: &Record) -> Result<Option<serde_json::Value>, String> {
     content(record)?
         .map(|v| v.to_json().map_err(|e| e.to_string()))
         .transpose()
@@ -525,8 +543,9 @@ pub async fn withdraw(
     append_instance_log(store, pipeline, cx, "primary", &event, actor, None, now).await
 }
 
-/// The open offers of the primary role: neither withdrawn, expired nor accepted, oldest
-/// first. `now` in microseconds.
+/// The open offers of the primary role: neither withdrawn, expired nor accepted, nor made to
+/// a tenant erased since, whose slug another may have by now (08 §1.1), oldest first. `now`
+/// in microseconds.
 ///
 /// # Errors
 ///
@@ -584,10 +603,17 @@ pub async fn open_offers<C: GenericClient>(client: &C, now: u64) -> Result<Vec<O
             closed.insert(o);
         }
     }
-    Ok(offers
-        .into_iter()
-        .filter(|o| !closed.contains(&o.offset) && o.expires > now)
-        .collect())
+    let mut open = Vec::new();
+    for offer in offers {
+        if closed.contains(&offer.offset) || offer.expires <= now {
+            continue;
+        }
+        let erasures = crate::address::erasures_of(client, partition, &offer.tenant).await?;
+        if erasures.iter().all(|(e, _)| e.offset < offer.offset) {
+            open.push(offer);
+        }
+    }
+    Ok(open)
 }
 
 /// Microseconds since the epoch, now.

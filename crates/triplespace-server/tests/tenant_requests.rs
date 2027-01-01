@@ -1,15 +1,20 @@
 //! Creating a tenant by request (ADR 0111 §1, §2, §3, §4, §5, §6, §8): requests filed in
 //! the instance `log` by a holder of `ts-createtenant` (§8),
 //! carried out by the provisioner running as `ts_provision`, which may not create a record
-//! table itself and does so through `log.create_record_table` (§3); the four checks and
-//! their refusals (§4); a new owner bound to an existing login (§5); and the records each
-//! writes. Needs `TRIPLESPACE_TEST_DATABASE_URL`; vacuous without it.
+//! table itself and does so through `log.create_record_table` (§3); the checks and
+//! their refusals (§4); a new owner bound to an existing login (§5); the records each
+//! writes; and an address used once unless a new use of it is declared
+//! (08 §1.1). Needs `TRIPLESPACE_TEST_DATABASE_URL`; vacuous without it.
 
 use scatter_projection::Backend as _;
 use tokio_postgres::{Config, NoTls};
+use triplespace_api_ingest::address::Earlier;
 use triplespace_api_ingest::tenant_requests::{self, act};
-use triplespace_cli::provision::{Ask, Outcome, Provisioner, file, instance_log, pending};
-use triplespace_cli::{common, instance, tenant};
+use triplespace_cli::log_bundle;
+use triplespace_cli::provision::{
+    self, Ask, LOCK, Outcome, Provisioner, file, instance_log, pending,
+};
+use triplespace_cli::{common, instance, restore, tenant};
 
 const DB: &str = "tsrequests_test";
 const ALPHA: &str = "alpha.example";
@@ -21,9 +26,9 @@ fn admin_config() -> Option<Config> {
     Some(url.parse().expect("TRIPLESPACE_TEST_DATABASE_URL parses"))
 }
 
-async fn fresh_database() -> String {
+async fn fresh_database(name: &str) -> String {
     // This run's own database, so that two runs on one server do not drop each other's.
-    let db = &triplespace_db::scratch::name(DB);
+    let db = &triplespace_db::scratch::name(name);
     let (client, connection) = admin_config()
         .unwrap()
         .connect(NoTls)
@@ -73,7 +78,7 @@ async fn tenants_by_request() {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
         return;
     }
-    let database = fresh_database().await;
+    let database = fresh_database(DB).await;
     let dir = std::env::temp_dir().join(format!("tsrequests-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let key_file = dir.join("triplespace.key");
@@ -340,6 +345,7 @@ async fn tenants_by_request() {
         operator: None,
         auth_base: Some(format!("https://{AUTH}")),
         owner_login_of: Some(alpha_owner.clone()),
+        new_use: false,
     }))
     .await
     .expect("tenant create");
@@ -402,6 +408,28 @@ async fn tenants_by_request() {
     );
 }
 
+/// Has a deleted tenant erased by the provisioner's next pass.
+async fn no_grace(database: &str, key_file: &std::path::Path) {
+    triplespace_cli::settings::run(triplespace_cli::settings::Settings::Set(
+        triplespace_cli::settings::Set {
+            at: triplespace_cli::settings::Where {
+                key_file: key_file.to_path_buf(),
+                database: database.to_string(),
+                tenant: None,
+                instance: true,
+            },
+            key: "tenants.delete_grace_days".into(),
+            value: "0".into(),
+            default: false,
+            lock: false,
+            tenancy: false,
+            summary: None,
+        },
+    ))
+    .await
+    .expect("settings set");
+}
+
 /// Files a request for `act` on `slug` as `filer`, with an offer for an acceptance.
 async fn file_act(database: &str, filer: &str, act: &str, slug: &str, offer: Option<u64>) {
     let mut a = Ask::on(act, slug);
@@ -411,8 +439,8 @@ async fn file_act(database: &str, filer: &str, act: &str, slug: &str, offer: Opt
 
 /// The other tenant acts (0111 §10, A3; 08 §6.3, §6.6, §7.5, §7.6): freezing refuses every
 /// insert into the tenant's record tables until it is unfrozen; deleting freezes and dates
-/// the erasure, cancelling lifts it; erasing after the grace period drops the tenant and
-/// frees its slug; the primary role passes by offer and acceptance, and the primary tenant
+/// the erasure, cancelling lifts it; erasing after the grace period drops the tenant; the
+/// primary role passes by offer and acceptance, and the primary tenant
 /// is neither frozen nor deleted.
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
@@ -421,31 +449,7 @@ async fn tenant_lifecycle() {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
         return;
     }
-    let database = {
-        // A database of its own, so that this test runs beside `tenants_by_request`.
-        let (client, connection) = admin_config()
-            .unwrap()
-            .connect(NoTls)
-            .await
-            .expect("connect");
-        tokio::spawn(async move {
-            let _ = connection.await;
-        });
-        // This run's own, so that two runs on one server do not drop each other's.
-        let db = &triplespace_db::scratch::name("tslifecycle_test");
-        let _ = client
-            .batch_execute(&format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"))
-            .await;
-        client
-            .batch_execute(&format!("CREATE DATABASE {db}"))
-            .await
-            .unwrap();
-        triplespace_db::scratch::drop_at_thread_end(db);
-        let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
-        url.rsplit_once('/')
-            .map(|(head, _)| format!("{head}/{db}"))
-            .unwrap()
-    };
+    let database = fresh_database("tslifecycle_test").await;
     let dir = std::env::temp_dir().join(format!("tslifecycle-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let key_file = dir.join("triplespace.key");
@@ -610,25 +614,8 @@ async fn tenant_lifecycle() {
         .await
         .expect("a cancelled deletion lifts the freeze");
 
-    // With no grace, the next pass erases it: its storage and rows go, its slug is free.
-    triplespace_cli::settings::run(triplespace_cli::settings::Settings::Set(
-        triplespace_cli::settings::Set {
-            at: triplespace_cli::settings::Where {
-                key_file: key_file.clone(),
-                database: database.clone(),
-                tenant: None,
-                instance: true,
-            },
-            key: "tenants.delete_grace_days".into(),
-            value: "0".into(),
-            default: false,
-            lock: false,
-            tenancy: false,
-            summary: None,
-        },
-    ))
-    .await
-    .expect("settings set");
+    // With no grace, the next pass erases it: its storage and rows go.
+    no_grace(&database, &key_file).await;
     // Its blob scope (08 §6.6; 0039 A26): an object, its count and a queued deletion,
     // which are keyed by scope and not by tenant; and one of alpha's, which stays.
     let blobs = scatter_blob::BlobStore::filesystem(dir.join("blobs")).unwrap();
@@ -732,16 +719,19 @@ async fn tenant_lifecycle() {
             .any(|(s, o)| s == "beta" && matches!(o, Outcome::Erased)),
         "{done:?}"
     );
-    for table in ["view.blob", "ops.blob_delete"] {
-        let rows: i64 = db
-            .query_one(
-                &format!("SELECT count(*) FROM {table} WHERE scope = 'beta'"),
+    for (table, left) in [("view.blob", vec![]), ("ops.blob_delete", vec![""])] {
+        let rows: Vec<String> = db
+            .query(
+                &format!("SELECT sha256 FROM {table} WHERE scope = 'beta'"),
                 &[],
             )
             .await
             .unwrap()
-            .get(0);
-        assert_eq!(rows, 0, "{table}");
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
+        // One row stands for the whole scope, until the blob worker has emptied it (A6).
+        assert_eq!(rows, left, "{table}");
     }
     // The blob worker's sweep deletes the erased tenant's scope whole, and no other.
     let app = triplespace_api_action::App::new(
@@ -902,4 +892,1038 @@ async fn tenant_lifecycle() {
         matches!(&done[..], [(_, Outcome::Refused(c, _)), (_, Outcome::Carried(a))] if c == "ts-primary-tenant" && a == "freeze"),
         "{done:?}"
     );
+}
+
+/// An instance with the primary tenant alpha, whose provisioner runs as its own roles.
+struct Instance {
+    database: String,
+    db: tokio_postgres::Client,
+    dir: std::path::PathBuf,
+    key_file: std::path::PathBuf,
+    owner: String,
+    provisioner: Provisioner,
+}
+
+impl Instance {
+    async fn new(name: &str) -> Self {
+        let database = fresh_database(name).await;
+        let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let key_file = dir.join("triplespace.key");
+        instance::run(instance::Create {
+            database: database.clone(),
+            key_file: key_file.clone(),
+            farm_slug: "acme".into(),
+            farm_base: None,
+            tenancy: "isolated".into(),
+            tenant: "alpha".into(),
+            base: format!("https://{ALPHA}"),
+            name: Some("Alpha".into()),
+            providers: vec![],
+            adopt: None,
+            owner: None,
+            owner_name: "Owner".into(),
+            owner_password_file: None,
+        })
+        .await
+        .expect("instance create");
+        no_grace(&database, &key_file).await;
+        let db = common::connect(&database).await.unwrap();
+        db.batch_execute("GRANT ts_provision, ts_accounts TO CURRENT_USER")
+            .await
+            .unwrap();
+        let provisioner = Provisioner {
+            database: as_role(&database, "ts_provision"),
+            accounts_database: as_role(&database, "ts_accounts"),
+            key: tenant::current_key(&db, &key_file).await.unwrap(),
+            auth_base: Some(format!("https://{AUTH}")),
+        };
+        let owner = format!("{}:1", common::issuer_of(&db, "alpha").await.unwrap());
+        Self {
+            database,
+            db,
+            dir,
+            key_file,
+            owner,
+            provisioner,
+        }
+    }
+
+    /// Files a request for a tenant, with what it declares, and has the provisioner look
+    /// once: what became of it.
+    async fn request(&self, slug: &str, base: &str, new_use: Option<&[u64]>) -> Outcome {
+        let mut a = ask(slug, "unused.example", None);
+        a.base = base.into();
+        a.new_use = new_use.map(<[u64]>::to_vec);
+        file(&self.database, &self.owner, &a, None).await.unwrap();
+        self.look().await
+    }
+
+    /// What the provisioner's next look makes of the one request there is.
+    async fn look(&self) -> Outcome {
+        let mut done = self.provisioner.pass().await.unwrap();
+        assert_eq!(done.len(), 1, "{done:?}");
+        done.remove(0).1
+    }
+
+    /// The refusal of a request: its code and why.
+    async fn refused(&self, slug: &str, base: &str, new_use: Option<&[u64]>) -> (String, String) {
+        match self.request(slug, base, new_use).await {
+            Outcome::Refused(code, why) => (code, why),
+            other => panic!("{slug} {base} {new_use:?}: {other:?}"),
+        }
+    }
+
+    async fn created(&self, slug: &str, base: &str, new_use: Option<&[u64]>) -> tenant::Created {
+        match self.request(slug, base, new_use).await {
+            Outcome::Created(c) => *c,
+            other => panic!("{slug} {base} {new_use:?}: {other:?}"),
+        }
+    }
+
+    /// Deletes and erases a tenant: the offset of the `tenant/erase` record.
+    async fn erase(&self, slug: &str) -> u64 {
+        file_act(&self.database, &self.owner, act::DELETE, slug, None).await;
+        let done = self.provisioner.pass().await.unwrap();
+        assert!(
+            matches!(&done[..], [(_, Outcome::Carried(_)), (s, Outcome::Erased)] if s == slug),
+            "{done:?}"
+        );
+        let offset: i64 = self
+            .db
+            .query_one(
+                "SELECT max(\"offset\") FROM log.record WHERE partition = $1 AND key = $2",
+                &[
+                    &scatter_log_postgres::ids::partition_to_db(
+                        instance_log(&self.db).await.unwrap(),
+                    ),
+                    &format!("tenant:{slug}"),
+                ],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        u64::try_from(offset).unwrap()
+    }
+
+    /// A backup of the instance, restored into the database `name`.
+    async fn restored(&self, name: &str) -> String {
+        let bundle = self.dir.join(name);
+        log_bundle::export(&log_bundle::Export {
+            database: self.database.clone(),
+            scope: log_bundle::Scope::Backup,
+            tenant: None,
+            out: bundle.clone(),
+            without_private: true,
+            blobs: None,
+            blob_dir: None,
+        })
+        .await
+        .expect("backup");
+        let database = fresh_database(name).await;
+        restore::restore(&restore::Restore {
+            database: database.clone(),
+            bundle,
+            shares: vec![],
+            without_private: true,
+            blob_dir: None,
+            accept_lost: false,
+        })
+        .await
+        .expect("restore");
+        database
+    }
+
+    /// The origin of each partition of a tenant.
+    async fn origins(&self, slug: &str) -> Vec<String> {
+        origins(&self.db, slug).await
+    }
+
+    /// Declares the source `other` on a tenant, which makes it another partition.
+    async fn add_source(&self, slug: &str) -> anyhow::Result<()> {
+        use triplespace_cli::source::{Add, At, SourceCommand, Which, run};
+        run(SourceCommand::Add(Add {
+            which: Which {
+                at: At {
+                    key_file: self.key_file.clone(),
+                    database: self.database.clone(),
+                    tenant: slug.into(),
+                },
+                name: "other".into(),
+                reason: "the test".into(),
+            },
+            label: "Another wiki".into(),
+            types: vec!["Q=item".into()],
+            iri: "https://another.example/entity/{upstream_id}".into(),
+            api: Some("https://another.example/w/api.php".into()),
+            entity_data: None,
+            revision_ids: true,
+            licence: None,
+            namespace: None,
+            namespace_aliases: vec![],
+        }))
+        .await
+    }
+
+    /// What the registry has of a tenant.
+    async fn projected(&self, slug: &str) -> serde_json::Value {
+        self.db
+            .query_one(
+                "SELECT config FROM view.registry
+                  WHERE tenant = '' AND kind = 'tenant' AND code = $1",
+                &[&slug],
+            )
+            .await
+            .unwrap()
+            .get(0)
+    }
+
+    /// Has the registry say `config` of a tenant, as it does of an earlier record where the
+    /// process that wrote a later one ended before it was projected.
+    async fn lag(&self, slug: &str, config: &serde_json::Value) {
+        let n = self
+            .db
+            .execute(
+                "UPDATE view.registry SET config = $2
+                  WHERE tenant = '' AND kind = 'tenant' AND code = $1",
+                &[&slug, config],
+            )
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    /// Returns once `n` sessions of the database wait for a lock.
+    async fn waiting(&self, n: i64) {
+        loop {
+            let now: i64 = self
+                .db
+                .query_one(
+                    "SELECT count(*) FROM pg_stat_activity
+                      WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                    &[],
+                )
+                .await
+                .unwrap()
+                .get(0);
+            if now == n {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
+    /// The records of the instance `log` about a tenant that are of this action.
+    async fn acts(&self, slug: &str, action: &str) -> usize {
+        let log = instance_log(&self.db).await.unwrap();
+        scatter_log_postgres::log::read_by_key(&self.db, log, &format!("tenant:{slug}"))
+            .await
+            .unwrap()
+            .iter()
+            .filter(|(_, r)| {
+                let content = triplespace_projections::common::content(r).unwrap();
+                let content = triplespace_projections::common::to_jsonb(&content.unwrap());
+                content["action"] == action
+            })
+            .count()
+    }
+}
+
+async fn origins(db: &tokio_postgres::Client, slug: &str) -> Vec<String> {
+    db.query(
+        "SELECT origin FROM log.partition WHERE tenant = $1 ORDER BY name",
+        &[&slug],
+    )
+    .await
+    .unwrap()
+    .iter()
+    .map(|r| r.get(0))
+    .collect()
+}
+
+/// The origins of a new tenant's partitions under `prefix`.
+fn under(prefix: &str) -> Vec<String> {
+    ["accounts", "actors", "config", "local", "log", "pages"]
+        .iter()
+        .map(|name| format!("{prefix}/log/{name}"))
+        .collect()
+}
+
+/// An address is used once, unless a request declares a new use of it after exactly the
+/// erasures that ended the last (08 §1.1, §1.4; 0111 §4, A6); each use of a host names its
+/// logs by its number (01 §4.2; 0006 §6, A84).
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn an_address_is_used_once_unless_a_new_use_is_declared() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tsaddress_test").await;
+    let beta = format!("https://{BETA}");
+
+    // Nothing was used: a declaration that says otherwise is a mistake in the address.
+    let (code, why) = on.refused("beta", &beta, Some(&[])).await;
+    assert_eq!(code, "ts-tenant-invalid", "{why}");
+
+    let first = on.created("beta", &beta, None).await;
+    assert_eq!(first.entry.host_use, 1);
+    assert_eq!(on.origins("beta").await, under("beta.example"));
+
+    // A use that has not ended is refused as before, declared or not.
+    let (code, _) = on.refused("beta", &beta, None).await;
+    assert_eq!(code, "ts-tenant-invalid");
+    let (code, _) = on.refused("gamma", &beta, Some(&[0])).await;
+    assert_eq!(code, "ts-tenant-invalid");
+
+    let one = on.erase("beta").await;
+    // The slug, the host, and both, whatever the host is written as.
+    for (slug, base, slug_used, host_used) in [
+        ("beta", beta.as_str(), true, true),
+        ("beta", "https://other.example", true, false),
+        ("gamma", "http://BETA.example:80/", false, true),
+    ] {
+        let (code, why) = on.refused(slug, base, None).await;
+        assert_eq!(code, "ts-address-used", "{slug} {base}: {why}");
+        assert_eq!(why.contains("the slug `beta`"), slug_used, "{why}");
+        assert_eq!(why.contains("the host `beta.example`"), host_used, "{why}");
+        assert!(
+            why.contains(&format!("the wiki `beta` at {beta}, erased on ")),
+            "{why}"
+        );
+        // A declaration that names no erasure, another, or one too many is none.
+        for wrong in [&[][..], &[one + 1], &[one, one + 1]] {
+            let (code, _) = on.refused(slug, base, Some(wrong)).await;
+            assert_eq!(code, "ts-address-used", "{slug} {base} {wrong:?}");
+        }
+    }
+
+    // Declared, it is another wiki on the same host: the second use of it.
+    let second = on.created("beta", &beta, Some(&[one])).await;
+    assert_eq!(second.entry.host_use, 2);
+    assert_ne!(second.entry.issuer, first.entry.issuer);
+    assert_eq!(
+        second.owner.numeric_subject(),
+        Some(1),
+        "the accounts are numbered from 1"
+    );
+    let config: serde_json::Value = on
+        .db
+        .query_one(
+            "SELECT config FROM view.registry WHERE kind = 'tenant' AND code = 'beta'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(config["use"], 2, "{config}");
+    let mut named = under("beta.example/use/2");
+    assert_eq!(on.origins("beta").await, named);
+    // A partition made later, a source's, as well.
+    on.add_source("beta").await.expect("source add");
+    named.push("beta.example/use/2/log/source/other".into());
+    assert_eq!(on.origins("beta").await, named);
+
+    // A change of status repeats the record, its use included, and is no use of its own.
+    file_act(&on.database, &on.owner, act::FREEZE, "beta", None).await;
+    assert!(matches!(on.look().await, Outcome::Carried(_)));
+    file_act(&on.database, &on.owner, act::UNFREEZE, "beta", None).await;
+    assert!(matches!(on.look().await, Outcome::Carried(_)));
+
+    // Everything is signed, exported, verified and restored under those names.
+    let signed = log_bundle::checkpoint(&log_bundle::Checkpoint {
+        database: on.database.clone(),
+        key_file: on.key_file.clone(),
+        tenant: None,
+        take_over: false,
+    })
+    .await
+    .unwrap();
+    assert!(signed.checkpoints > 0);
+    let bundle = on.dir.join("bundle");
+    log_bundle::export(&log_bundle::Export {
+        database: on.database.clone(),
+        scope: log_bundle::Scope::Backup,
+        tenant: None,
+        out: bundle.clone(),
+        without_private: true,
+        blobs: None,
+        blob_dir: None,
+    })
+    .await
+    .unwrap();
+    let checked = log_bundle::verify(&log_bundle::Verify {
+        bundle: bundle.clone(),
+        level: log_bundle::VerifyLevel::Bodies,
+        records: false,
+        keys: None,
+        blobs: triplespace_cli::blobs::Depth::Presence,
+        blob_dir: None,
+    })
+    .await
+    .unwrap();
+    let mut verified: Vec<String> = checked
+        .iter()
+        .map(|(p, _)| p.origin.clone())
+        .filter(|o| o.starts_with(BETA))
+        .collect();
+    verified.sort();
+    assert_eq!(verified, named);
+    let restored = fresh_database("tsaddress_restored").await;
+    triplespace_cli::restore::restore(&triplespace_cli::restore::Restore {
+        database: restored.clone(),
+        bundle,
+        shares: vec![],
+        without_private: true,
+        blob_dir: None,
+        accept_lost: false,
+    })
+    .await
+    .unwrap();
+    let copy = common::connect(&restored).await.unwrap();
+    assert_eq!(origins(&copy, "beta").await, named);
+    let earlier = Earlier::read(&copy, "gamma", &beta).await.unwrap();
+    assert_eq!(earlier.next(), 3, "{earlier:?}");
+
+    // A declaration written for the first erasure does not cover the second.
+    let two = on.erase("beta").await;
+    assert!(two > one);
+    let (code, why) = on.refused("beta", &beta, Some(&[one])).await;
+    assert_eq!(code, "ts-address-used", "{why}");
+    let (code, _) = on.refused("beta", &beta, Some(&[one, two])).await;
+    assert_eq!(code, "ts-address-used");
+
+    // The slug is taken again on a host of no earlier use, whose first it is.
+    let moved = on
+        .created("beta", "https://beta2.example", Some(&[two]))
+        .await;
+    assert_eq!(moved.entry.host_use, 1);
+    assert_eq!(on.origins("beta").await, under("beta2.example"));
+    // The registry's row of the slug now says another host, and the first is used still.
+    let (code, why) = on.refused("gamma", &beta, None).await;
+    assert_eq!(code, "ts-address-used");
+    assert!(
+        why.contains(&format!("the wiki `beta` at {beta}, erased on ")),
+        "{why}"
+    );
+    // A slug and a host that two wikis had: the declaration names what ended both.
+    let three = on.erase("beta").await;
+    let (code, why) = on.refused("beta", &beta, Some(&[three])).await;
+    assert_eq!(code, "ts-address-used");
+    assert!(
+        why.contains("https://beta2.example") && why.contains(&beta),
+        "{why}"
+    );
+    let third = on.created("beta", &beta, Some(&[two, three])).await;
+    assert_eq!(third.entry.host_use, 3);
+    assert_eq!(on.origins("beta").await, under("beta.example/use/3"));
+
+    // What was declared is said with the instance's other public events.
+    let declared: Vec<serde_json::Value> = on
+        .db
+        .query(
+            "SELECT params->'new_use' FROM view.activity
+             WHERE tenant = '' AND log_type = 'tenant' AND log_action = 'request'
+               AND params ? 'new_use' ORDER BY \"offset\" DESC LIMIT 1",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert_eq!(declared, [serde_json::json!([two, three])]);
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// Two hosts are told apart only if the origins of their logs differ too: the rule compares
+/// them as origins have them as well (08 §1.1; 01 §4.2; 0006 §6, A84; 0111 §4, A7).
+#[tokio::test]
+async fn no_two_wikis_sign_under_one_host_however_it_is_written() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tsports_test").await;
+    on.created("one", "https://p.example:443", None).await;
+    assert_eq!(on.origins("one").await, under("p.example:443"));
+    // Each is the host of `one` in the address bar or in an origin.
+    let same = [
+        "http://p.example:443",
+        "http://P.example:443",
+        "https://p.example",
+        "https://P.EXAMPLE:443",
+    ];
+    for base in same {
+        let (code, why) = on.refused("two", base, None).await;
+        assert_eq!(code, "ts-tenant-invalid", "{base}: {why}");
+    }
+    let erased = on.erase("one").await;
+    for base in same {
+        let (code, why) = on.refused("two", base, None).await;
+        assert_eq!(code, "ts-address-used", "{base}: {why}");
+    }
+    // A name with a dot at its end is another to the server, and has origins of its own.
+    let dotted = on.created("dotted", "https://p.example.", None).await;
+    assert_eq!(dotted.entry.host_use, 1);
+    assert_eq!(on.origins("dotted").await, under("p.example."));
+
+    let two = on
+        .created("two", "http://p.example:443", Some(&[erased]))
+        .await;
+    assert_eq!(two.entry.host_use, 2);
+    assert_eq!(on.origins("two").await, under("p.example:443/use/2"));
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// What is fixed for good is read from the log, and not from a registry that is behind it: the
+/// names of a partition made later (01 §4.2; 0006 §6, A84), the tenant's next record, and
+/// whether it is erased (0111 §10, A7).
+#[tokio::test]
+async fn a_registry_that_is_behind_decides_nothing_lasting() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tsbehind_test").await;
+    let beta = format!("https://{BETA}");
+    on.created("beta", &beta, None).await;
+    let first = on.projected("beta").await;
+    let one = on.erase("beta").await;
+    let erased = on.projected("beta").await;
+    assert_eq!(erased["status"], "erased");
+    let holder = async || {
+        triplespace_api_ingest::address::holder(&on.db, "beta")
+            .await
+            .unwrap()
+    };
+
+    // Erased, no partition is made for it, whatever the registry says.
+    assert_eq!(holder().await, None);
+    on.lag("beta", &first).await;
+    assert!(on.add_source("beta").await.is_err());
+    assert!(on.origins("beta").await.is_empty());
+    on.lag("beta", &erased).await;
+
+    // The registry still has the erased wiki: a source's partition has the new one's names.
+    let second = on.created("beta", &beta, Some(&[one])).await;
+    let now = on.projected("beta").await;
+    on.lag("beta", &erased).await;
+    let held = holder().await.expect("the second wiki");
+    assert_eq!((held.issuer, held.number), (second.entry.issuer.clone(), 2));
+    on.add_source("beta").await.expect("source add");
+    let mut named = under("beta.example/use/2");
+    named.push("beta.example/use/2/log/source/other".into());
+    assert_eq!(on.origins("beta").await, named);
+    // No account is made under the erased wiki's issuer code.
+    assert_eq!(
+        triplespace_projections::tenants::issuer_of(&on.db, "beta")
+            .await
+            .unwrap(),
+        None
+    );
+
+    // Its next record is made from its last, and not from the erased wiki's.
+    file_act(&on.database, &on.owner, act::FREEZE, "beta", None).await;
+    let outcome = on.look().await;
+    assert!(
+        matches!(&outcome, Outcome::Carried(a) if a == "freeze"),
+        "{outcome:?}"
+    );
+    let frozen = on.projected("beta").await;
+    for kept in ["issuer", "base", "use"] {
+        assert_eq!(frozen[kept], now[kept], "{kept}: {frozen}");
+    }
+
+    // One that the registry has as due for erasure, and the log does not, is kept.
+    let mut due = frozen.clone();
+    due["status"] = serde_json::json!("deleted");
+    due["erase_after"] = serde_json::json!(1);
+    on.lag("beta", &due).await;
+    assert!(on.provisioner.pass().await.unwrap().is_empty());
+    assert_eq!(on.origins("beta").await, named);
+    assert_eq!(on.acts("beta", "erase").await, 1, "the first wiki's");
+    on.lag("beta", &frozen).await;
+
+    // The slug on another host: that host's first use, which the source is named by.
+    let two = on.erase("beta").await;
+    let erased = on.projected("beta").await;
+    on.created("beta", "https://beta2.example", Some(&[two]))
+        .await;
+    on.lag("beta", &erased).await;
+    on.add_source("beta").await.expect("source add");
+    let mut named = under("beta2.example");
+    named.push("beta2.example/log/source/other".into());
+    assert_eq!(on.origins("beta").await, named);
+    let graph: String = on
+        .db
+        .query_one(
+            "SELECT graph_iri FROM log.partition WHERE tenant = 'beta' AND name = 'source/other'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(graph, "https://beta2.example/graph/source/other");
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// A request is carried out once, by whoever gets there first, and is never refused for the
+/// tenant it made itself (0111 §3, §4, §6, A7): `tenant create` files and carries out under
+/// the provisioner's lock, and what is done is asked again where nobody else can be doing it.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_request_is_carried_out_once() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tsonce_test").await;
+
+    // Another provisioner is at work. Two `tenant create` for one address and one for
+    // another have made their checks, and wait for it before they file anything.
+    let busy = common::connect(&on.database).await.unwrap();
+    busy.execute("SELECT pg_advisory_lock($1)", &[&LOCK])
+        .await
+        .unwrap();
+    let create = |slug: &str| {
+        let args = tenant::Create {
+            database: on.database.clone(),
+            key_file: on.key_file.clone(),
+            tenant: slug.into(),
+            base: format!("https://{slug}.example"),
+            name: None,
+            adopt: None,
+            owner: None,
+            owner_name: "Owner".into(),
+            owner_password_file: None,
+            operator: None,
+            auth_base: Some(format!("https://{AUTH}")),
+            owner_login_of: None,
+            new_use: false,
+        };
+        Box::pin(tenant::create_with(args, None))
+    };
+    let (mut beta, mut again, mut gamma) = (create("beta"), create("beta"), create("gamma"));
+    let mut pass = Box::pin(on.provisioner.pass());
+    tokio::select! {
+        biased;
+        r = &mut beta => panic!("carried out while another was at work: {r:?}"),
+        () = on.waiting(1) => {}
+    }
+    tokio::select! {
+        biased;
+        r = &mut again => panic!("carried out while another was at work: {r:?}"),
+        r = &mut gamma => panic!("carried out while another was at work: {r:?}"),
+        () = on.waiting(3) => {}
+    }
+    assert!(pending(&on.db).await.unwrap().is_empty());
+    // So does the service.
+    tokio::select! {
+        biased;
+        r = &mut pass => panic!("carried out while another was at work: {r:?}"),
+        () = on.waiting(4) => {}
+    }
+    busy.execute("SELECT pg_advisory_unlock($1)", &[&LOCK])
+        .await
+        .unwrap();
+    let (beta, again, gamma, passed) = tokio::join!(beta, again, gamma, pass);
+    beta.expect("the first `tenant create`");
+    gamma.expect("the other address");
+    let refused = again.unwrap_err().to_string();
+    assert!(refused.starts_with("ts-tenant-invalid"), "{refused}");
+    assert!(passed.unwrap().is_empty(), "nothing was left to do");
+    assert_eq!(on.acts("beta", "request").await, 2);
+    assert_eq!(on.acts("beta", "refuse").await, 1, "the second's");
+    assert_eq!(on.acts("gamma", "refuse").await, 0);
+    assert!(pending(&on.db).await.unwrap().is_empty());
+
+    // A provisioner that looks while a `tenant create` that takes no lock, as that of an
+    // earlier release, is carrying the request out. It finds the request undone; then either
+    // it meets the tenant the request made as its address is checked, which waits here until
+    // that is committed, or it has checked everything and comes to make the tenant.
+    for (slug, meets_it) in [("delta", true), ("epsilon", false)] {
+        let a = ask(slug, &format!("{slug}.example"), None);
+        let authority = file(&on.database, &on.owner, &a, None).await.unwrap();
+        let farm = common::farm_of(&on.db).await.unwrap();
+        let spec = tenant::Spec {
+            slug: slug.into(),
+            base: a.base.clone(),
+            name: a.name.clone(),
+            adopt: None,
+            owner: None,
+            owner_name: a.owner_name.clone(),
+        };
+        let begun = tokio::sync::Notify::new();
+        let made = tenant::transaction(&busy, async {
+            let created = tenant::create(
+                &busy,
+                &on.provisioner.key,
+                &farm,
+                &spec,
+                &tenant::Attester::Request(authority),
+                &Earlier::default(),
+                common::now(),
+            )
+            .await?;
+            if meets_it {
+                busy.batch_execute("LOCK TABLE view.registry IN ACCESS EXCLUSIVE MODE")
+                    .await?;
+            }
+            begun.notify_one();
+            on.waiting(1).await;
+            Ok(created)
+        });
+        let looks = async {
+            begun.notified().await;
+            on.look().await
+        };
+        let (made, outcome) = tokio::join!(made, looks);
+        made.unwrap();
+        assert!(matches!(outcome, Outcome::Done), "{slug}: {outcome:?}");
+        assert_eq!(on.acts(slug, "refuse").await, 0, "{slug}");
+        assert!(pending(&on.db).await.unwrap().is_empty());
+        assert_eq!(on.origins(slug).await, under(&format!("{slug}.example")));
+    }
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// A new use of a slug waits until the erased wiki's files are gone, and begins with nothing
+/// of the erased wiki's (08 §6.6; 0111 §10, A6; 0039 A29).
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_new_use_of_a_slug_has_nothing_of_the_last() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tsnewuse_test").await;
+    let beta = format!("https://{BETA}");
+    on.created("beta", &beta, None).await;
+    let blobs = scatter_blob::BlobStore::filesystem(on.dir.join("blobs")).unwrap();
+    let scope = scatter_blob::Scope::parse("beta").unwrap();
+    // A file of its, and an export job's, which no count names.
+    let stored = blobs
+        .put(&scope, bytes::Bytes::from_static(b"beta's file"))
+        .await
+        .unwrap();
+    let hash = stored.digest.sha256;
+    let object = scatter_blob::Key::sha256(scope.clone(), hash);
+    let output = scatter_blob::Key::job(scope.clone(), 1, "export.xml").unwrap();
+    blobs
+        .put_at(&output, bytes::Bytes::from_static(b"beta's pages"))
+        .await
+        .unwrap();
+    on.db
+        .execute(
+            "INSERT INTO view.blob (scope, sha256, size, refs, readable_refs)
+             VALUES ('beta', $1, 11, 1, 1)",
+            &[&hash.hex()],
+        )
+        .await
+        .unwrap();
+    // Dumps of its: one that says what it saw, and one from before dumps did.
+    let dumps = on.dir.join("dumps");
+    let dump = |name: &str, partition: Option<u64>| {
+        let dir = dumps.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = partition.map_or_else(
+            || serde_json::json!({}),
+            |p| serde_json::json!({"seen": {p.to_string(): 1}}),
+        );
+        std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+    };
+    let local = async || {
+        let found = on
+            .db
+            .query_one(
+                "SELECT partition FROM log.partition WHERE tenant = 'beta' AND name = 'local'",
+                &[],
+            )
+            .await
+            .unwrap();
+        scatter_log_postgres::ids::partition_from_db(found.get(0))
+    };
+    dump("20260101T000000Z", None);
+    dump("20260102T000000Z", Some(local().await));
+    // The primary role, offered to it.
+    let farm = common::farm_of(&on.db).await.unwrap();
+    let (store, pipeline) = common::store(&on.database, &farm).unwrap();
+    let mut cx = store.begin().await.unwrap();
+    tenant_requests::offer(
+        &store,
+        &pipeline,
+        &mut cx,
+        "beta",
+        &on.owner,
+        None,
+        common::now(),
+    )
+    .await
+    .unwrap();
+    store.commit(cx).await.unwrap();
+    let offers = async || {
+        tenant_requests::open_offers(&on.db, common::now())
+            .await
+            .unwrap()
+            .len()
+    };
+    assert_eq!(offers().await, 1);
+
+    let erased = on.erase("beta").await;
+    assert_eq!(offers().await, 0, "made to the wiki that is erased");
+
+    // The request stays pending while the files are there, and says why.
+    for _ in 0..2 {
+        let outcome = if pending(&on.db).await.unwrap().is_empty() {
+            on.request("beta", &beta, Some(&[erased])).await
+        } else {
+            on.look().await
+        };
+        let Outcome::Waits(why) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert!(why.contains("files") && why.contains("`beta`"), "{why}");
+        assert_eq!(pending(&on.db).await.unwrap().len(), 1);
+        assert!(on.origins("beta").await.is_empty());
+    }
+    // Another slug on the host does not wait for them, and is not made here. The blob
+    // worker empties the scope at once, and looks again once nothing can write there.
+    let app = triplespace_api_action::App::new(
+        triplespace_db::scratch::pools(&on.database, 2),
+        triplespace_accounts::Secret::derive(&on.provisioner.key.to_bytes()),
+        triplespace_api_action::Config {
+            mode: triplespace_api_action::Mode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm: common::farm_at(&on.database).await.unwrap(),
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    app.set_blobs(blobs.clone());
+    let drain = async || {
+        let pass = triplespace_api_action::blob_worker::drain(&app)
+            .await
+            .unwrap();
+        (pass.emptied, pass.deferred, pass.failed)
+    };
+    assert_eq!(drain().await, (0, 1, 0));
+    assert!(!blobs.exists(&object).await.unwrap());
+    assert!(!blobs.exists(&output).await.unwrap());
+    assert!(matches!(on.look().await, Outcome::Waits(_)));
+    // What a job begun before the erasure stored after that look goes at the next.
+    blobs
+        .put_at(&output, bytes::Bytes::from_static(b"beta's pages"))
+        .await
+        .unwrap();
+    on.db
+        .execute(
+            "UPDATE ops.blob_delete SET queued = queued - interval '1 hour'",
+            &[],
+        )
+        .await
+        .unwrap();
+    let (_listening, mut heard) = common::listen(&on.database, tenant_requests::CHANNEL)
+        .await
+        .unwrap();
+    assert_eq!(drain().await, (1, 0, 0));
+    assert!(!blobs.exists(&output).await.unwrap());
+    heard.recv().await.expect("the provisioner is told");
+    assert_eq!(drain().await, (0, 0, 0), "the row is gone");
+
+    // What a request answered as the wiki was erased wrote after it, in each schema.
+    on.db
+        .batch_execute(
+            "INSERT INTO ops.visibility_epoch (tenant, epoch, l0_epoch) VALUES ('beta', 7, 7);
+             INSERT INTO ops.upload_stash (key, tenant, actor_key, sha256, sha1, size, mime, expires)
+             VALUES ('k', 'beta', 'old:1', 'x', 'x', 1, 'image/png', now() + interval '1 day');
+             INSERT INTO view.registry (tenant, kind, code, config, \"offset\")
+             VALUES ('beta', 'setting', 'site.name', '{\"value\": \"The old one\"}', 3)",
+        )
+        .await
+        .unwrap();
+    let Outcome::Created(created) = on.look().await else {
+        panic!("it waits for nothing now");
+    };
+    assert_eq!(created.entry.host_use, 2);
+    let left = on
+        .db
+        .query_one(
+            "SELECT (SELECT count(*) FROM ops.upload_stash WHERE tenant = 'beta'),
+                    (SELECT count(*) FROM view.registry
+                      WHERE tenant = 'beta' AND config->>'value' = 'The old one'),
+                    (SELECT l0_epoch FROM ops.visibility_epoch WHERE tenant = 'beta'),
+                    (SELECT epoch FROM ops.visibility_epoch WHERE tenant = 'beta'),
+                    (SELECT count(*) FROM ops.purge WHERE tenant = 'beta' AND tag = 'tenant:beta')",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(left.get::<_, i64>(0), 0, "the stash");
+    assert_eq!(left.get::<_, i64>(1), 0, "the registry");
+    // No number a cache or a validator of the erased wiki had.
+    assert!(
+        left.get::<_, i64>(2) > 1_700_000_000_000_000,
+        "the L0 epoch"
+    );
+    assert!(left.get::<_, i64>(3) > 1_700_000_000_000_000, "the epoch");
+    assert!(left.get::<_, i64>(4) >= 1, "a proxy's copies are purged");
+
+    // Its dumps are its own: those of the erased wiki are withdrawn (09 §9.7).
+    dump("20260103T000000Z", Some(local().await));
+    let withdrawn = triplespace_rdf::Withdrawn::read(&on.db, "beta", &dumps)
+        .await
+        .unwrap();
+    assert_eq!(
+        withdrawn.names().collect::<Vec<_>>(),
+        ["20260101T000000Z", "20260102T000000Z"]
+    );
+
+    // The sweep of erased tenants' scopes leaves the new wiki's files alone, even where a
+    // rebuild that replays the registry has the slug erased for a moment.
+    let kept = blobs
+        .put(&scope, bytes::Bytes::from_static(b"the new wiki's"))
+        .await
+        .unwrap();
+    on.db
+        .execute(
+            "UPDATE view.registry SET config = config || '{\"status\": \"erased\"}'
+              WHERE tenant = '' AND kind = 'tenant' AND code = 'beta'",
+            &[],
+        )
+        .await
+        .unwrap();
+    triplespace_api_action::blob_worker::sweep(&app, std::time::SystemTime::now())
+        .await
+        .unwrap();
+    assert!(
+        blobs
+            .exists(&scatter_blob::Key::sha256(scope, kept.digest.sha256))
+            .await
+            .unwrap()
+    );
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// 0013 A134: a provisioner that waits for another, or has begun, as a rebuild empties the
+/// views is refused for the rebuild, which a service waits for, and not for what it reads of
+/// views that are empty, at which it would end.
+#[tokio::test]
+async fn a_provisioner_that_meets_a_rebuild_is_refused_for_it() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tsmeetsrebuild_test").await;
+    let emptied = "INSERT INTO ops.rebuild DEFAULT VALUES;
+                   CREATE TABLE ops.kept AS SELECT * FROM view.registry;
+                   DELETE FROM view.registry";
+    let whole = "INSERT INTO view.registry SELECT * FROM ops.kept;
+                 DROP TABLE ops.kept; DELETE FROM ops.rebuild";
+    let refused = |e: anyhow::Error| {
+        assert!(common::refused_for_a_rebuild(&e), "{e:#}");
+    };
+
+    // During the wait for the one at work.
+    let other = common::connect(&on.database).await.unwrap();
+    other
+        .execute("SELECT pg_advisory_lock($1)", &[&LOCK])
+        .await
+        .unwrap();
+    let (pass, ()) = tokio::join!(on.provisioner.pass(), async {
+        let waits = "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory'
+                       AND NOT granted AND database = (SELECT oid FROM pg_database
+                                                        WHERE datname = current_database()))";
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !on.db.query_one(waits, &[]).await.unwrap().get::<_, bool>(0) {
+            assert!(std::time::Instant::now() < end, "the pass does not wait");
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        on.db.batch_execute(emptied).await.unwrap();
+        other
+            .execute("SELECT pg_advisory_unlock($1)", &[&LOCK])
+            .await
+            .unwrap();
+    });
+    refused(pass.expect_err("the views are empty"));
+    on.db.batch_execute(whole).await.unwrap();
+
+    // While it works: what it fails at then is not the cause.
+    let worked = provision::alone(&on.db, async {
+        on.db.batch_execute(emptied).await?;
+        common::farm_of(&on.db).await.map(|_| ())
+    });
+    refused(worked.await.expect_err("the views are empty"));
+    on.db.batch_execute(whole).await.unwrap();
+    on.provisioner.pass().await.expect("and goes on after it");
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// A wiki with no files leaves nothing to wait for, whether or not a blob worker runs; one
+/// erased before erasures said so is looked at once (0111 A6).
+#[tokio::test]
+async fn a_wiki_without_files_is_not_waited_for() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tsnofiles_test").await;
+    let beta = format!("https://{BETA}");
+    on.created("beta", &beta, None).await;
+    let erased = on.erase("beta").await;
+    let queued = async || {
+        on.db
+            .query(
+                "SELECT scope FROM ops.blob_delete WHERE sha256 = '' ORDER BY scope",
+                &[],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get::<_, String>(0))
+            .collect::<Vec<_>>()
+    };
+    assert!(queued().await.is_empty());
+    // What an upgrade does, and does again without harm.
+    let migration = include_str!("../../triplespace-db/migrations/0111_erased_scope.sql");
+    for _ in 0..2 {
+        on.db.batch_execute(migration).await.unwrap();
+        assert_eq!(queued().await, ["beta"]);
+    }
+    on.db
+        .execute("DELETE FROM ops.blob_delete", &[])
+        .await
+        .unwrap();
+    on.created("beta", &beta, Some(&[erased])).await;
+    on.db.batch_execute(migration).await.unwrap();
+    assert!(queued().await.is_empty(), "the slug is taken");
+
+    // 0039 A29: a backup written before the migration does not say whose files are still to
+    // go, so a restore of it asks as the migration does; one written since does say.
+    on.erase("beta").await;
+    for (older, want) in [(true, vec!["beta".to_string()]), (false, vec![])] {
+        let schema = if older {
+            "CREATE TEMP TABLE kept AS SELECT * FROM ops.migration WHERE name = '0111_erased_scope';
+             DELETE FROM ops.migration WHERE name = '0111_erased_scope'"
+        } else {
+            "INSERT INTO ops.migration SELECT * FROM kept"
+        };
+        on.db.batch_execute(schema).await.unwrap();
+        let database = on.restored(&format!("tsnofiles_{older}")).await;
+        let waiting: Vec<String> = common::connect(&database)
+            .await
+            .unwrap()
+            .query("SELECT scope FROM ops.blob_delete WHERE sha256 = ''", &[])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
+        assert_eq!(waiting, want, "older: {older}");
+    }
+    let _ = std::fs::remove_dir_all(&on.dir);
 }

@@ -465,6 +465,7 @@ pub fn entities_object(entries: Vec<(String, Value)>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use triplespace_projections::acl_read::Former;
 
     /// Which statements are named as their upstream names them (0002 A43): a statement only
     /// a mirror asserts is; one the local graph also asserts, one the local graph alone
@@ -523,6 +524,7 @@ mod tests {
             local_offset: None,
             local_revid: None,
             cluster: None,
+            former: Former::default(),
         };
         let upstream = upstream_statements(&current, Registry::default_registry());
         let named: Vec<&str> = upstream.keys().map(StatementId::as_str).collect();
@@ -568,6 +570,7 @@ mod tests {
             local_offset: None,
             local_revid: None,
             cluster: None,
+            former: Former::default(),
         };
         let registry = Registry::default_registry();
         let upstream = upstream_statements(
@@ -677,6 +680,7 @@ mod tests {
                 canonical: "Q42".into(),
                 members: vec!["Q42".into(), "WDQ42".into()],
             }),
+            former: Former::default(),
         };
         let v = present_preferring(
             &current,

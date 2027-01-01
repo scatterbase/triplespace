@@ -1841,7 +1841,7 @@
             }
           },
           "400": {
-            "description": "`missingparam`, `ts-erase-part`, `ts-erase-reason`, `ts-erase-subject-parts` (parts other than only `comment` and `attestation`) or `ts-erase-keyed`.",
+            "description": "`missingparam`, `invalid-entity-id` for an entity ID that no entity can have, `ts-erase-part`, `ts-erase-reason`, `ts-erase-subject-parts` (parts other than only `comment` and `attestation`) or `ts-erase-keyed`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5795,7 +5795,7 @@
       "get": {
         "operationId": "getAcl",
         "summary": "The ACL of a page, a namespace or a set",
-        "description": "The ACL of a page or a namespace and `visibility`, the set of groups a reader must all be in along its chain (ADR 0016 §7, 0056 §13; architecture 18 §3.2). A page or namespace the caller may not read is `ts-no-target`, as a missing one is.",
+        "description": "The ACL of a page or a namespace and `visibility`, the set of groups a reader must all be in along its chain (ADR 0016 §7, 0056 §13; architecture 18 §3.2). A page or namespace the caller may not read is `ts-no-target`, as a missing one is. A page erased whole is a target still, by its ID (architecture 09 §6.6).",
         "parameters": [
           {
             "name": "kind",
@@ -5905,7 +5905,7 @@
             }
           },
           "400": {
-            "description": "`badbody`; `badvalue`; `ts-unknown-group`; `ts-not-supported` for a target kind this route does not serve yet.",
+            "description": "`badbody`; `badvalue`; `invalid-entity-id` for an entity ID that no entity can have; `ts-unknown-group`; `ts-not-supported` for a target kind this route does not serve yet.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5997,7 +5997,7 @@
             }
           },
           "400": {
-            "description": "`badbody`; `badvalue`; `ts-unknown-group`; `ts-not-supported` for a target kind this route does not serve yet.",
+            "description": "`badbody`; `badvalue`; `invalid-entity-id` for an entity ID that no entity can have; `ts-unknown-group`; `ts-not-supported` for a target kind this route does not serve yet.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6342,7 +6342,7 @@
             }
           },
           "400": {
-            "description": "`badbody`; `badvalue`; `ts-unknown-group`; `ts-already-member`; `ts-not-supported` for an entity member, until entity ACLs are enforced.",
+            "description": "`badbody`; `badvalue`; `invalid-entity-id` for an entity ID that no entity can have; `ts-unknown-group`; `ts-already-member`; `ts-not-supported` for an entity member, until entity ACLs are enforced.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6443,7 +6443,7 @@
             }
           },
           "400": {
-            "description": "`badbody`; `badvalue`; `ts-unknown-group`; `ts-already-member`; `ts-not-supported` for an entity member, until entity ACLs are enforced.",
+            "description": "`badbody`; `badvalue`; `invalid-entity-id` for an entity ID that no entity can have; `ts-unknown-group`; `ts-already-member`; `ts-not-supported` for an entity member, until entity ACLs are enforced.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7892,7 +7892,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "`content`, `comment` or `attestation`, or the name of a part the payload type adds: a page's or a thread's `text`, an `erase` record's `basis`. Null for an added part of a type this server does not know."
+                            "description": "`content`, `comment` or `attestation`, or the name of a part the payload type adds: a page's or a thread's `text`, an `erase` record's `basis`, which is given without its `stood` (`docs/api/payloads.md` §6). Null for an added part of a type this server does not know."
                           },
                           "state": {
                             "enum": [
@@ -9629,6 +9629,10 @@
                   },
                   "owner_login_source": {
                     "type": "string"
+                  },
+                  "new_use": {
+                    "type": "boolean",
+                    "description": "For `create`: declares a new use of an address, its slug or its host, that an erased wiki had (ADR 0111 A6). Without it such a request is refused with `ts-address-used`. The request is filed with the offsets of the `tenant/erase` records that ended the earlier uses."
                   },
                   "reason": {
                     "type": "string"
@@ -16460,6 +16464,16 @@
             ],
             "description": "The account, by actor key, whose login the owner account is bound to."
           },
+          "new_use": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer"
+            },
+            "description": "Where the request declares a new use of an address (ADR 0111 A6), the offsets in the instance `log` of the `tenant/erase` records that ended the last use of the slug and of the host."
+          },
           "refusal": {
             "type": "object",
             "properties": {
@@ -16468,6 +16482,7 @@
                 "enum": [
                   "ts-not-entitled",
                   "ts-tenant-invalid",
+                  "ts-address-used",
                   "ts-auth-base-required",
                   "ts-owner-no-login",
                   "ts-tenant-state",

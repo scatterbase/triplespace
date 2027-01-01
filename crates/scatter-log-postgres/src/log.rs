@@ -144,6 +144,10 @@ pub fn erased_mask(parts: impl IntoIterator<Item = usize>) -> i16 {
 /// against another change of its shape alone: transactions that read the log or append to it
 /// are not waited for, and wait for nothing while the caller's is open (03 §2.1; 0013 A138).
 /// `CREATE TABLE … PARTITION OF` would take the parent from all of them.
+///
+/// Attaching gives the table the row triggers of `log.record`; the one that refuses a
+/// `TRUNCATE` is a statement trigger, which Postgres copies to no partition, so the table is
+/// made with its own (03 §2.4; 0013 A140).
 pub async fn create_partition<C: PgClient>(
     client: &C,
     partition: u64,
@@ -157,6 +161,8 @@ pub async fn create_partition<C: PgClient>(
         .batch_execute(&format!(
             "CREATE TABLE {table} (LIKE log.record INCLUDING ALL) WITH ({RECORD_AUTOVACUUM});
              CREATE INDEX ON {table} (key, \"offset\" DESC);
+             CREATE TRIGGER append_only_truncate BEFORE TRUNCATE ON {table}
+               EXECUTE FUNCTION log.refuse_rewrite('the log is not emptied');
              ALTER TABLE log.record ATTACH PARTITION {table} FOR VALUES IN ({p});"
         ))
         .await
@@ -237,6 +243,27 @@ async fn register_partition<C: PgClient>(
         .await
         .map_err(|e| storage_error(&e))?;
     Ok(())
+}
+
+/// A tenant's partitions, each with its name, in the order of the names.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn partitions_of<C: PgClient>(
+    client: &C,
+    tenant: &str,
+) -> Result<Vec<(u64, String)>, StoreError> {
+    Ok(client
+        .query(
+            "SELECT partition, name FROM log.partition WHERE tenant = $1 ORDER BY name",
+            &[&tenant],
+        )
+        .await
+        .map_err(|e| storage_error(&e))?
+        .iter()
+        .map(|r| (partition_from_db(r.get(0)), r.get(1)))
+        .collect())
 }
 
 /// Every partition, ascending by ID.

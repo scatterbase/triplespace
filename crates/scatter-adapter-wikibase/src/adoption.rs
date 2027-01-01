@@ -198,18 +198,9 @@ impl Survey {
                     self.property_types.insert(parsed.entity.id, dt);
                 }
             }
-            // The ID is in the title's last segment: `Item:Q6`, `Q6`.
             // (Entity pages; every other page is counted below.)
-            let id_text = page
-                .header
-                .title
-                .rsplit(':')
-                .next()
-                .unwrap_or(&page.header.title);
-            if let Ok(id) = EntityId::parse(id_text)
-                && let (Some(t), Some(n)) = (id.implied_entity_type(), id.numeric_id())
-            {
-                let e = self.max_entity.entry(t.to_string()).or_default();
+            if let Some((t, n)) = number_in_title(page) {
+                let e = self.max_entity.entry(t).or_default();
                 *e = (*e).max(n);
             }
         } else {
@@ -241,6 +232,15 @@ impl Survey {
             })
             .collect()
     }
+}
+
+/// The type and the number of an entity page's entity, from the title's last segment
+/// (`Item:Q6`, `Q6`): `("item", 6)`. `None` where it has none.
+#[must_use]
+pub fn number_in_title(page: &Page) -> Option<(String, u64)> {
+    let title = &page.header.title;
+    let id = EntityId::parse(title.rsplit(':').next().unwrap_or(title)).ok()?;
+    Some((id.implied_entity_type()?.to_string(), id.numeric_id()?))
 }
 
 /// Whether an entity page's content is a redirect (`{"entity": "Q6", "redirect": "Q7"}`),

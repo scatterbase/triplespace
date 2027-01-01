@@ -47,5 +47,8 @@ pub use op::{Link, MatchKey, Operation, Resolution, Retention, SitelinkPatch, Up
 pub use rank::ProviderOrder;
 pub use refs::{ReferenceDiff, ReferenceKey, ReferenceUse, ReferenceUses};
 pub use touch::{Part, Touches};
-pub use validate::{Context, NoProperties, Problem, PropertyTypes, Typed, validate, validate_all};
+pub use validate::{
+    Context, NO_ENTITYS_ID, NoProperties, Problem, PropertyTypes, Typed, can_name_an_entity,
+    validate, validate_all,
+};
 pub use wire::{Batch, WireError, WireOp};

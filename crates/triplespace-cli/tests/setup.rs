@@ -5,6 +5,7 @@
 //! vacuous without it.
 
 use tokio_postgres::{Config, NoTls};
+use triplespace_cli::provision;
 use triplespace_cli::setup::{self, Scripted};
 
 const DB: &str = "tssetup_test";
@@ -162,4 +163,86 @@ async fn instance_setup_creates_the_instance_then_more_tenants() {
         again.warnings(),
         ["this database already holds an instance"]
     );
+
+    // Beta is erased, and its address asked for again: it was used, and is taken only where
+    // a new use is declared (08 §1.1; 0111 A6).
+    triplespace_cli::settings::run(triplespace_cli::settings::Settings::Set(
+        triplespace_cli::settings::Set {
+            at: triplespace_cli::settings::Where {
+                key_file: key_file.clone(),
+                database: database.clone(),
+                tenant: None,
+                instance: true,
+            },
+            key: "tenants.delete_grace_days".into(),
+            value: "0".into(),
+            default: false,
+            lock: false,
+            tenancy: false,
+            summary: None,
+        },
+    ))
+    .await
+    .unwrap();
+    let owner = format!(
+        "{}:1",
+        triplespace_cli::common::issuer_of(&client, "alpha")
+            .await
+            .unwrap()
+    );
+    provision::file(
+        &database,
+        &owner,
+        &provision::Ask::on("delete", "beta"),
+        None,
+    )
+    .await
+    .unwrap();
+    let provisioner = provision::Provisioner {
+        database: database.clone(),
+        accounts_database: database.clone(),
+        key: triplespace_cli::tenant::current_key(&client, &key_file)
+            .await
+            .unwrap(),
+        auth_base: None,
+    };
+    assert_eq!(provisioner.pass().await.unwrap().len(), 2, "and erased");
+    let beta = ["", "beta", "beta.example", "", "Bob", ""];
+    let mut p = Scripted::new(
+        // The database, the key and the auth host as given.
+        ["", "", ""]
+            .into_iter()
+            .chain(beta)
+            .chain([""])
+            .chain(beta)
+            .chain(["y", "y", "n"]),
+    );
+    setup::tenant_setup(
+        &mut p,
+        setup::TenantSetup {
+            database: Some(database.clone()),
+            key_file,
+            auth_base: Some("https://auth.example".into()),
+        },
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{e:#}\n{}", p.transcript.join("\n")));
+    let said = p.transcript.join("\n");
+    assert!(p.finished(), "{said}");
+    assert_eq!(
+        said.matches("An address is used once, and the slug `beta` and the host")
+            .count(),
+        2,
+        "{said}"
+    );
+    assert!(
+        said.contains("Then the wiki needs another slug or host."),
+        "not by default: {said}"
+    );
+    assert!(said.contains("    --new-use"), "{said}");
+    let beta = triplespace_projections::tenants::tenant(&client, "beta")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((beta.status.as_str(), beta.host_use), ("active", 2));
 }

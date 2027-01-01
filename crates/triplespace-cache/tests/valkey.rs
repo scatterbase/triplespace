@@ -180,14 +180,22 @@ async fn a_bump_moves_the_epoch_and_is_announced() {
     let start = epoch::read(&client).await.unwrap();
     assert!(start > 1_700_000_000_000_000, "{start}");
     client.batch_execute("LISTEN ts_test_l0").await.unwrap();
-    assert_eq!(epoch::bump(&client, "ts_test_l0").await.unwrap(), start + 1);
-    assert_eq!(epoch::bump(&client, "ts_test_l0").await.unwrap(), start + 2);
-    assert_eq!(epoch::read(&client).await.unwrap(), start + 2);
+    // 0119 A18: and it goes on from the clock, so that two databases that share an epoch do
+    // not both move to the next number; or by one, under a clock that has gone back.
+    let hour = 3_600_000_000;
+    let of = |epoch: i64| format!("UPDATE ops.cache_epoch SET epoch = {epoch}");
+    client.batch_execute(&of(start - hour)).await.unwrap();
+    let first = epoch::bump(&client, "ts_test_l0").await.unwrap();
+    assert!(first > start, "{first} after {start}");
+    client.batch_execute(&of(start + hour)).await.unwrap();
+    let second = epoch::bump(&client, "ts_test_l0").await.unwrap();
+    assert_eq!(second, start + hour + 1);
+    assert_eq!(epoch::read(&client).await.unwrap(), second);
     let heard = tokio::time::timeout(Duration::from_secs(5), rx.recv())
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(epoch::from_notice(&heard), Some(start + 1));
+    assert_eq!(epoch::from_notice(&heard), Some(first));
 }
 
 /// A TCP proxy to `target` on `listener`, until the task is aborted, which drops every

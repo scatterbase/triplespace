@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-31 (A82)
+- **Updated:** 2027-01-01 (A84)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -762,5 +762,23 @@ Replaced text: 10 §6.6, that a page whose only thread was erased with its conte
 - **Source:** Direct: Claude, while building the fix of the erasure that failed beside an edit, which the 2026-12-31 review of chapter 01 found, 2026-12-31; unconfirmed
 - **Change:** extends §2 (A74, A80)
 - **Summary:** Every entry point of an erasure takes the right to compose the partition with the partition itself, before it writes a row. On a server an edit is composed after its commit, when another may already have the partition. An erasure of that edit then wrote the edit's row in the change lists and came to the entity's, which the composition had written on its way to the first: Postgres ended one of the two, and in the test it was the erasure, answered 500, with nothing erased. The writes that compose inline had the rule already (03 §6.2); an erasure writes composed rows wherever it runs, and did not follow it on a server. Two ways were considered beside it. To have the erasure write its rows in the order a composition does would hold for the rows known today and fail with the next handler. To leave the rows to the composition after the erasure's commit would show erased content in between, which A4 rules out. The price is that an erasure waits for the composition under way and, where that is behind, for its batch, and the partition's other writers wait with it. An erasure of a setting holds two partitions with their rights, and the deletion of a login the partitions of its accounts in turn; what composes holds one right and asks for no partition, so no ring can form. Chapter text: 03 §6.2, §9.10.
+
+Replaced text: none.
+
+### A83. What was hidden stays hidden once it is erased
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, design discussion of 2027-01-01
+- **Change:** extends §2
+- **Summary:** Whoever a confidential restriction kept from a thing before it was erased whole cannot read its records, nor the records and events about it, afterwards, whatever made it confidential: its own ACL, a set, its namespace, a page above it, a thread's home, its graph or the tenant. 0006 A81 had left three cases open, and all three showed an outsider who erased and the public comment. Where the thing stood was said by its own rows, which go with it. What is kept of that is the least that decides who may read, a number and not a title; it is in the log, so that a rebuild and a restore give the same answer; and it tells an outsider nothing. An erasure of what was public stays public. How it is built is A84. Chapter text: 01 §5.1, §5.3; 03 §4.5, §9.10; 09 §6.6, §9.2.
+
+Replaced text: 09 §6.6, the three cases in which a confidential target did not hide an `erase` record.
+
+### A84. How it is kept where an erased thing stood, and what is not known of older erasures
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the rule that an erased thing stays hidden, 2027-01-01; unconfirmed
+- **Change:** extends §2 (A83)
+- **Summary:** An erased thing is under the restrictions in force now, as a standing one is, and its `erase` record says only where it stood. A83 left these calls open. (1) **The record says it in its basis,** as `stood`. The basis is already kept from the public in every copy and answer, and its leaf is salted; a second `erase` part, or a record of its own, would have needed the same rules again. (2) **The restrictions are asked as they stand.** To keep instead who was shut out at the erasure would have needed a second rule beside the chain, with an answer of its own for a group that is renamed, a restriction that expires and a namespace that is opened. The price is that lifting a namespace's restriction opens what was erased in it, as it opens what stands there. (3) **What is above a page is kept as page IDs, not titles,** and so is what was below it: a title would be a name kept for good where nothing erases it. So a subpage that stands stays under an erased parent until the parent's ACL is lifted, or the subpage is moved, by itself or along with a page above it; it is then out for good. A page that comes to a title under the old one later is not under it. The `erase` record's offset tells which moves are later, since both are in `pages`, so the record says nothing more for it. To take the page out of the row as it is moved was considered: it would hold only where the erasure is projected first. (4) **No answer shows `stood`,** to a holder of `ts-viewerasures` either, since it may name a page or a user they may not read. (5) **The event of an erasure by offset says what its record was about,** in `of`, as a revision deletion's does; without it the event and the `erase` record of a page that stands were open too, for every kind of restriction. (6) **An ACL can be set on the ID of a page or an entity that is gone.** One it had could not be lifted before, and for an older erasure it is the only remedy. (7) **Older erasures are not guessed at.** Their records say neither the namespace of a page nor what was above it, and no other record that is left does. A file's page was not taken for one of namespace 6, since a file page can be moved out of it; a thread cannot leave 214. To hide every older erasure whose namespace is unknown was considered: it would have hidden the public ones too, which 09 §6.6 promises to show. Migration `0107_gone` writes what a rebuild would, deletes the kept exports and purges the cached answers, as `0100` did; a dump on disk and a copy already fetched are not reached. (8) **The row is the moderation projection's** and no projection of its own, since it is read with the restrictions and has to be there in the same transaction. Not covered: of an entity whose every local record was erased one by one, by offset, nothing says that it was in `local`, so a restriction on that whole graph would not reach it; no route can write one. Chapter text: 01 §5.1, §5.3; 03 §4.5; 09 §6.6, §9.2, §9.6; 16 §2.3.
 
 Replaced text: none.

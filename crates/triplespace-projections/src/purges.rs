@@ -322,7 +322,9 @@ pub(crate) async fn listed(
 /// each is bumped and tagged as the page is (03 §10.5; 0127 A14). Its callers are what a
 /// restriction on a page or a set makes stale (`crate::moderation`) and the members a
 /// set took or gave up ([`crate::hiding::dispatch`]); a restriction on a record or an
-/// erasure, which reach one page and nothing it encloses, do not call it.
+/// erasure, which reach one page and nothing it encloses, do not call it. What is gone and
+/// was under one of them is among what it encloses ([`crate::gone`]): an answer that
+/// shows a record of it carries its tag.
 ///
 /// # Errors
 ///
@@ -364,6 +366,8 @@ pub(crate) async fn enclosed(
             .iter()
             .filter_map(|r| u64::try_from(r.get::<_, i64>(0)).ok()),
     );
+    let gone = crate::gone::under(cx, tenant, &homes, &homes, &[]).await?;
+    found.extend(gone.into_iter().map(|(page, _)| page));
     for page in found.into_iter().map(Subject::Page) {
         if !subjects.contains(&page) {
             subjects.push(page);

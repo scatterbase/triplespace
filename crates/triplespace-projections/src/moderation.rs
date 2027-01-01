@@ -20,6 +20,10 @@
 //! setting a projection does not resolve; the ACL writer resolves it and marks the record
 //! (`suppress: true` in the attestation map, [`marked_suppression`]).
 //!
+//! **An `erase` record** that took a page, a thread or an entity whole says what the thing
+//! was under, which this writes to `view.gone` before its rows go ([`crate::gone`]; 0126
+//! A83), so that an ACL on any of it goes on hiding what is left.
+//!
 //! The log event each ACL record projects as is [`crate::activity`]'s. All of the above is
 //! the `moderation` handler of a hiding (`flag`), which the projection calls through the
 //! dispatch of its step ([`crate::hiding`]; 03 §9.10). What each read ACL makes stale is
@@ -105,7 +109,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ModerationProjection {
     }
 
     fn accepts(&self, header: &Header) -> bool {
-        header.payload_type == payload::ACL
+        header.payload_type == payload::ACL || header.payload_type == crate::erasure::PAYLOAD
     }
 
     fn apply<'a>(
@@ -115,6 +119,9 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ModerationProjection {
     ) -> BoxFuture<'a, Result<Applied, String>> {
         Box::pin(async move {
             let h = record.header();
+            if h.payload_type == crate::erasure::PAYLOAD {
+                return Ok(Applied::rows(crate::gone::apply(cx, record).await?));
+            }
             let tenant = tenant_of(cx, h.partition).await?;
             let key = h
                 .key
@@ -129,8 +136,8 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ModerationProjection {
         })
     }
 
-    fn reset<'a>(&'a self, _: &'a mut PgCx, _: u64) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async { Ok(()) })
+    fn reset<'a>(&'a self, cx: &'a mut PgCx, partition: u64) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { crate::gone::reset(cx, partition).await })
     }
 }
 

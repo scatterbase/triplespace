@@ -2,7 +2,7 @@
 //! including the origin line its checkpoints are signed under, fixed at creation
 //! (01 §4.2; 0006 A29).
 
-use scatter_integrity::checkpoint::{host_of, instance_origin, tenant_origin};
+use scatter_integrity::checkpoint::{host_of, instance_origin, tenant_origin_of_use};
 use scatter_log::registry::{Export, History, Integrity};
 
 /// What `log.partition` records beside the ID and the segment layout.
@@ -30,16 +30,17 @@ pub struct PartitionInfo {
     pub origin: Option<String>,
 }
 
-/// The origin line of a partition created under `base` (01 §4.2; 0006 A29): a tenant's
-/// partition under the tenant's base at creation, `{host}/log/{name}`, and an instance
-/// partition (no `tenant`) under the farm's, `{farm host}/instance/log/{name}` (0046 §7).
-/// The one derivation of an origin from a base, so that what the registry row records and
-/// what a partition without a recorded origin is signed under agree.
+/// The origin line of a partition created under `base` (01 §4.2; 0006 A29, A84): a tenant's
+/// partition under the tenant's base at creation, `{host}/log/{name}`, or
+/// `{host}/use/{n}/log/{name}` where the tenant is the `n`-th to have the host, and an
+/// instance partition (no `host_use`) under the farm's, `{farm host}/instance/log/{name}`
+/// (0046 §7). The one derivation of an origin from a base, so that what the registry row
+/// records and what a partition without a recorded origin is signed under agree.
 #[must_use]
-pub fn origin_under(base: &str, tenant: Option<&str>, name: &str) -> String {
+pub fn origin_under(base: &str, host_use: Option<u64>, name: &str) -> String {
     let host = host_of(base);
-    match tenant {
-        Some(_) => tenant_origin(&host, name),
+    match host_use {
+        Some(n) => tenant_origin_of_use(&host, n, name),
         None => instance_origin(&host, name),
     }
 }
@@ -85,12 +86,17 @@ mod tests {
     #[test]
     fn origin_from_base() {
         assert_eq!(
-            origin_under("https://librarybase.org", Some("lb"), "local"),
+            origin_under("https://librarybase.org", Some(1), "local"),
             "librarybase.org/log/local"
         );
         assert_eq!(
-            origin_under("https://librarybase.org/", Some("lb"), "source/wd"),
+            origin_under("https://librarybase.org/", Some(1), "source/wd"),
             "librarybase.org/log/source/wd"
+        );
+        // 0006 A84: the second tenant to have the host.
+        assert_eq!(
+            origin_under("https://librarybase.org:8443/", Some(2), "source/wd"),
+            "librarybase.org:8443/use/2/log/source/wd"
         );
         assert_eq!(
             origin_under("https://farm.example:8443/", None, "mirror/wikidata"),

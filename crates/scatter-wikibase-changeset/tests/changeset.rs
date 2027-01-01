@@ -3,11 +3,12 @@
 
 use std::collections::BTreeMap;
 
+use scatter_providers::{EntitySource, Registry};
 use scatter_wikibase_changeset::adapter::{Adapter, KeyMap, assign_statement_ids};
 use scatter_wikibase_changeset::{
     Batch, Changes, Context, Graph, JobHeader, MatchKey, Mode, NoProperties, Operation, Problem,
     ProviderOrder, Resolution, Retention, Upstream, Via, WikibaseAdapter, WireError,
-    deterministic_statement_id, validate, validate_all,
+    can_name_an_entity, deterministic_statement_id, validate, validate_all,
 };
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::hash::Hasher;
@@ -1191,4 +1192,73 @@ fn a_hold_is_about_a_key_and_is_no_batchs_to_write() {
             );
         }
     }
+}
+
+// 0009 A20; 04 §2.1; 06 §3.2: an ID whose prefix is no keyed type's and no source's is no
+// entity's, and no operation is about it. A resolver's says what the resolver is for.
+#[test]
+fn an_id_that_no_entity_can_have_is_a_problem() {
+    for text in ["doi:10.1000/xyz", "url:https://x.example/"] {
+        let Some(Problem::ResolverTitle { id, resolver }) =
+            can_name_an_entity(&id(text), Registry::default_registry()).err()
+        else {
+            panic!("{text} is a resolver's title");
+        };
+        assert_eq!(id.as_str(), text);
+        assert!(text.starts_with(&resolver.name));
+    }
+    let text = |op: Value| {
+        problems(&serde_json::from_value(op).unwrap(), "local", None)
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    let doi = text(json!({"op": "add", "id": "DOI:10.1000/xyz", "labels": {"en": "x"}}));
+    assert_eq!(
+        doi,
+        "`doi:10.1000/xyz` is not an entity ID: `doi` is a resolver, which finds the entity that \
+         holds a value and cannot itself be edited; look up `DOI:10.1000/xyz` and use the ID of \
+         the entity it finds"
+    );
+    let url = text(json!({"op": "remove", "id": "url:https://x.example/", "labels": ["en"]}));
+    assert!(url.contains("find the entity by its sitelink"), "{url}");
+    let none = "`isbn:9780306406157` is not an entity ID: it is the ID of no keyed type and of no entity source";
+    for op in [
+        json!({"op": "add", "id": "isbn:9780306406157", "labels": {"en": "x"}}),
+        json!({"op": "remove", "id": "isbn:9780306406157", "labels": ["en"]}),
+        json!({"op": "override", "statement": "isbn:9780306406157$A8C2D6D3-0000-0000-0000-000000000000", "suppress": true}),
+        json!({"op": "retain", "ids": ["Q5", "isbn:9780306406157"], "policy": "retain"}),
+        json!({"op": "same-as", "ids": ["Q5", "isbn:9780306406157"]}),
+        json!({"op": "different-from", "ids": ["Q5", "isbn:9780306406157"]}),
+        json!({"op": "remove", "id": "Q5", "link": {"op": "same-as", "ids": ["Q5", "isbn:9780306406157"]}}),
+        json!({"op": "redirect", "from": "Q5", "to": "isbn:9780306406157"}),
+    ] {
+        let said = text(op.clone());
+        assert_eq!(said.matches(none).count(), 1, "{op}: {said}");
+    }
+
+    // The ID of a keyed type is none of these, whatever its key; nor are a local one and a
+    // foreign one, whose provider is for others to judge; nor one of a source the tenant has.
+    for text in ["domain:example.org", "domain:bad_key!", "Q5", "P2", "ZZQ1"] {
+        assert_eq!(
+            can_name_an_entity(&id(text), Registry::default_registry()),
+            Ok(())
+        );
+    }
+    let source: EntitySource = serde_json::from_value(json!({
+        "name": "mhc", "label": "MHC", "number": 4096,
+        "types": [{"upstream_prefix": "Q", "entity_type": "item", "id_grammar": "digits",
+            "iri": "https://mhc.example/entity/{upstream_id}"}],
+    }))
+    .unwrap();
+    let tenant = Registry::default_registry()
+        .with_sources(vec![source.to_provider().unwrap()])
+        .unwrap();
+    assert_eq!(can_name_an_entity(&id("mhc:Q1"), &tenant), Ok(()));
+    // The source has no such type, nor such a number: the ID is read whole.
+    for text in ["mhc:P1", "mhc:x"] {
+        assert!(can_name_an_entity(&id(text), &tenant).is_err(), "{text}");
+    }
+    assert!(can_name_an_entity(&id("mhc:Q1"), Registry::default_registry()).is_err());
 }

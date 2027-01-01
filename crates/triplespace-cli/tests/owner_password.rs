@@ -160,6 +160,7 @@ async fn a_password_that_cannot_be_set_creates_no_tenant() {
                 operator: None,
                 auth_base: Some("https://auth.example".into()),
                 owner_login_of: None,
+                new_use: false,
             },
             password,
         )

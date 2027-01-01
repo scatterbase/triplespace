@@ -303,6 +303,10 @@ rather than with this guide, cannot be told from the original: run a server on o
 Log in as an ordinary account and as the owner, open a page and an entity, and make a test edit.
 Restart any `triplespace follow` you ran.
 
+If a wiki has the update stream on (`updates.enabled`), the new server fills it again by itself. A
+triplestore that follows it with `triplespace sparql-sync` is told to start over: load the wiki's
+newest dump into it, written by the new server, and follow from there.
+
 ## 11. Switch over
 
 Point DNS (or your proxy) for every wiki's host, the farm base and the auth base at the new
@@ -328,7 +332,8 @@ triplespace migrate --database "$NEW"
 
 `pg_restore` reports two errors on a server that lacks the roles (`log.record`'s two row-level
 security policies name them); `triplespace migrate` then makes the roles and gives every grant
-again ([08](../architecture/08-tenants-and-instances.md) §6.7).
+again ([08](../architecture/08-tenants-and-instances.md) §6.7). If the old server went on writing
+after the dump, §6.7 also says what to do about the update stream and a shared Valkey.
 
 ## If something goes wrong
 

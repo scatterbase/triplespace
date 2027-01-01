@@ -760,24 +760,28 @@ The tenant's `tenant` config record ([0018](../decisions/0018-tenants.md) §3) g
 
 ### 7.2 Preconditions and the job
 
-*Sources: [0035](../decisions/0035-adopting-a-wikibase.md) §2; [0096](../decisions/0096-adopting-any-mediawiki.md) §2.*
+*Sources: [0035](../decisions/0035-adopting-a-wikibase.md) §2, A16, A20; [0096](../decisions/0096-adopting-any-mediawiki.md) §2.*
 
 An adoption is a job (§3.3; [0011](../decisions/0011-logs.md) §6.3) with mode `adopt`, run by a subsidiary of the tenant's operators ([0024](../decisions/0024-subsidiary-accounts.md) §6). Its input is the source's **full-history XML export** (`dumpBackup.php --full`), which holds every revision of every page the source kept. It is refused unless:
 
 1. **the source is frozen.** The operator declares the source read-only and takes the final dump; adoption is a one-way door (§7.3), and anything edited on the source after the dump is lost;
 2. **the tenant's slug is the issuer** whose numeric IDs the source's users become ([0018](../decisions/0018-tenants.md) §4), which is to say the tenant was created for this source;
-3. **neither partition the job writes holds records** other than those written by earlier adoption jobs for the same source: `local` for entities, and `pages` for every other page (below). The test is per partition, so a job that adopted the entities can be resumed to carry the pages while no page has been edited. This is what makes a failed adoption resumable (§7.3) and everything else an ordinary edit. A record whose attestation was erased no longer says which job wrote it, and is not held against the tenant ([0035](../decisions/0035-adopting-a-wikibase.md) A17). **As built, only `local` is tested:** a page written here does not stop an adoption;
+3. **neither partition the job writes holds records** other than those written by earlier adoption jobs for the same source: `local` for entities, and `pages` for every other page (below). The test is per partition, so a job that adopted the entities can be resumed to carry the pages while no page has been edited. This is what makes a failed adoption resumable (§7.3) and everything else an ordinary edit. A record whose attestation was erased no longer says which job wrote it, and is not held against the tenant ([0035](../decisions/0035-adopting-a-wikibase.md) A17). **As built, only `local` is tested:** a page written here does not stop an adoption, so long as the dump has nothing under its ID (7);
 4. **the job's operator holds `ts-runjob` and `ts-config`,** since the job seeds sequences (§7.4);
 5. **no live mirror partition exists for the tenant's code.** Where the instance had been mirroring the source as a registry provider (`mirror/librarybase` for `LB`), that partition is frozen first: its `entity_source` rows are dropped and composition reads the tenant's `local` partition instead, so that readers see one graph for the code, not a mirror beside the tenant ([08](08-tenants-and-instances.md); §8.3). Adoption under a code with a live mirror partition is refused until then;
-6. **the dump carries history,** unless the operator passes `--current-only` (§7.5). A dump in which every page has one revision while revisions name parent revisions is a current-state export, and the refusal says so. A page whose oldest revision names a parent the dump lacks had revisions deleted on the source; it is adopted from the revisions the dump has, and counted.
+6. **the dump carries history,** unless the operator passes `--current-only` (§7.5). A dump in which every page has one revision while revisions name parent revisions is a current-state export, and the refusal says so. A page whose oldest revision names a parent the dump lacks had revisions deleted on the source; it is adopted from the revisions the dump has, and counted;
+7. **the dump has no ID that this wiki gave out itself** ([0035](../decisions/0035-adopting-a-wikibase.md) A20; §7.4). The refusal names the first ten and says how many there are;
+8. **its accounts and those here agree on their names** ([07](07-actors-and-accounts.md) §2.5; §7.4).
 
-The job record carries the source's base URL, the dump's identity and date as the source version, the adapter version, `history` (`full`, or `current` under `--current-only`), the floors it set (§7.4), and the counts by outcome: revisions adopted, unchanged and rejected, those of the unchanged that were passed over because of an erasure here (`erased`, where there are any; §7.3), the entities and pages they belong to, and pages left for later. It projects as `job/start` and `job/finish` like any job.
+A refused adoption has written nothing: no record, no job, no account and no floor.
+
+The job record carries the source's base URL, the dump's identity and date as the source version, the adapter version, `history` (`full`, or `current` under `--current-only`), the floors it set (§7.4), and the counts by outcome: revisions adopted, unchanged and rejected, those of the unchanged that were passed over because of an erasure here (`erased`, where there are any; §7.3), those of the rejected that are conflicts (`conflicts`, likewise), the entities and pages they belong to, and pages left for later. It projects as `job/start` and `job/finish` like any job.
 
 **Every page comes in the same job.** A page outside the entity namespaces is imported by the procedure of [10](10-pages-and-content-models.md) §6 within the adoption job, into `pages`, keeping its source page ID and, revision by revision, its source revision IDs, attributed as §7.3 attributes entity revisions; one revision sequence then serves both, as it did on the source. A page the job cannot import is counted as `deferred`, and a later adoption job against the same dump carries it under precondition 3. Adopting a wiki with files imports every file version from its file tables and upload directory, deleted versions included, onto file pages that keep their source page IDs ([0039](../decisions/0039-files-and-media.md) §14; [12](12-files-and-media.md)). Before the first page, the job registers the source's namespaces, renaming or archiving any whose name is taken (§7.6).
 
 ### 7.3 The `adopt` operation
 
-*Sources: [0035](../decisions/0035-adopting-a-wikibase.md) §3, A18, A19; [0078](../decisions/0078-entity-sources.md) §11.*
+*Sources: [0035](../decisions/0035-adopting-a-wikibase.md) §3, A18, A19, A20, A21; [0078](../decisions/0078-entity-sources.md) §11.*
 
 The `adopt` row of §3.2 and the wire form of §3.9 apply. In a record:
 
@@ -794,13 +798,25 @@ The `adopt` row of §3.2 and the wire form of §3.9 apply. In a record:
 
 **Why a separate operation.** `create` allocates an ID, merges statements into an existing entity and takes match keys; `adopt` does none of these. `put` is a mirror operation with skip-if-not-newer semantics and the `prev_upstream` fields of §2.6; none of that applies to a first and only write. A separate name gives the permission and filter layers ([09](09-security-and-moderation.md)) something to name, and `adopt` is the one whole-entity write to the local graph that needs no base revision, confined to adoption jobs (§3.2).
 
-**Order and re-running.** An entity's revisions are written in source-revision order: an `adopt` follows only an `adopt` of the same entity with a lower `source_revid`. Re-running an adoption job against the same dump skips every revision already present with the same content and rejects one present under the same revision ID with other content (`ts-adopt-conflict`), so it is how a partial adoption is completed. A run that dies part way leaves the revisions it committed, the talk pages it had converted, which come after every revision and before the finish record ([0035](../decisions/0035-adopting-a-wikibase.md) A18), and its job without an end ([16](16-logs-feeds-and-notifications.md) §2.2); the next passes those over, converts the talk pages that are left and finishes a job of its own. A newer dump is not a second adoption: once adopted, the wiki changes through edits.
+**Order and re-running.** An entity's revisions are written in source-revision order: an `adopt` follows only an `adopt` of the same entity with a lower `source_revid`. Re-running an adoption job skips every revision that is present and the same, and rejects one that is present and is not (`ts-adopt-conflict`, below), so it is how a partial adoption is completed. A run that dies part way leaves the revisions it committed, the talk pages it had converted, which come after every revision and before the finish record ([0035](../decisions/0035-adopting-a-wikibase.md) A18), and its job without an end ([16](16-logs-feeds-and-notifications.md) §2.2); the next passes those over, converts the talk pages that are left and finishes a job of its own. A newer dump is not a second adoption: once adopted, the wiki changes through edits.
+
+**A talk page that was converted is not looked at again** (0035 A21). What was said on it at the source since is not brought, and is no conflict. The threads keep the source's revision that they were made of, so the command says of how many of these pages the dump has a later one, and the finish record counts them (`went_on`).
+
+**A revision that is here and not the same is a conflict, and nothing is written over** ([0035](../decisions/0035-adopting-a-wikibase.md) A20). Each revision of the dump that is here already is set against its own record, be it the newest of its entity or page or an older one: what it says of the entity or page, its text and its comment. One that has another of any of these is rejected with `ts-adopt-conflict` and named, with the part that is not the same. So is a revision that is here under another entity or page, and one that is new to a page that was changed here since it was adopted, as it would stand over that change. The command says how many conflicts there were, the finish record counts them as `conflicts`, and the command exits as it does for any rejected line, with success. A revision that is missing here behind a later one that is here is rejected too, as nothing can be put in front of that, but is no conflict.
+
+These are no conflict, since they say nothing of a change on the source (0035 A21):
+
+- **A part that one of the two does not have to show:** one that was erased here, and one the source withholds now or did when the revision was adopted. A part that is hidden here is still held, and is compared.
+- **What does not belong to the revision:** the parent it names and whether its record is a page's `create` or an `edit`, which depend on the revisions the dump has; the hashes and data types of an entity's snaks, which are computed, and which earlier releases kept; and its author, whom a source can rename or hide.
+- **An edit here on top of it.** With the history the edit is another revision. Under `--current-only`, whose records have revision IDs of this wiki's, an entity or a page is set against what an adoption wrote last, by its state, its text, its title, its namespace and its model alone.
+
+What is here is read for a whole unit of work at once, by a few statements, so that a second run over a dump whose every revision is here takes a fraction of the time of the first ([docs/testing/performance.md](../testing/performance.md) §17).
 
 **A re-run writes nothing back that was erased here,** and does not fail because of an erasure ([0035](../decisions/0035-adopting-a-wikibase.md) A17). An erased record keeps its header, and with it the source's revision ID ([01](01-log-and-records.md) §5.3), so its revision is present and is passed over. What the dump then brings depends on what the erasure took:
 
 - **A page or an entity erased whole** stays gone. Each of its revisions in the dump is passed over, those newer than what was adopted among them. A page is known by its records, none of which has its content any more, and an entity by the `erase` record, which names it ([01](01-log-and-records.md) §5.1).
 - **An entity whose newest change set was erased by its offset** still stands, though it had no other. That revision is passed over, and one the dump has after it is adopted. Under `--current-only` a record has the source's revision ID in its content alone, and once that is erased nothing says which revision it was: the entity is left as it is, whatever the dump has. An entity each of whose revisions was erased by its offset is in no view any more, and cannot then be erased by its ID (`entity-not-found`), so a newer dump brings it back with its next revision; one that is to stay gone is erased by its ID in the first place.
-- **A comment, an author, an older text or an older change set** changes nothing: the job compares the content of the newest record alone. An older revision that was erased counts as unchanged and no more, since the job does not look at each.
+- **A comment, an author, an older text or an older change set** changes nothing: what is left of the revision is compared, and what was erased is not. An older revision whose content was erased counts as unchanged and no more.
 - **An author** is minted for a revision that is written, and never for one that is passed over. A surrogate's name that was erased therefore comes back only where the dump has a revision by that name which is not here yet, and then as a new surrogate ([07](07-actors-and-accounts.md) §1.4). An account that is here is left as it is, whatever became of its name ([07](07-actors-and-accounts.md) §2.5).
 - **A talk page** that is not known here is left alone once a thread that an earlier adoption or an import made was erased whole, since the thread may have been its ([10](10-pages-and-content-models.md) §6.6).
 
@@ -810,7 +826,7 @@ The job counts the revisions it passed over for an erased newest record, or for 
 
 ### 7.4 Sequence floors
 
-*Sources: [0035](../decisions/0035-adopting-a-wikibase.md) §4.*
+*Sources: [0035](../decisions/0035-adopting-a-wikibase.md) §4, A20, A21.*
 
 Every sequence the source consumed is set past what it consumed, so that no number the source ever allocated is allocated again here. The floors are recorded in the job record. Setting a floor never lowers a sequence. The sequences themselves are in [03](03-storage-caches-and-search.md) and [08](08-tenants-and-instances.md).
 
@@ -821,6 +837,21 @@ Every sequence the source consumed is set past what it consumed, so that no numb
 | **Revision IDs** (`log.revision_id`). Adopted revisions keep the source's IDs, below the floor; every record after them takes a fresh ID above it, a `--current-only` adoption's own records included | The source's highest revision ID | No local revision ever shares a number with a source revision, so `oldid={source revid}` resolves to the source revision, and after a `--current-only` adoption to nothing until a backfill brings it (§7.5), never to an unrelated local revision |
 | **Log IDs** (`log.log_id`) | The source's highest log ID | The same, for `logid` |
 | **User IDs** ([0007](../decisions/0007-actor-identity.md) §3: "sequential, start at 1") | The source's highest user ID | Source accounts keep their numbers ([07](07-actors-and-accounts.md)) |
+
+An entity's floor is never below the highest ID of its type in the dump, whatever `--counters` says.
+
+**No number is given out twice** ([0035](../decisions/0035-adopting-a-wikibase.md) A20). The floors keep what is made here off the source's numbers as they were when it was adopted. A source that went on has used numbers above them, and so has this wiki. So before it writes anything, an adoption, the first included, looks for each number it would write, and is refused where this wiki gave one out itself:
+
+- **a page ID** that a page, a discussion, a talk page or an entity's page has here, one that an import brought included, or that a reserved title or a restriction set has or had;
+- **a revision ID** of a record here (under `--current-only` the job writes none of the source's);
+- **an entity's ID** that was made here, or is reserved for one that is to come (an ID that a request to award has been given, [07](07-actors-and-accounts.md) §5.4, is not looked for);
+- **a user ID** whose account here never had the name that the source's has.
+
+A source's log IDs are written nowhere, and cannot clash. What an earlier adoption wrote is no clash, whether that one ran to its end or not, and neither is what was erased of it. A record that lost its attestation no longer says who wrote it, and goes by the floors in force when it was written, those of the last adoption that began before it: it was the source's if its number is not above them (0035 A21). A floor that a later adoption raised says nothing of it, as what was made here in between is below that one too. An account that lost its names goes by the floors of the time it was made.
+
+**Nothing can take one of the numbers or the names while the job starts** (0035 A21). The start takes the locks of the partitions that the numbers are drawn under and the accounts are made under ([03](03-storage-caches-and-search.md) §9.10), looks, writes its job record and the source's accounts, and raises the floors, in one unit of work. What was drawn or registered before it is then in the log or among the reservations, and what is drawn after it is above the dump's. The partitions are read before the locks are taken and after that only what was appended meanwhile, so that no edit waits for a long look. Where another adoption has begun meanwhile, what was read says nothing of its records, so the start lets the locks go and looks again: two adoptions that start together write each thing once. The accounts are written a thousand at a time; only a wiki's first adoption has many to write ([docs/testing/performance.md](../testing/performance.md) §17).
+
+**A new entity gives way to the adoption.** Its number alone is drawn with no lock held, so the adoption cannot see one whose entity is still to be written. The write of a `create` therefore compares the number it drew, under the lock of `local`, with the highest floor that an adoption set for its type. One that is not above it was drawn before the floor was raised: the write is refused as a conflict (`editconflict`), whether or not the source's entity is there yet, and the next number is free. An ID that was reserved is not compared, since it is drawn under that lock and the adoption sees it. A number that was drawn and never used stops no adoption.
 
 ### 7.5 History
 
