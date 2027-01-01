@@ -12,7 +12,7 @@
 //! ([`SiteRegistry::stored`]) and put under the wiki's alias as it is read
 //! ([`SiteRegistry::aliased`]), so a wiki's aliases can change and no link is lost.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use percent_encoding_shim::{decode_title, encode_title};
@@ -50,8 +50,6 @@ pub struct Site {
     pub language: Option<String>,
     /// The MediaWiki site group, informational.
     pub group: Option<String>,
-    /// Whether the site's titles keep the case of their first letter.
-    pub case_sensitive: bool,
 }
 
 /// The longest site ID, as MediaWiki's `sites` table has it.
@@ -68,8 +66,9 @@ fn is_language(s: &str) -> bool {
 }
 
 impl RawSite {
-    /// The alias, where its host, its path and its case can be read.
-    fn read(self) -> Result<Site, SiteRegistryError> {
+    /// The alias, where its host, its path and its case can be read, and whether its titles
+    /// are case-sensitive.
+    fn read(self) -> Result<(Site, bool), SiteRegistryError> {
         if !scatter_normalize::domain::is_key(&self.host) {
             let reason = scatter_normalize::domain::normalize(&self.host)
                 .map_or_else(|e| e.to_string(), |k| format!("not canonical; `{k}` is"));
@@ -98,19 +97,19 @@ impl RawSite {
                 )));
             }
         };
-        Ok(Site {
+        let site = Site {
             id: self.id,
             host: self.host,
             path: self.path,
             language: self.language,
             group: self.group,
-            case_sensitive,
-        })
+        };
+        Ok((site, case_sensitive))
     }
 
     /// The alias as one of a wiki's own, which is asked more: an ID that is no host, a path
     /// that gives each title back from its URL, a language tag.
-    fn read_own(self) -> Result<Site, SiteRegistryError> {
+    fn read_own(self) -> Result<(Site, bool), SiteRegistryError> {
         let id = &self.id;
         let in_id = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
         if id.is_empty() || id.len() > MAX_ID || !id.bytes().all(in_id) {
@@ -123,7 +122,7 @@ impl RawSite {
                 "site `{id}`: `{l}` is not a language code"
             )));
         }
-        let site = self.read()?;
+        let (site, case_sensitive) = self.read()?;
         // A title with what a path or a query has a use for.
         let title = "Aa b/C:d & é?";
         let gives_back = site.path.starts_with('/')
@@ -137,7 +136,7 @@ impl RawSite {
                 site.id, site.path
             )));
         }
-        Ok(site)
+        Ok((site, case_sensitive))
     }
 }
 
@@ -187,6 +186,8 @@ pub struct SiteRegistry {
     sites: Vec<Site>,
     by_id: BTreeMap<String, usize>,
     by_host: BTreeMap<String, usize>,
+    /// The IDs of the sites with case-sensitive titles.
+    case_sensitive: BTreeSet<String>,
 }
 
 /// Why a registry file was rejected.
@@ -287,6 +288,7 @@ impl SiteRegistry {
             sites: Vec::with_capacity(raw.sites.len()),
             by_id: BTreeMap::new(),
             by_host: BTreeMap::new(),
+            case_sensitive: BTreeSet::new(),
         };
         for s in raw.sites {
             registry.add(s.read()?)?;
@@ -295,7 +297,7 @@ impl SiteRegistry {
     }
 
     /// Adds an alias, whose ID and host no other may have.
-    fn add(&mut self, site: Site) -> Result<(), SiteRegistryError> {
+    fn add(&mut self, (site, case_sensitive): (Site, bool)) -> Result<(), SiteRegistryError> {
         for (what, value, held) in [
             ("id", &site.id, self.by_id(&site.id)),
             ("host", &site.host, self.by_host(&site.host)),
@@ -308,6 +310,9 @@ impl SiteRegistry {
                     value: value.clone(),
                 });
             }
+        }
+        if case_sensitive {
+            self.case_sensitive.insert(site.id.clone());
         }
         let i = self.sites.len();
         self.by_id.insert(site.id.clone(), i);
@@ -338,6 +343,7 @@ impl SiteRegistry {
             sites: Vec::new(),
             by_id: BTreeMap::new(),
             by_host: BTreeMap::new(),
+            case_sensitive: BTreeSet::new(),
         };
         let mut wrong = Vec::new();
         let entries = match aliases {
@@ -409,6 +415,12 @@ impl SiteRegistry {
             .get(host)
             .map(|&i| &self.sites[i])
             .or_else(|| self.base?.by_host(host))
+    }
+
+    /// Whether the titles of the site with this ID keep the case of their first letter.
+    #[must_use]
+    pub fn case_sensitive(&self, id: &str) -> bool {
+        self.case_sensitive.contains(id) || self.base.is_some_and(|b| b.case_sensitive(id))
     }
 
     /// The URL a sitelink names, before normalization: the URL the source wrote, or, for
@@ -650,7 +662,8 @@ mod tests {
         assert_eq!(wrong.len(), 12, "{wrong:?}");
         assert_eq!(r.sites().len(), 1);
         let foo = r.by_id("foowiki").unwrap();
-        assert!(foo.case_sensitive);
+        assert!(r.case_sensitive("foowiki") && !r.case_sensitive("enwiki"));
+        assert!(r.case_sensitive("enwiktionary") && !base.case_sensitive("foowiki"));
         assert_eq!(r.by_id("enwiki"), base.by_id("enwiki"));
         assert_eq!(r.by_host("foo.example"), Some(foo));
         assert_eq!(base.with_own(&serde_json::json!({"id": "x"})).1.len(), 1);

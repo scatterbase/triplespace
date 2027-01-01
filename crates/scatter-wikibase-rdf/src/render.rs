@@ -11,7 +11,6 @@ use std::collections::{BTreeMap, HashSet};
 
 use oxrdf::{BlankNode, Literal, NamedNode, NamedNodeRef, NamedOrBlankNode, Term, Triple};
 use scatter_vocab::{cc, geo, owl, prov, rdf, rdfs, schema, skos, wikibase, xsd};
-use scatter_wikibase_model::sites::host_and_path;
 use scatter_wikibase_model::{
     DataType, DataValue, Entity, EntityId, EntityType, Hasher, PageInfo, Rank, Reference,
     SiteRegistry, Sitelink, Snak, SnakKind, Statement, StatementId, php_float_string,
@@ -157,12 +156,17 @@ impl Sites for SiteRegistry {
     /// group come from the alias.
     fn facts(&self, link: &Sitelink) -> Option<SiteFacts> {
         let url = link.url.clone().or_else(|| self.sitelink_url(link))?;
-        // An upstream's own name for a site says nothing here, and its URL does.
-        let site = (self.by_id(&link.site)).or_else(|| self.by_host(host_and_path(&url).0));
-        let part_of = url.split_once("://").map(|(scheme, rest)| {
-            let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-            format!("{scheme}://{host}/")
+        let root = url.split_once("://").map(|(scheme, rest)| {
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+            (scheme, authority)
         });
+        let host = root.map_or("", |(_, authority)| {
+            let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+            host.split(':').next().unwrap_or(host)
+        });
+        // An upstream's own name for a site says nothing here, and its URL does.
+        let site = (self.by_id(&link.site)).or_else(|| self.by_host(host));
+        let part_of = root.map(|(scheme, authority)| format!("{scheme}://{authority}/"));
         Some(SiteFacts {
             url,
             language: site.and_then(|s| s.language.clone()),

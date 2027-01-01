@@ -103,12 +103,12 @@ async fn schemes(ctx: &Ctx) -> Result<Vec<String>, ApiError> {
 
 /// A title in the form the site's MediaWiki has it: spaces for underscores, one between
 /// words, the first letter upper-cased unless the site's titles are case-sensitive.
-fn site_title(site: &Site, title: &str) -> String {
+fn site_title(sites: &SiteRegistry, site: &Site, title: &str) -> String {
     let mut main = scatter_titles::Namespaces::embedded()
         .get(0)
         .expect("the registry has a main namespace")
         .clone();
-    if site.case_sensitive {
+    if sites.case_sensitive(&site.id) {
         main.case = Some("case-sensitive".into());
     }
     scatter_titles::first_letter(&main, title)
@@ -163,7 +163,7 @@ fn read(
             let written = match sites.by_host(&host) {
                 // A host named as such takes a path, where what is given is one.
                 Some(alias) if site == alias.id || !title.starts_with('/') => {
-                    let title = site_title(alias, title);
+                    let title = site_title(sites, alias, title);
                     if title.is_empty() || title.contains(NOT_IN_A_TITLE) {
                         return Err(ApiError::says(
                             "no-external-page",
@@ -557,7 +557,7 @@ impl Asked {
     /// of the site itself, so a redirect there is not followed.
     pub(crate) fn normalized(mut self) -> Self {
         if let Some(alias) = self.rules.sites.by_id(&self.site) {
-            self.title = site_title(alias, &self.title);
+            self.title = site_title(&self.rules.sites, alias, &self.title);
         }
         self
     }
