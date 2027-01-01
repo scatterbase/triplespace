@@ -251,7 +251,7 @@ mod tests {
 
     /// The string literals of the crate's source that are message keys of errors or warnings.
     fn keys_in(dir: &std::path::Path, found: &mut std::collections::BTreeSet<String>) {
-        const PREFIXES: [&str; 7] = [
+        const PREFIXES: [&str; 8] = [
             "apierror-",
             "apiwarn-",
             "paramvalidator-",
@@ -259,6 +259,7 @@ mod tests {
             "ts-apiwarn-",
             "wikibase-api-",
             "wikibase-parse-",
+            "wikibase-validator-",
         ];
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();

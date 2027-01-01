@@ -286,12 +286,9 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             ));
         }
         Err(e @ RollbackError::ViewShort(_)) => {
-            return Err(ApiError::new(
-                "failed-save",
-                format!("Cannot roll back: {e}."),
-            ));
+            return Err(ApiError::failed_save(&e));
         }
-        Err(RollbackError::Store(e)) => return Err(ApiError::new("failed-save", e.to_string())),
+        Err(RollbackError::Store(e)) => return Err(ApiError::failed_save(&e)),
     };
     if done.records == 0 {
         ctx.unchanged("The content is already as the rollback would leave it.");

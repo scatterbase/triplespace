@@ -307,9 +307,10 @@ async fn wanted(ctx: &Ctx) -> Result<Wanted, ApiError> {
     }
     let (mut ids, sites, titles) = (ids.1, sites.1, titles.1);
     if ids.is_empty() && (sites.is_empty() || titles.is_empty()) {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "param-missing",
-            "Either provide the item \"ids\" or pairs of \"sites\" and \"titles\" for corresponding pages.",
+            "wikibase-api-illegal-ids-or-sites-titles-selector",
+            &[],
         ));
     }
     let mut out = Wanted {
@@ -320,16 +321,18 @@ async fn wanted(ctx: &Ctx) -> Result<Wanted, ApiError> {
     if !sites.is_empty() && !titles.is_empty() {
         let pairs = sites.len().max(titles.len());
         if sites.len() != titles.len() && sites.len() != 1 && titles.len() != 1 {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "params-illegal",
-                "Must request one site, one title, or an equal number of sites and titles.",
+                "ts-apierror-sites-and-titles-uneven",
+                &[],
             ));
         }
         let normalize = ctx.params.flag("normalize");
         if normalize && pairs > 1 {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "params-illegal",
-                "Normalize is only allowed if exactly one site and one page have been given.",
+                "ts-apierror-normalize-needs-one-page",
+                &[],
             ));
         }
         let rules = rules_read(ctx).await?;

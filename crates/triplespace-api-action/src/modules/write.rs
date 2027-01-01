@@ -392,9 +392,10 @@ pub(super) async fn save_with(
     extra: Vec<Operation>,
 ) -> Result<(Option<u64>, Option<Current>), ApiError> {
     if after.id != subject.id {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "invalid-entity-id",
-            "The edit changes the entity's ID.",
+            "ts-apierror-entity-id-changed",
+            &[],
         ));
     }
     // Value IRIs in the stored form (0004 A20) before the edit is compared with what is
@@ -724,9 +725,10 @@ pub(super) async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool),
         (Some(id), None, None) => parse_id(id)?,
         (None, Some(site), Some(title)) => super::sitelinks::subject_of(ctx, site, title).await?,
         _ => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "param-illegal",
-                "Either provide the item \"id\" or pairs of \"site\" and \"title\" for a corresponding page.",
+                "wikibase-api-illegal-id-or-site-page-selector",
+                &[],
             ));
         }
     };
@@ -829,10 +831,7 @@ pub(super) async fn check_badges(ctx: &Ctx, named: &[EntityId]) -> Result<(), Ap
 }
 
 fn not_badge(badge: &str) -> ApiError {
-    ApiError::new(
-        "not-badge",
-        format!("Only items specified in the config can be badges: {badge}."),
-    )
+    ApiError::says("not-badge", "wikibase-api-not-badge", &[&badge])
 }
 
 /// The badges the `sitelinks` of `wbeditentity`'s `data` name, removed links aside.
@@ -1019,9 +1018,10 @@ fn merge_edit_data(
             }
             "id" => {
                 if value.as_str() != Some(id.as_str()) {
-                    return Err(ApiError::new(
+                    return Err(ApiError::says(
                         "param-invalid",
-                        "\"data\" names a different entity than \"id\".",
+                        "wikibase-api-param-invalid",
+                        &[],
                     ));
                 }
             }
@@ -1249,9 +1249,10 @@ async fn wbremoveclaims(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiEr
         .collect::<Result<_, _>>()?;
     let id = parsed[0].1.clone();
     if parsed.iter().any(|(_, e)| *e != id) {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "invalid-guid",
-            "All claims must belong to one entity.",
+            "ts-apierror-claims-of-several-entities",
+            &[],
         ));
     }
     let subject = existing(ctx, id).await?;

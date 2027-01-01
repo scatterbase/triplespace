@@ -64,7 +64,7 @@ async fn may_add_to(
     use queries::entities::{Earlier, PutBack, to_put_back};
     let store = ctx.app.store();
     let tenant = &ctx.tenant.slug;
-    let failed = |e: IngestError| ApiError::new("failed-save", e.to_string());
+    let failed = |e: IngestError| ApiError::failed_save(&e);
     let Some(partition) = store.partition(cx, tenant, "pages").await.map_err(failed)? else {
         return Ok(false);
     };
@@ -427,7 +427,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                     &[],
                 ));
             }
-            return Err(ApiError::new("failed-save", text));
+            return Err(ApiError::failed_save(&text));
         }
     };
     store.commit(cx).await?;

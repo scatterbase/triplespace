@@ -206,22 +206,34 @@ impl Malformed {
     }
 }
 
-/// What a value has against it, once read: Wikibase's code for it, the message's parameters
-/// and its text.
+/// What a value has against it, once read: the key of Wikibase's message for it, and the
+/// message's parameters.
 #[derive(Debug, PartialEq, Eq)]
 struct Problem {
-    code: &'static str,
+    key: &'static str,
     parameters: Vec<String>,
-    text: String,
 }
 
 impl Problem {
-    fn new(code: &'static str, parameter: &str, text: impl Into<String>) -> Self {
+    fn new(key: &'static str, parameter: &str) -> Self {
         Self {
-            code,
+            key,
             parameters: vec![parameter.to_string()],
-            text: text.into(),
         }
+    }
+
+    /// Wikibase's code for it among a value's `validation-errors`: the key without its prefix.
+    fn code(&self) -> &'static str {
+        self.key
+            .strip_prefix("wikibase-validator-")
+            .unwrap_or(self.key)
+    }
+
+    /// The error, whose code is its message's key.
+    fn error(&self) -> ApiError {
+        let parameters: Vec<&dyn std::fmt::Display> =
+            self.parameters.iter().map(|p| p as _).collect();
+        ApiError::says(self.key, self.key, &parameters)
     }
 }
 
@@ -439,18 +451,10 @@ fn url_problem(url: &str) -> Option<Problem> {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
     });
     let Some(scheme) = scheme else {
-        return Some(Problem::new(
-            "url-scheme-missing",
-            url,
-            format!("This URL misses a scheme like \"https://\": {url}"),
-        ));
+        return Some(Problem::new("wikibase-validator-url-scheme-missing", url));
     };
     if !URL_SCHEMES.contains(&scheme.to_ascii_lowercase().as_str()) {
-        return Some(Problem::new(
-            "bad-url-scheme",
-            scheme,
-            format!("An URL scheme \"{scheme}\" is not supported."),
-        ));
+        return Some(Problem::new("wikibase-validator-bad-url-scheme", scheme));
     }
     let rest = &url[scheme.len() + 1..];
     let named = if scheme.eq_ignore_ascii_case("mailto") {
@@ -461,29 +465,17 @@ fn url_problem(url: &str) -> Option<Problem> {
             .is_some_and(|r| !r.is_empty() && !r.starts_with(['/', '?', '#']))
     };
     let odd = |c: char| c.is_whitespace() || c.is_control() || "[]<>\"{}|\\^`".contains(c);
-    (!named || rest.contains(odd)).then(|| {
-        Problem::new(
-            "bad-url",
-            url,
-            format!(
-                "URLs are not allowed to contain certain characters like spaces or square brackets: {url}"
-            ),
-        )
-    })
+    (!named || rest.contains(odd)).then(|| Problem::new("wikibase-validator-bad-url", url))
 }
 
 /// What is wrong with a file's name as a value, if anything. Whether Commons has the file is
 /// not asked: it would send what the caller is typing to another site.
 fn file_problem(name: &str) -> Option<Problem> {
     if name.contains(|c: char| "/\\:#<>[]|{}".contains(c) || c.is_control()) {
-        return Some(Problem::new(
-            "illegal-file-chars",
-            name,
-            "File names are not allowed to contain characters like colons or slashes",
-        ));
+        return Some(Problem::new("wikibase-validator-illegal-file-chars", name));
     }
     let extension = name.rsplit_once('.').is_some_and(|(_, e)| !e.is_empty());
-    (!extension).then(|| Problem::new("check-file-type", name, "File extension is missing."))
+    (!extension).then(|| Problem::new("wikibase-validator-check-file-type", name))
 }
 
 /// What a value of a data type has against it, but for what the wiki knows. The lengths
@@ -493,7 +485,7 @@ fn problems(
     value: &DataValue,
     unit_known: impl Fn(&str) -> bool,
 ) -> Vec<Problem> {
-    let empty = || Problem::new("too-short", "1", "Must be at least one character long");
+    let empty = || Problem::new("wikibase-validator-too-short", "1");
     match (datatype, value) {
         (_, DataValue::String(s)) if s.is_empty() => vec![empty()],
         (Some(DataType::Url), DataValue::String(s)) => url_problem(s).into_iter().collect(),
@@ -503,13 +495,7 @@ fn problems(
         (_, DataValue::MonolingualText(t)) => {
             let known =
                 TERM_LANGUAGES.contains(&t.language) || TEXT_LANGUAGES.contains(&t.language);
-            let unknown = || {
-                Problem::new(
-                    "not-a-language",
-                    &t.language,
-                    format!("\"{}\" is not a known language code.", t.language),
-                )
-            };
+            let unknown = || Problem::new("wikibase-validator-not-a-language", &t.language);
             t.text
                 .is_empty()
                 .then(empty)
@@ -519,16 +505,11 @@ fn problems(
         }
         // Wikibase keeps no time finer than a day.
         (_, DataValue::Time(t)) if t.precision > 11 => vec![Problem {
-            code: "too-high",
+            key: "wikibase-validator-too-high",
             parameters: vec!["11".into(), t.precision.to_string()],
-            text: "Out of range, must be no higher than 11".into(),
         }],
         (_, DataValue::Quantity(q)) if !unit_known(&q.unit) => {
-            vec![Problem::new(
-                "not-allowed",
-                &q.unit,
-                format!("Illegal value: {}", q.unit),
-            )]
+            vec![Problem::new("wikibase-validator-not-allowed", &q.unit)]
         }
         _ => Vec::new(),
     }
@@ -546,19 +527,16 @@ async fn entity_problem(
         && want != value.entity_type
     {
         return Ok(Some(Problem::new(
-            "bad-entity-type",
+            "wikibase-validator-bad-entity-type",
             &value.entity_type,
-            format!("Unexpected entity type {}", value.entity_type),
         )));
     }
     if value.id.form() != IdForm::Local || find(ctx, &value.id).await?.is_some() {
         return Ok(None);
     }
-    let id = value.id.as_str();
     Ok(Some(Problem::new(
-        "no-such-entity",
-        id,
-        format!("{id} not found"),
+        "wikibase-validator-no-such-entity",
+        value.id.as_str(),
     )))
 }
 
@@ -608,8 +586,13 @@ pub async fn wbparsevalue(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         return Err(ApiError::missing_param("values"));
     }
     let reader = reader(ctx).await?;
-    let options = options(ctx)
-        .ok_or_else(|| ApiError::new("malformed-options", "Malformed options parameter"))?;
+    let options = options(ctx).ok_or_else(|| {
+        ApiError::says(
+            "malformed-options",
+            "wikibase-api-malformed-options",
+            &[&"Malformed options parameter"],
+        )
+    })?;
     let language = language(ctx, &options);
     let validate = ctx.params.flag("validate");
     let v2 = ctx.formatversion == 2;
@@ -650,16 +633,15 @@ pub async fn wbparsevalue(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                         if v2 {
                             out.insert("valid".into(), json!(false));
                         }
-                        let name = |p: &Problem| format!("wikibase-validator-{}", p.code);
                         let messages: Vec<Value> = found
                             .iter()
-                            .map(|p| message(&name(p), &p.parameters, &p.text, v2))
+                            .map(|p| message(p.key, &p.parameters, &p.error().info, v2))
                             .collect();
-                        let codes: Vec<&str> = found.iter().map(|p| p.code).collect();
+                        let codes: Vec<&str> = found.iter().map(Problem::code).collect();
                         out.insert("error".into(), json!("ValidationError"));
                         out.insert("messages".into(), json!(messages));
                         out.insert("validation-errors".into(), json!(codes));
-                        first.get_or_insert_with(|| ApiError::new(name(&found[0]), &found[0].text));
+                        first.get_or_insert_with(|| found[0].error());
                     }
                 }
             }
@@ -902,9 +884,14 @@ fn time(form: Form, t: &Time, options: &Map<String, Value>) -> String {
     }
 }
 
+/// Wikibase's `param-illegal`, for a value that is none.
+fn illegal() -> ApiError {
+    ApiError::says("param-illegal", "wikibase-api-param-illegal", &[])
+}
+
 /// The data value a request gives.
 fn datavalue(ctx: &Ctx) -> Result<DataValue, ApiError> {
-    let bad = |why: &str| ApiError::new("baddatavalue", why);
+    let bad = |why: &str| ApiError::says("baddatavalue", "wikibase-api-baddatavalue", &[&why]);
     let given: Value = serde_json::from_str(ctx.params.required("datavalue")?)
         .map_err(|_| bad("Failed to decode datavalue"))?;
     if !given.is_object() {
@@ -913,12 +900,6 @@ fn datavalue(ctx: &Ctx) -> Result<DataValue, ApiError> {
     if given.get("type").is_none() {
         return Err(bad("DataValue type is missing"));
     }
-    let illegal = || {
-        ApiError::new(
-            "param-illegal",
-            "An illegal set of parameters have been used.",
-        )
-    };
     match serde_json::from_value(given) {
         Ok(DataValue::Unknown { .. }) | Err(_) => Err(illegal()),
         Ok(value) => Ok(value),
@@ -973,12 +954,7 @@ pub async fn wbformatvalue(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             None => string(form, datatype.as_ref(), s),
         },
         DataValue::EntityId(e) => {
-            let id = named(ctx, e.id.as_str()).await.map_err(|_| {
-                ApiError::new(
-                    "param-illegal",
-                    "An illegal set of parameters have been used.",
-                )
-            })?;
+            let id = named(ctx, e.id.as_str()).await.map_err(|_| illegal())?;
             let value = EntityIdValue {
                 entity_type: e.entity_type.clone(),
                 id,
@@ -1015,12 +991,7 @@ pub async fn wbformatvalue(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             }
         }
         // Refused above; the model may gain a kind this does not know.
-        other => {
-            return Err(ApiError::new(
-                "param-illegal",
-                format!("No formatter for \"{}\".", other.value_type_name()),
-            ));
-        }
+        _ => return Err(illegal()),
     };
     let text = match note {
         Some(note) => form.noted(&text, &note),
@@ -1062,6 +1033,6 @@ mod tests {
         ] {
             assert_eq!(html(not_one), escape_html(not_one));
         }
-        assert_eq!(url_problem("mailto:").map(|p| p.code), Some("bad-url"));
+        assert_eq!(url_problem("mailto:").map(|p| p.code()), Some("bad-url"));
     }
 }
