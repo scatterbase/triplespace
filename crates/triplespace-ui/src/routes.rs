@@ -52,6 +52,7 @@ pub const TABLE: &[Route] = &[
     api("/rest.php/", Match::Prefix),
     api("/wiki/Special:EntityData/", Match::Prefix),
     api("/entity/", Match::Prefix),
+    api("/page/", Match::Prefix),
     api("/.well-known/", Match::Prefix),
     api("/oauth/", Match::Prefix),
     api("/dumps/", Match::Prefix),

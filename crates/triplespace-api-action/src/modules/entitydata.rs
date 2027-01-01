@@ -211,7 +211,7 @@ async fn rdf(
     let current = crate::edit::current_read(ctx, &parsed.entity.id)
         .await
         .map_err(|e| format!("{}: {}", e.code, e.info))?;
-    let (entity, page, upstream) = match &current {
+    let (mut entity, page, upstream) = match &current {
         Some(current) => {
             let (entity, page) = crate::entity_json::served(current);
             let upstream = scatter_wikibase_ids::rdf::upstream_nodes(
@@ -237,7 +237,14 @@ async fn rdf(
     let renderer = Renderer::new(&iris, &hasher, flavor.produce())
         .with_upstream(&upstream)
         .with_sites(&links.sites);
+    let own = current
+        .as_ref()
+        .map(|c| triplespace_projections::own_pages::nodes(&mut entity, &c.pages))
+        .unwrap_or_default();
     let mut triples = renderer.entity(&entity, page.as_ref());
+    for (node, url) in own {
+        triples.extend(triplespace_rdf::document_page(&node, &url));
+    }
 
     let mut queue: VecDeque<EntityId> = renderer.mentions(&entity).into();
     if !queue.is_empty() {
@@ -366,6 +373,48 @@ pub async fn special_entity_data(
             format!("{code}: {info}\n"),
         ),
     }
+}
+
+/// `GET /page/{page ID}`: a page's permanent address (02 §5.5; 06 §4.6), which goes to the
+/// page under the title it has now. A page that is deleted, or that the reader may not read,
+/// is missing.
+// 0038 §11 (A21)
+pub async fn page_address(
+    State(app): State<App>,
+    Extension(origin): Extension<Origin>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let ctx = match context(app, origin, &headers).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let found = match id.parse() {
+        Ok(id) => title_of_page(&ctx, id).await,
+        Err(_) => Ok(None),
+    };
+    http_cache::no_store(match found {
+        Ok(Some(title)) => (
+            StatusCode::FOUND,
+            [(
+                header::LOCATION,
+                format!("/wiki/{}", scatter_wikitext::html::url_encode_title(&title)),
+            )],
+        )
+            .into_response(),
+        Ok(None) => plain(StatusCode::NOT_FOUND, "no such page\n".into()),
+        Err(e) => plain(StatusCode::INTERNAL_SERVER_ERROR, format!("{}\n", e.info)),
+    })
+}
+
+/// The title of the page with an ID, with its namespace's name, as the caller may see it.
+async fn title_of_page(ctx: &Ctx, id: u64) -> Result<Option<String>, ApiError> {
+    let hidden = crate::pages::hidden(ctx).await?;
+    let Some(page) = crate::pages::by_id(ctx.db(), &ctx.tenant.slug, &hidden, id).await? else {
+        return Ok(None);
+    };
+    let site = crate::pages::Site::load(ctx).await?;
+    Ok(Some(site.prefixed(page.ns, &page.title)))
 }
 
 /// `GET /entity/{id}`: 303 to the data document, in the format `Accept` prefers.

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-29
-- **Updated:** 2026-12-07 (A19)
+- **Updated:** 2027-01-01 (A21)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [0030](0030-edit-filters.md), [0031](0031-property-constraints.md), [0032](0032-sparql-update-stream.md), [0035](0035-adopting-a-wikibase.md), [0039](0039-files-and-media.md), [0041](0041-content-models.md), [0042](0042-template-expansion-and-parsoid.md), [0049](0049-boards.md)
 
@@ -265,3 +265,21 @@ Replaced text: 10 §5.3.
 - **Summary:** The module was built for `Special:Export`'s `addcat` (0047 A35) with `cmtitle` and `cmlimit` alone, and three things were wrong for any other client. (1) **Continuation did not advance.** A listing with more members answered `cmcontinue` empty and read none, so a client that followed it got the first page again, for ever. `cmcontinue` now names the last member listed, by its sort key in hex and its page ID, and the next page starts after it; members come by sort key and then page ID, each page once, under its least sort key where it holds two rows (A15). A value the module did not write is `badcontinue`. (2) **Any text was a category.** `cmtitle=Kumquats` and `cmtitle=Project:Kumquats` were read as the category of that name. MediaWiki requires a title in the Category namespace and answers `invalidcategory` otherwise; so does the module now, by any of the site's names for the namespace. `Special:Export` still takes a name typed with the prefix or without: the site asks again under `Category:` when the API refuses the bare name, and follows the continuation up to the 5,000 pages of 0047 A35 where it took the first 500. (3) **`cmnamespace` and `cmtype` were ignored,** so a client asking for subcategories alone was given every member. Both narrow the listing now, `cmtype` by MediaWiki's three values from the member's namespace; `cmprop` takes `ids`, `title` and `type`, and the generator lists titles whatever it says. `action=paraminfo` describes the module, with its prefix and limit, which Pywikibot reads before it will page a list. Not built: `cmpageid`, `cmsort=timestamp`, `cmdir`, the `cmstart…` and `cmend…` bounds, `cmprop=sortkey|sortkeyprefix|timestamp`; of these `cmdir` and `cmsort` are accepted and ignored, so the order is always ascending by sort key. Chapter text: 18 §2.3.
 
 Replaced text: 18 §2.3 (the `list=categorymembers` row).
+
+### A20. A link to a page here is stored as the page's permanent address
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, design discussion of 2027-01-01
+- **Change:** amends §6
+- **Summary:** §6 stores a link to the tenant's own page by page ID and did not say in what form. James chose the page's permanent address, `https://{host}/page/{page ID}`, kept as any link to a host with no alias is: the host as the site, `/page/{page ID}` as the title. The log's format does not change, no column is added to `view.sitelink`, one link per host and one item per URL hold as they do for every link, and the stored form is the page's node in RDF. Chapter text: 06 §4.1, §4.6.
+
+Replaced text: 06 §4.1, §4.6.
+
+### A21. What building links to the wiki's own pages settled
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the links by page ID of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §6, §11
+- **Summary:** A link to a page here follows the page, and these choices came with it. (1) A title that is a redirect is its target, one step, so that a page's title from before a move still finds its item; an address is never followed. (2) A section is dropped from the link, where a link to another host keeps it, since the link is to a page. (3) A page that is deleted, or that not everyone may read, is refused as a missing one is, in the same words and with the one code `ts-sitelink-no-page`; an existing link to it is shown to nobody, its readers included, because an entity's answer is one for every reader. (4) The tenant's own host is that of its registered base alone: the farm's base for the primary tenant and a former host are not known as its own, since the records that would say so are not built. (5) `GET /page/{page ID}` redirects to the page's title, so that the stored link can be opened. (6) A mirrored link to the wiki's host stays a URL and loses to a local link to the same page, but the two do not share badges. (7) A link stored by URL before this stays one until it is written again; nothing rewrites the log. (8) A namespace renamed, or the site, changes the titles in every answer at once, and is not told to the update stream until the entity is next composed. Not built: `ts-sitelink-foreign`, which waits for page repositories, and so §6 is not claimed as done. Chapter text: 06 §4.6; 02 §5.4, §5.5; 03 §9.6; 20 §2.1.
+
+Replaced text: 06 §4.6.

@@ -744,7 +744,7 @@ async fn wbeditentity(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiErro
     };
     check_badges(ctx, &badges_named(&data)?).await?;
     let reading = match data.get("sitelinks") {
-        Some(_) => super::sitelinks::Reading::of(ctx).await?,
+        Some(links) => super::sitelinks::Reading::of_data(ctx, links).await?,
         None => super::sitelinks::Reading::default(),
     };
     let (subject, is_new) = subject_from_id_or_new(ctx).await?;

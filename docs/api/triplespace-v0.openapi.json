@@ -2514,7 +2514,7 @@
             }
           },
           "400": {
-            "description": "The body does not read (`badbody`); the ID does not parse (`invalid-entity-id`) or is not an item's (`not-item`); `{host}` is neither a host nor the ID of a site (`not-recognized-site`); the URL is on another host (`inconsistent-site`), of a scheme the wiki does not take (`ts-sitelink-scheme`), or no URL (`param-illegal`); the site can have no page of that title (`no-external-page`); a badge is not one (`not-badge`).",
+            "description": "The body does not read (`badbody`); the ID does not parse (`invalid-entity-id`) or is not an item's (`not-item`); `{host}` is neither a host nor the ID of a site (`not-recognized-site`); the URL is on another host (`inconsistent-site`), of a scheme the wiki does not take (`ts-sitelink-scheme`), or no URL (`param-illegal`); the site can have no page of that title (`no-external-page`); the link is to the wiki's own host and to no page there that an item can link to (`ts-sitelink-no-page`); a badge is not one (`not-badge`).",
             "content": {
               "application/json": {
                 "schema": {

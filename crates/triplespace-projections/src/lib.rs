@@ -37,6 +37,7 @@ pub mod inverse;
 pub mod jobs;
 pub mod link_hosts;
 pub mod moderation;
+pub mod own_pages;
 pub mod pages;
 pub mod purges;
 pub mod queries;

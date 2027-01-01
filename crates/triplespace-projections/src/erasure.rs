@@ -1313,6 +1313,10 @@ pub async fn dispatch(
         }
     }
     crate::purges::listed(cx, tenant, &mut changed.subjects).await?;
+    // And the items that link to a page among them, which show its title (06 §4.6).
+    for id in Box::pin(crate::own_pages::showing(cx, tenant, &changed.subjects)).await? {
+        changed.subject(Subject::Entity(id));
+    }
     let message = took_a_message(cx, tenant, &erasure.targets, &changed.subjects).await?;
     let mut above = Vec::new();
     for handler in due(&erasure)? {

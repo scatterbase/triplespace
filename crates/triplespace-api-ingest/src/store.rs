@@ -1085,6 +1085,18 @@ impl IngestStore for PgIngest {
         Ok(rules.sites.clone())
     }
 
+    async fn own_pages(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        links: Vec<Sitelink>,
+    ) -> Result<Vec<Result<Sitelink, String>>, IngestError> {
+        let rules = cx.link_rules(tenant).await.map_err(IngestError::Store)?;
+        triplespace_projections::own_pages::resolve(cx, tenant, &rules, links)
+            .await
+            .map_err(IngestError::Store)
+    }
+
     async fn cluster_of(
         &self,
         cx: &mut PgCx,

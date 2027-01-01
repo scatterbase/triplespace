@@ -327,7 +327,7 @@ impl TenantNames {
     /// # Errors
     ///
     /// The database's.
-    pub async fn load(db: &tokio_postgres::Client, tenant: &str) -> Result<Self, String> {
+    pub async fn load<C: PgClient>(db: &C, tenant: &str) -> Result<Self, String> {
         let rows = db
             .query(TENANT_NAMES_SQL, &[&tenant])
             .await
@@ -631,6 +631,15 @@ async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
             )
             .await
             .map_err(|e| sql(&e))?;
+            // An item that links to the page names it by its title, which is another now.
+            crate::own_pages::moved(
+                cx,
+                tenant,
+                u64::try_from(page_id).map_err(|e| e.to_string())?,
+                (old_ns, old_title),
+                (h.partition, h.offset),
+            )
+            .await?;
             (*ns, title.clone())
         }
     };

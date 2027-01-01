@@ -218,6 +218,7 @@ pub fn router_with(app: App, extra: Router<App>) -> Router {
             get(modules::entitydata::special_entity_data),
         )
         .route("/entity/{id}", get(modules::entitydata::concept_uri))
+        .route("/page/{id}", get(modules::entitydata::page_address))
         .route(
             "/healthz",
             // About this process alone, and never kept (03 §10.1).

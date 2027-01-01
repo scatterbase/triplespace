@@ -24,6 +24,7 @@ use serde_json::Value;
 
 use crate::backend::PgCx;
 use crate::common::describe;
+use crate::own_pages::Own;
 
 const DENIED: &str = "sitelinks.denied_hosts";
 const HOSTS: &str = "sitelinks.hosts";
@@ -37,6 +38,9 @@ pub struct LinkRules {
     pub lists: HostLists,
     /// The site aliases: the wiki's own over the embedded ones.
     pub sites: SiteRegistry,
+    /// Where the wiki's own pages are, a link to which is stored by page ID (06 §4.6);
+    /// `None` on the shared view.
+    pub own: Option<Own>,
 }
 
 impl Default for LinkRules {
@@ -48,7 +52,9 @@ impl Default for LinkRules {
 impl PartialEq for LinkRules {
     /// The embedded aliases are every wiki's, so the wiki's own are what can differ.
     fn eq(&self, other: &Self) -> bool {
-        self.lists == other.lists && self.sites.sites() == other.sites.sites()
+        self.lists == other.lists
+            && self.sites.sites() == other.sites.sites()
+            && self.own == other.own
     }
 }
 
@@ -61,6 +67,7 @@ impl LinkRules {
         Self {
             lists,
             sites: SiteRegistry::default_registry().with_own(aliases).0,
+            own: None,
         }
     }
 
@@ -164,11 +171,14 @@ async fn rows<C: PgClient>(client: &C, tenant: Option<&str>) -> Result<Vec<Setti
     Ok(client
         .query(
             "SELECT tenant, kind, code,
-                    coalesce(config->'record'->'value', config->'value', 'null'::jsonb)
+                    CASE WHEN kind = 'tenant' THEN coalesce(config->'base', 'null'::jsonb)
+                         ELSE coalesce(config->'record'->'value', config->'value', 'null'::jsonb)
+                    END
                FROM view.registry
               WHERE (tenant = '' AND (kind, code) IN
                       (('site', $2), ('template', 'site:' || $3), ('template', 'site:' || $4),
                        ('template', 'site:' || $5), ('tenancy', 'config.template'), ('tenancy', 'locked')))
+                 OR (tenant = '' AND kind = 'tenant' AND ($1::text IS NULL OR code = $1))
                  OR (tenant <> '' AND ($1::text IS NULL OR tenant = $1) AND kind = 'site'
                      AND code IN ($3, $4, $5) AND NOT instance_act)",
             &[&tenant, &DENIED, &HOSTS, &MODE, &ALIASES],
@@ -214,10 +224,14 @@ fn resolve(rows: &[SettingRow], tenant: &str) -> LinkRules {
     };
     let mode = value(MODE).and_then(Value::as_str).unwrap_or_default();
     let own = value(HOSTS).map(strings).unwrap_or_default();
-    LinkRules::new(
-        HostLists::new(farm, HostMode::parse(mode), own),
-        value(ALIASES).unwrap_or(&Value::Null),
-    )
+    let base = at("", "tenant", tenant).and_then(Value::as_str);
+    LinkRules {
+        own: base.and_then(Own::at),
+        ..LinkRules::new(
+            HostLists::new(farm, HostMode::parse(mode), own),
+            value(ALIASES).unwrap_or(&Value::Null),
+        )
+    }
 }
 
 /// The rules in force on `tenant`; on the shared view (`""`), the farm's list and the
@@ -238,6 +252,7 @@ pub(crate) fn concerns(kind: &str, code: &str) -> bool {
             .strip_prefix("site:")
             .is_some_and(|c| [HOSTS, MODE, ALIASES].contains(&c)),
         "tenancy" => ["config.template", "locked"].contains(&code),
+        "tenant" => true,
         _ => false,
     }
 }
@@ -314,7 +329,7 @@ pub(crate) async fn changed(
         )
         .await?;
         let own = |r: &LinkRules| (r.lists.mode(), r.lists.own());
-        if own(was) != own(is) || was.sites.sites() != is.sites.sites() {
+        if own(was) != own(is) || was.sites.sites() != is.sites.sites() || was.own != is.own {
             crate::rdf_work::refill(cx, tenant).await?;
         }
     }

@@ -891,6 +891,15 @@ impl IngestStore for MemoryIngest {
             .0)
     }
 
+    async fn own_pages(
+        &self,
+        _cx: &mut MemoryCx,
+        _tenant: &str,
+        links: Vec<Sitelink>,
+    ) -> Result<Vec<Result<Sitelink, String>>, IngestError> {
+        Ok(links.into_iter().map(Ok).collect())
+    }
+
     async fn cluster_of(
         &self,
         cx: &mut MemoryCx,

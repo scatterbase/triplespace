@@ -2516,3 +2516,424 @@ async fn badges_merge(cached: bool) {
     assert_eq!(badged(o, id).await, is("Mars", &[ours]));
     common::rebuilds_alike(&w.database, TENANT).await;
 }
+
+impl Browser {
+    /// Writes a page of the wiki, and answers its ID.
+    async fn page(&mut self, title: &str, text: &str) -> u64 {
+        let r = self
+            .write("edit", &[("title", title), ("text", text)])
+            .await;
+        r["edit"]["pageid"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{r}"))
+    }
+
+    /// The title and URL an entity's link to the wiki itself is given, from its JSON.
+    async fn own_page(&mut self, id: &str) -> Option<(String, String)> {
+        let r = self
+            .api(&format!(
+                "action=wbgetentities&props=sitelinks/urls&ids={id}"
+            ))
+            .await;
+        let l = &r["entities"][id]["sitelinks"][HOST];
+        Some((
+            l["title"].as_str()?.to_string(),
+            l["url"].as_str()?.to_string(),
+        ))
+    }
+}
+
+/// The URL of a page here, whose project namespace has the wiki's name.
+fn own_url(title: &str) -> String {
+    let title = title.replace("Project:", "wiki:");
+    format!("https://{HOST}/wiki/{title}")
+}
+
+/// The entity's link to the wiki itself, as the newest record of it stores it.
+async fn stored_url(w: &Wiki, item: &str) -> Vec<String> {
+    let sql = "SELECT url_key FROM view.sitelink WHERE tenant = $1 AND entity_id = $2 ORDER BY 1";
+    let rows = w.db.query(sql, &[&TENANT, &item]).await.unwrap();
+    rows.iter().map(|r| r.get(0)).collect()
+}
+
+// 06 §4.6; 0038 §6 (A20): a link to a page here is stored by the page's address, whatever it
+// is written by, and is read with the title the page has; it follows a move, goes while the
+// page is deleted or hidden, and comes back with it.
+#[tokio::test]
+async fn a_link_to_the_wikis_own_page_follows_it() {
+    own_page_follows(false).await;
+}
+
+#[tokio::test]
+async fn a_link_to_the_wikis_own_page_follows_it_over_the_shared_cache() {
+    own_page_follows(true).await;
+}
+
+#[allow(clippy::too_many_lines)]
+async fn own_page_follows(cached: bool) {
+    let name = if cached { "tssitelinksownc_test" } else { DB };
+    let Some(mut w) = wiki_with(name, cached).await else {
+        return;
+    };
+    let page = w.owner.page("Project:Foo bar", "text").await;
+    let other = w.owner.page("Project:Other", "text").await;
+    let address = format!("https://{HOST}/page/{page}");
+    let item = w.owner.new_item(&json!({})).await;
+
+    // Every way to name the page stores its address.
+    let index = format!("https://{HOST}/w/index.php?title=Project:Foo_bar");
+    let urls = [
+        own_url("Project:Foo_bar#a"),
+        format!("https://{HOST}/wiki/Project:Foo_bar"),
+        index,
+        address.clone(),
+    ];
+    for url in &urls {
+        let r = w
+            .owner
+            .write("wbsetsitelink", &[("id", &item), ("linkurl", url)])
+            .await;
+        assert_eq!(r["success"], 1, "{url}: {r}");
+        let l = &r["entity"]["sitelinks"][HOST];
+        assert_eq!(l["url"], own_url("Project:Foo_bar"), "{url}: {r}");
+        let stored = stored_url(&w, &item).await;
+        assert!(
+            stored.len() == 1 && stored[0].ends_with(&format!("{HOST}/page/{page}")),
+            "{url}: {stored:?}"
+        );
+    }
+    let r = w
+        .owner
+        .write(
+            "wbsetsitelink",
+            &[
+                ("id", &item),
+                ("linksite", HOST),
+                ("linktitle", "project:foo bar"),
+            ],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let (title, url) = w.anon.own_page(&item).await.expect("the link");
+    assert_eq!(url, own_url("Project:Foo_bar"));
+    for (site, title) in [(HOST, title.as_str()), (HOST, "Project:Foo bar")] {
+        let found = w.anon.item_at(site, title).await;
+        assert_eq!(found.as_deref(), Some(item.as_str()), "{site} {title}");
+    }
+
+    // The address goes to the page.
+    let (status, to) = w.anon.follow(&format!("/page/{page}")).await;
+    assert_eq!((status, to.as_str()), (302, "/wiki/wiki:Foo_bar"));
+    for none in ["/page/999999", "/page/x"] {
+        assert_eq!(w.anon.follow(none).await.0, 404, "{none}");
+    }
+
+    // The page is on one item, by either name; what is sent back as read changes nothing.
+    let second = w.owner.new_item(&json!({})).await;
+    for url in &urls {
+        let r = w
+            .owner
+            .write("wbsetsitelink", &[("id", &second), ("linkurl", url)])
+            .await;
+        assert_eq!(code(&r), "sitelink-conflict", "{url}: {r}");
+        assert!(r.to_string().contains(&item), "{url}: {r}");
+    }
+    let read = w
+        .owner
+        .api(&format!("action=wbgetentities&ids={item}"))
+        .await;
+    let before = read["entities"][&item]["lastrevid"].clone();
+    let data = json!({"sitelinks": read["entities"][&item]["sitelinks"]}).to_string();
+    let r = w
+        .owner
+        .write("wbeditentity", &[("id", &item), ("data", &data)])
+        .await;
+    assert_eq!(r["entity"]["lastrevid"], before, "{r}");
+
+    // What is no page to link to is refused alike.
+    for (url, named) in [
+        (own_url("Project:Nowhere"), "wiki:Nowhere"),
+        (own_url("Project_talk:Foo_bar"), "alk:Foo bar"),
+        (own_url(&format!("Item:{item}")), ""),
+        (format!("https://{HOST}/page/999999"), "999999"),
+        (format!("https://{HOST}/"), ""),
+    ] {
+        let r = w
+            .owner
+            .write("wbsetsitelink", &[("id", &second), ("linkurl", &url)])
+            .await;
+        assert_eq!(code(&r), "ts-sitelink-no-page", "{url}: {r}");
+        assert!(r["error"]["info"].as_str().unwrap().contains(named), "{r}");
+    }
+
+    let at = format!("/entity/{second}/sitelinks/{HOST}");
+    let body = json!({"url": own_url("Project:Nowhere")});
+    let (status, v) = w.owner.rest("PUT", &at, Some(body)).await;
+    assert_eq!(
+        (status, &v["code"]),
+        (400, &json!("ts-sitelink-no-page")),
+        "{v}"
+    );
+
+    // A move: no record of the item is written, and every answer has the new title. The
+    // former title is a redirect, which still names the page.
+    let moves = [("from", "Project:Foo bar"), ("to", "Project:Baz")];
+    let r = w.owner.write("move", &moves).await;
+    assert_eq!(r["error"], Value::Null, "{r}");
+    let (_, url) = w.anon.own_page(&item).await.expect("the link");
+    assert_eq!(url, own_url("Project:Baz"));
+    for title in ["Project:Baz", "Project:Foo bar"] {
+        let found = w.anon.item_at(HOST, title).await;
+        assert_eq!(found.as_deref(), Some(item.as_str()), "{title}");
+    }
+    let now = w
+        .anon
+        .api(&format!("action=wbgetentities&ids={item}"))
+        .await;
+    assert_eq!(now["entities"][&item]["lastrevid"], before, "{now}");
+    let (_, to) = w.anon.follow(&format!("/page/{page}")).await;
+    assert_eq!(to, "/wiki/wiki:Baz");
+    let listed = w.anon.links_to(&format!("host={HOST}"), 5).await;
+    assert_eq!(listed, [(item.clone(), own_url("Project:Baz"))]);
+
+    // Deleted, it is shown to nobody, and is there again with the page.
+    let r = w.owner.write("delete", &[("title", "Project:Baz")]).await;
+    assert_eq!(r["error"], Value::Null, "{r}");
+    assert_eq!(w.anon.own_page(&item).await, None);
+    assert_eq!(w.anon.follow(&format!("/page/{page}")).await.0, 404);
+    assert!(w.anon.links_to(&format!("host={HOST}"), 5).await.is_empty());
+    assert_eq!(w.anon.item_at(HOST, "Project:Baz").await, None);
+    let r = w.owner.write("undelete", &[("title", "Project:Baz")]).await;
+    assert_eq!(r["error"], Value::Null, "{r}");
+    assert_eq!(w.anon.own_page(&item).await.unwrap().1, url);
+
+    // Restricted, likewise; and it can be linked by nobody.
+    let board = json!({"restrictions": {"read": {"group": "owner"}}});
+    let (status, v) = w
+        .owner
+        .rest("PUT", &format!("/acl/page/{page}"), Some(board.clone()))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(w.anon.own_page(&item).await, None);
+    assert_eq!(w.anon.follow(&format!("/page/{page}")).await.0, 404);
+    let (status, v) = w
+        .owner
+        .rest("PUT", &format!("/acl/page/{other}"), Some(board))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let url = own_url("Project:Other");
+    let r = w
+        .owner
+        .write("wbsetsitelink", &[("id", &second), ("linkurl", &url)])
+        .await;
+    assert_eq!(code(&r), "ts-sitelink-no-page", "{r}");
+    common::rebuilds_alike(&w.database, TENANT).await;
+}
+
+impl Browser {
+    /// The status of a page, and where it sends the reader.
+    async fn follow(&mut self, path: &str) -> (u16, String) {
+        let req = Request::builder()
+            .uri(path)
+            .header(header::HOST, HOST)
+            .body(Body::empty())
+            .unwrap();
+        let r = self.router.clone().oneshot(req).await.unwrap();
+        let to = r.headers().get(header::LOCATION);
+        let to = to.map_or("", |v| v.to_str().unwrap()).to_string();
+        (r.status().as_u16(), to)
+    }
+}
+
+// 06 §4.5, §4.6 (0038 A20): a bulk job's links are stored and refused as an edit's are, the
+// wiki's own alias names its pages, and a mirror's link to a page here loses it to the
+// wiki's own item, which it names by its title.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_bulk_job_and_a_mirror_link_the_wikis_own_pages() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let ids = [
+        w.owner.page("Project:One", "text").await,
+        w.owner.page("Project:Two", "text").await,
+    ];
+    let create = |handle: &str, url: &str| {
+        let links = json!({HOST: {"site": HOST, "title": "", "badges": [], "url": url}});
+        json!({"op": "create", "ref": handle, "entity": {"type": "item", "id": handle,
+            "labels": {}, "descriptions": {}, "aliases": {}, "claims": {}, "sitelinks": links}})
+    };
+    let out = run_job(
+        &w,
+        &[
+            json!({"job": {"source": "own-pages", "graph": "local"}}),
+            create("$a", &own_url("Project:One")),
+            create("$b", &own_url("Project:Nowhere")),
+            create("$c", &format!("https://{HOST}/page/{}", ids[0])),
+        ],
+    )
+    .await;
+    let rejected: Vec<_> = out
+        .rejects
+        .iter()
+        .map(|r| (r.line, r.reason.as_str()))
+        .collect();
+    assert_eq!(rejected.len(), 2, "{rejected:?}");
+    assert!(rejected[0].0 == 3 && rejected[0].1.ends_with("(ts-sitelink-no-page)"));
+    assert!(rejected[1].0 == 4 && rejected[1].1.contains("sitelink-conflict"));
+    let one = out.ids["$a"].to_string();
+    let stored = stored_url(&w, &one).await;
+    assert!(
+        stored[0].ends_with(&format!("/page/{}", ids[0])),
+        "{stored:?}"
+    );
+
+    // Under the wiki's own alias for its host.
+    let own = json!([{"id": "homewiki", "host": HOST}]);
+    w.owner
+        .sets("tenant", &json!({"sitelinks.aliases": own}))
+        .await;
+    let r = w
+        .owner
+        .api(&format!("action=wbgetentities&ids={one}&props=sitelinks"))
+        .await;
+    let l = &r["entities"][&one]["sitelinks"]["homewiki"];
+    assert_eq!(l["title"], "wiki:One", "{r}");
+    let two = w
+        .owner
+        .new_item(&json!({"sitelinks": {"homewiki": link("homewiki", "Project:Two")}}))
+        .await;
+    let found = w.anon.item_at("homewiki", "Project:Two").await;
+    assert_eq!(found.as_ref(), Some(&two));
+
+    // A mirror names both pages and a third, and loses the two.
+    let theirs = |title: &str| {
+        json!({"my_wiki": {"site": "my_wiki", "title": title, "badges": [],
+            "url": own_url(title)}})
+    };
+    sync_dump(
+        &w.database,
+        &[
+            mirrored("Q405", &theirs("Project:One")),
+            mirrored("Q406", &theirs("Project:Three")),
+        ],
+        "mirror",
+    )
+    .await;
+    drain(&w.database).await;
+    assert_eq!(w.anon.linked("WDQ405").await, [""; 0]);
+    assert_eq!(w.anon.linked("WDQ406").await, ["homewiki"]);
+    let found = w.anon.item_at("homewiki", "Project:One").await;
+    assert_eq!(found.as_ref(), Some(&one));
+
+    // The page moves away: the mirror's item has the title nothing holds, and loses the one
+    // that the page has now.
+    let moved = [
+        ("from", "Project:One"),
+        ("to", "Project:Three"),
+        ("noredirect", "1"),
+    ];
+    let r = w.owner.write("move", &moved).await;
+    assert_eq!(r["error"], Value::Null, "{r}");
+    drain(&w.database).await;
+    assert_eq!(w.anon.linked("WDQ405").await, ["homewiki"]);
+    assert_eq!(w.anon.linked("WDQ406").await, [""; 0]);
+    // A rebuild queues the mirror's items again, as an edit does.
+    let before = common::views(&w.database, TENANT).await;
+    common::rebuild(&w.database).await;
+    drain(&w.database).await;
+    common::alike(&before, &common::views(&w.database, TENANT).await);
+}
+
+// 02 §5.5, §6.4; 0038 §6, §11 (A20, A21): in a dump, the entity's own RDF and the stream a page's
+// node is its address, with its title and URL, and the stream follows a move and a deletion.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn the_wikis_own_pages_are_named_by_address_in_rdf() {
+    use triplespace_rdf::updates;
+    let Some(mut w) = wiki(DB).await else { return };
+    let dumps = std::env::temp_dir().join(format!("tssitelinks-own-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dumps);
+    let o = &mut w.owner;
+    o.sets("tenant", &json!({"updates.enabled": true})).await;
+    updates::reconcile(&w.db).await.unwrap();
+    drain(&w.database).await;
+    let ids = [
+        o.page("Project:One", "text").await,
+        o.page("Project:Two", "text").await,
+    ];
+    let mut items = Vec::new();
+    for title in ["Project:One", "Project:Two"] {
+        let links = json!({"sitelinks": {HOST: link(HOST, title)}});
+        items.push(o.new_item(&links).await);
+    }
+    drain(&w.database).await;
+    let (from, mut store) = dumped(&w.database, &dumps).await;
+    let says = |page: u64, url: &str| {
+        format!(
+            "<https://{HOST}/page/{page}> <http://schema.org/url> <{}> .",
+            own_url(url)
+        )
+    };
+    let node = format!("<https://{HOST}/page/{}>", ids[0]);
+    assert!(store.contains(&says(ids[0], "Project:One")), "{store:#?}");
+    assert!(store.contains(&format!(
+        "{node} <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://schema.org/WebPage> ."
+    )));
+    assert!(
+        store
+            .iter()
+            .any(|l| l.starts_with(&node) && l.contains("\"wiki:One\""))
+    );
+    let doc = o
+        .get(&format!("/wiki/Special:EntityData/{}.nt", items[0]))
+        .await;
+    assert!(
+        doc.body.contains(&says(ids[0], "Project:One")),
+        "{}",
+        doc.body
+    );
+
+    let moved = [("from", "Project:One"), ("to", "Project:Uno")];
+    let r = o.write("move", &moved).await;
+    assert_eq!(r["error"], Value::Null, "{r}");
+    let r = o.write("delete", &[("title", "Project:Two")]).await;
+    assert_eq!(r["error"], Value::Null, "{r}");
+    drain(&w.database).await;
+    let base = format!("https://{HOST}/");
+    let events = updates::events(&w.db, TENANT, &base, &["resolved".into()], from.seq, 1000)
+        .await
+        .unwrap();
+    for event in &events {
+        // What is hidden leaves by patterns (02 §6.3).
+        for pattern in event.retracted.iter().flat_map(|(_, p)| p) {
+            let gone: Vec<String> = match pattern.strip_prefix("?s ") {
+                Some(rest) => {
+                    let tail = format!(" {}", rest.strip_suffix(" ?s ?p ?o .").unwrap());
+                    let found = store.iter().filter_map(|l| l.strip_suffix(&tail));
+                    found.map(str::to_string).collect()
+                }
+                None => vec![pattern.strip_suffix(" ?p ?o .").unwrap().to_string()],
+            };
+            store.retain(|l| !gone.iter().any(|s| l.starts_with(&format!("{s} "))));
+        }
+        for (_, delta) in &event.parts {
+            for l in &delta.deleted {
+                store.remove(l);
+            }
+            store.extend(delta.inserted.iter().cloned());
+        }
+    }
+    let (_, want) = dumped(&w.database, &dumps).await;
+    let missing: Vec<_> = want.difference(&store).collect();
+    let extra: Vec<_> = store.difference(&want).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:#?}; extra {extra:#?}"
+    );
+    assert!(want.contains(&says(ids[0], "Project:Uno")));
+    assert!(
+        !want
+            .iter()
+            .any(|l| l.contains(&format!("/page/{}>", ids[1])))
+    );
+    let _ = std::fs::remove_dir_all(&dumps);
+}

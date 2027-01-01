@@ -732,11 +732,15 @@ impl Walk<'_> {
             ..PageInfo::default()
         };
         let upstream = upstream_nodes(req.registry, &current.upstream_statements(req.registry));
+        let own = triplespace_projections::own_pages::nodes(&mut entity, &current.pages);
         let mut triples = Vec::new();
         Renderer::new(&self.iris, &self.hasher, Produce::DUMP_FILE)
             .with_upstream(&upstream)
             .with_sites(&self.links.sites)
             .entity_into(&entity, Some(&page), seen, &mut triples);
+        for (node, url) in own {
+            triples.extend(document_page(&node, &url));
+        }
         // A tenant with a list of hosts of its own is given no count of an entity's links:
         // its update stream cannot keep one ([`updates`]).
         if self.links.lists.has_own() {
@@ -947,6 +951,23 @@ async fn write_files(
         seen: of_log,
         files: files.finish()?,
     })
+}
+
+/// What is said of the wiki's own page a sitelink is to, beside what is said of every page:
+/// its node is its permanent `address`, so the page's URL is given with it (02 §5.5).
+// 0038 §11 (A21)
+#[must_use]
+pub fn document_page(address: &str, url: &str) -> Vec<oxrdf::Triple> {
+    let node = |iri: &str| oxrdf::NamedNode::new_unchecked(scatter_wikibase_rdf::escape_iri(iri));
+    let page = node(address);
+    vec![
+        oxrdf::Triple::new(
+            page.clone(),
+            scatter_vocab::rdf::TYPE,
+            scatter_vocab::schema::WEB_PAGE,
+        ),
+        oxrdf::Triple::new(page, scatter_vocab::schema::URL, node(url)),
+    ]
 }
 
 #[cfg(test)]

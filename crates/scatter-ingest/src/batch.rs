@@ -26,7 +26,7 @@ use scatter_wikibase_model::value::DataType;
 
 use crate::IngestError;
 use crate::job::{Counts, Job, Reject};
-use crate::sitelinks::{Moves, hosts, names_unknown_site, one_per_host};
+use crate::sitelinks::{Moves, hosts, names_unknown_site, one_per_host, to_own_pages};
 use crate::store::IngestStore;
 use crate::write::{
     Attestation, BlockEntry, BlockPayload, Request, hold_numbers, mint_entity_id, write_many,
@@ -300,6 +300,16 @@ async fn prepare<S: IngestStore>(
     } else {
         store.denied_hosts(cx, tenant, &linked).await?
     };
+    for (_, slot) in &mut typed {
+        let Ok(op) = slot else { continue };
+        op.complete(order);
+        if let Err(reason) = one_per_host(op, sites) {
+            *slot = Err(reason);
+        }
+    }
+    if !linked.is_empty() {
+        to_own_pages(store, cx, tenant, &mut typed).await?;
+    }
     let mut out = Vec::new();
     for (line, t) in typed {
         let mut op = match t {
@@ -309,11 +319,6 @@ async fn prepare<S: IngestStore>(
                 continue;
             }
         };
-        op.complete(order);
-        if let Err(reason) = one_per_host(&mut op, sites) {
-            out.push((line, Err(reason)));
-            continue;
-        }
         // A host the farm or the tenant does not permit (06 §4.4; 0026 A18).
         if let Some((host, list)) = hosts(&op, sites)
             .iter()
