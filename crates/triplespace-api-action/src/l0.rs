@@ -45,6 +45,7 @@ use moka::future::Cache;
 use scatter_actors::Acl;
 use scatter_actors::acl::SetMember;
 use scatter_log_postgres::PgClient;
+use scatter_wikibase_resolve::hosts::HostLists;
 use tokio_postgres::{Error, Statement};
 use triplespace_projections::common::{L0_CHANNEL, PartitionInfo, Partitions};
 use triplespace_projections::identity::Membership;
@@ -114,6 +115,9 @@ struct Inner {
     /// from, as `acls` and `sets` are what a chain is (09 §9.2).
     enclosing: Cache<EpochKey, Arc<Vec<Acl>>>,
     members: Cache<EpochKey, Vec<SetMember>>,
+    /// Which hosts a tenant's items may link to (06 §4.4): one entry a tenant and epoch,
+    /// under the empty key.
+    hosts: Cache<EpochKey, Arc<HostLists>>,
     nothing_hidden: Cache<EpochKey, ()>,
     versions: Cache<Key, Vec<Version>>,
     drawn: Cache<Key, Arc<crate::version_etag::Drawn>>,
@@ -167,6 +171,7 @@ impl L0 {
                 sets: cache(capacity),
                 enclosing: cache(capacity),
                 members: cache(capacity),
+                hosts: cache(capacity),
                 nothing_hidden: cache(capacity),
                 versions: Cache::builder()
                     .max_capacity(capacity)
@@ -446,6 +451,7 @@ impl L0 {
             ("sets", i.sets.entry_count()),
             ("enclosing", i.enclosing.entry_count()),
             ("members", i.members.entry_count()),
+            ("hosts", i.hosts.entry_count()),
             ("nothing_hidden", i.nothing_hidden.entry_count()),
             ("versions", i.versions.entry_count()),
             ("drawn", i.drawn.entry_count()),
@@ -467,6 +473,7 @@ impl L0 {
         i.sets.run_pending_tasks().await;
         i.enclosing.run_pending_tasks().await;
         i.members.run_pending_tasks().await;
+        i.hosts.run_pending_tasks().await;
         i.nothing_hidden.run_pending_tasks().await;
         i.versions.run_pending_tasks().await;
         i.drawn.run_pending_tasks().await;
@@ -758,6 +765,26 @@ impl<C: Partitions> Partitions for Reader<'_, C> {
             .filter(|(_, v)| !v.is_empty())
             .filter_map(|(k, v)| Some((k.parse().ok()?, v)))
             .collect())
+    }
+
+    async fn link_hosts(&self, tenant: &str) -> Result<Arc<HostLists>, String> {
+        // The shared view is no tenant's, and has no epoch a change of its list would move.
+        if tenant.is_empty() {
+            return self.client.link_hosts(tenant).await;
+        }
+        let answers = self
+            .at_epoch(
+                &self.l0.inner.hosts,
+                tenant,
+                &[String::new()],
+                Arc::default(),
+                |_| async move {
+                    let lists = self.client.link_hosts(tenant).await?;
+                    Ok(BTreeMap::from([(String::new(), lists)]))
+                },
+            )
+            .await?;
+        Ok(answers.into_values().next().unwrap_or_default())
     }
 
     async fn l0_epoch(&self, tenant: &str) -> Result<i64, String> {

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-30 (A79)
+- **Updated:** 2027-01-01 (A80)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md)
 
@@ -703,3 +703,12 @@ Replaced text: none.
 - **Summary:** `scatter:v0/erase` joins the payload types that add a part, with `basis`, the reason class and the authority of the erasure. It is the one added part that is not text: whether a reader is given it is decided by a right of its own and not by the content's RevisionDelete bit, and no erasure names it. A71 had every added part be text under that bit. The list of what is written gains the erase type, and the upload type, which was named as not written and has been since the file upload was built. Chapter text: 01 §2.3.
 
 Replaced text: 01 §2.3.
+
+### A80. The config kind `sitelink-policy` is retired
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, design discussion of 2027-01-01
+- **Change:** amends §3
+- **Summary:** There is no config kind `sitelink-policy`: the lists of hosts an item may link to are settings, of the kind `site` (0026 A17). No record of the kind was ever written, since it was never built. Chapter text: 23 §1.3, §2.2; 03 §4.6.
+
+Replaced text: 23 §1.3, §2.2.

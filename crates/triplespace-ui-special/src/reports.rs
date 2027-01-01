@@ -228,6 +228,11 @@ pub const REPORTS: &[Report] = &[
         pages: false,
         ..report("SitelinkConflicts", "", Unit::Url)
     },
+    Report {
+        mediawiki_name: None,
+        pages: false,
+        ..report("DeniedSitelinks", "", Unit::Url)
+    },
 ];
 
 impl Report {

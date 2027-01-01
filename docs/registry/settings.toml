@@ -1707,6 +1707,41 @@ meaning = "The wiki's name: `general.sitename` in `siteinfo`, the global header,
 source = "[0085](../decisions/0085-settings-and-preferences.md) §7"
 
 [[setting]]
+key = "sitelinks.denied_hosts"
+scope = "instance"
+bound = "instance"
+group = "instance"
+type = "string-list"
+values = "domains, each in its `domain:` key form: `example.org`, which covers every host beneath it"
+default = []
+default_text = "empty"
+meaning = "The farm's blocklist: no wiki may link an item to a page on one of these hosts, and no wiki shows a link to one ([06](06-statements-and-properties.md) §4.4). A wiki cannot override it"
+source = "[0026](../decisions/0026-sitelinks.md) §3, A17"
+
+[[setting]]
+key = "sitelinks.hosts"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string-list"
+values = "domains, each in its `domain:` key form: `example.org`, which covers every host beneath it"
+default = []
+default_text = "empty"
+meaning = "The hosts `sitelinks.mode` is about ([06](06-statements-and-properties.md) §4.4). In `allow` mode these are the hosts items may not link to, and in `deny` mode the only ones they may"
+source = "[0026](../decisions/0026-sitelinks.md) §3, A17"
+
+[[setting]]
+key = "sitelinks.mode"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "choice"
+choices = ["allow", "deny"]
+default = "allow"
+meaning = "What becomes of a sitelink to a host that is not in `sitelinks.hosts` ([06](06-statements-and-properties.md) §4.4): `allow` permits it, so the list is a blocklist; `deny` refuses it, so the list is an allowlist"
+source = "[0026](../decisions/0026-sitelinks.md) §3, A17"
+
+[[setting]]
 key = "sitelinks.schemes"
 scope = "tenant"
 bound = "tenant"

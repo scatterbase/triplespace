@@ -290,7 +290,8 @@ pub async fn drop_lost<C: Partitions>(
 /// `SitelinkConflicts` (06 §4.5; 21 §3.2): each item whose link lost, the page, and the
 /// tenant's item that has it, in the order of the pages' URLs. It is a live query over the
 /// tenant's own links, in the public form of every report (0047 §4.5): an item hidden from
-/// an anonymous reader is on neither side of a row.
+/// an anonymous reader is on neither side of a row. A page on a host the tenant's lists
+/// refuse is not in it: no item there shows a link to one (06 §4.4).
 ///
 /// # Errors
 ///
@@ -307,6 +308,8 @@ pub(crate) async fn lost<C: PgClient>(
     if public.local_graph {
         return Ok(Vec::new());
     }
+    let (farm, own, listed) =
+        crate::link_hosts::params(&crate::link_hosts::of(client, tenant).await?);
     let shown = |alias: &str| {
         format!(
             "NOT {alias}.deleted AND NOT ({alias}.id = ANY($4)) AND NOT ({alias}.type = ANY($5))"
@@ -321,13 +324,14 @@ pub(crate) async fn lost<C: PgClient>(
                  JOIN view.sitelink lost ON lost.url_key = own.url_key AND lost.tenant IN ($1, '')
                    AND lost.entity_id <> own.entity_id AND lost.graph <> 'local'
                  JOIN view.entity l ON l.tenant = lost.tenant AND l.id = lost.entity_id AND {loser}
-                 WHERE own.tenant = $1 AND own.graph = 'local'
+                 WHERE own.tenant = $1 AND own.graph = 'local' AND NOT {refused}
                    AND (w.cluster_id IS NULL OR l.cluster_id IS DISTINCT FROM w.cluster_id)
                    AND (lost.tenant = $1 OR NOT EXISTS (
                      SELECT 1 FROM view.entity o WHERE o.tenant = $1 AND o.id = lost.entity_id))
                  ORDER BY own.url_key, lost.entity_id OFFSET $2 LIMIT $3",
                 winner = shown("w"),
                 loser = shown("l"),
+                refused = crate::link_hosts::refused_sql("own.host", 6),
             ),
             &[
                 &tenant,
@@ -335,28 +339,32 @@ pub(crate) async fn lost<C: PgClient>(
                 &limit,
                 &public.entities,
                 &public.entity_types,
+                &farm,
+                &own,
+                &listed,
             ],
         )
         .await
         .map_err(|e| sql(&e))?;
     Ok(rows
         .iter()
-        .map(|r| {
-            let stored: &str = r.get(2);
-            let url = crate::resolvers::stored_key(stored).map_or_else(
-                || stored.to_string(),
-                |k| crate::resolvers::bare_key(&k).to_string(),
-            );
-            crate::reports::Row {
-                ns: ITEM,
-                title: r.get(0),
-                value: url,
-                extra: serde_json::json!({
-                    "target": {"ns": ITEM, "title": r.get::<_, String>(1)}
-                }),
-            }
+        .map(|r| crate::reports::Row {
+            ns: ITEM,
+            title: r.get(0),
+            value: shown_url(r.get(2)),
+            extra: serde_json::json!({
+                "target": {"ns": ITEM, "title": r.get::<_, String>(1)}
+            }),
         })
         .collect())
+}
+
+/// The URL a row's `url_key` says, as a report shows it.
+pub(crate) fn shown_url(stored: &str) -> String {
+    crate::resolvers::stored_key(stored).map_or_else(
+        || stored.to_string(),
+        |k| crate::resolvers::bare_key(&k).to_string(),
+    )
 }
 
 /// A row of `view.sitelink` as [`contested`] is given it: the entity, its URL's key, and the

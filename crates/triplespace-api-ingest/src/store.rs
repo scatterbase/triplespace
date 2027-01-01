@@ -1064,6 +1064,19 @@ impl IngestStore for PgIngest {
             .collect())
     }
 
+    async fn denied_hosts(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        hosts: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, String>, IngestError> {
+        let lists = cx.link_hosts(tenant).await.map_err(IngestError::Store)?;
+        Ok(hosts
+            .iter()
+            .filter_map(|h| Some((h.clone(), lists.refuses(h)?.setting().to_string())))
+            .collect())
+    }
+
     async fn cluster_of(
         &self,
         cx: &mut PgCx,

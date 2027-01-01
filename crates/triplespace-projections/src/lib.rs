@@ -34,6 +34,7 @@ pub mod identity;
 pub mod inference;
 pub mod inverse;
 pub mod jobs;
+pub mod link_hosts;
 pub mod moderation;
 pub mod pages;
 pub mod purges;

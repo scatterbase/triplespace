@@ -17,6 +17,7 @@ scatter-wikibase-changeset.workspace = true
 scatter-wikibase-ids = { workspace = true, features = ["providers", "rdf"] }
 scatter-providers.workspace = true
 scatter-normalize.workspace = true
+scatter-vocab.workspace = true
 scatter-keyed.workspace = true
 scatter-actors.workspace = true
 scatter-integrity.workspace = true

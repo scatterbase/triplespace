@@ -261,6 +261,7 @@ pub const REPORTS: &[Report] = &[
     ),
     report("ListProperties", None, Backing::Index, Measure::None),
     report("SitelinkConflicts", None, Backing::Index, Measure::Url),
+    report("DeniedSitelinks", None, Backing::Index, Measure::Url),
 ];
 
 /// The report a name names: the registry name or MediaWiki's, either case.
@@ -1512,6 +1513,7 @@ async fn read_index<C: PgClient>(
                 .collect())
         }
         "SitelinkConflicts" => crate::sitelinks::lost(c, tenant, public, offset, limit).await,
+        "DeniedSitelinks" => crate::link_hosts::denied(c, tenant, public, offset, limit).await,
         other => Err(format!("reports: no reader for `{other}`")),
     }
 }

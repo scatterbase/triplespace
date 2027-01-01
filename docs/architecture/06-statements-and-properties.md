@@ -273,18 +273,28 @@ A tenant registers a site alias for its own host too (§4.6).
 
 *Sources: [0026](../decisions/0026-sitelinks.md) §3.*
 
-Nothing of this section is built. Which hosts may be linked is policy in two layers, both `config` records of kind `sitelink-policy` ([23](23-configuration-and-registry.md) §2.2):
+Which hosts an item may link to is policy in two layers, each kept as settings ([23](23-configuration-and-registry.md) §3.2, §3.3; [0026](../decisions/0026-sitelinks.md) A17):
 
-| Scope | Record | Meaning |
+| Scope | Setting | Meaning |
 |---|---|---|
-| **Instance** (farm) | `sitelink-policy:deny`, in the instance `config` | Domain keys that no tenant may link. A spam blocklist. **It cannot be overridden by a tenant.** |
-| **Tenant** | `sitelink-policy:mode` (`allow` or `deny`) and `sitelink-policy:list`, in the tenant `config` | In `allow` mode everything not on the list is permitted, and the list is the tenant's blocklist. In `deny` mode nothing not on the list is permitted, and the list is the tenant's allowlist. The default mode is `allow` with an empty list. |
+| **Instance** (farm) | `sitelinks.denied_hosts` | The hosts no wiki may link to. A spam blocklist. **A tenant cannot override it.** |
+| **Tenant** | `sitelinks.mode` (`allow` or `deny`) and `sitelinks.hosts` | In `allow` mode every host not on the list is permitted, and the list is the tenant's blocklist. In `deny` mode no host that is not on the list is permitted, the tenant's own included, and the list is the tenant's allowlist. The default is `allow` with an empty list. |
 
-**Matching is by Domain hierarchy.** A list entry matches a host equal to it or beneath it, so `wikipedia.org` covers every language edition and `example.org` covers `www.example.org`; this is the `key_parents` relation the search index already holds ([03](03-storage-caches-and-search.md) §11.1). A URL is permitted when the instance deny list does not match its host and the tenant's mode and list permit it.
+The tenant's two are resolved as any setting is ([23](23-configuration-and-registry.md) §3.1), so an instance may give a default for them or lock them ([08](08-tenants-and-instances.md) §5.3). They are changed on the settings pages, with `ts-config` on the tenant and `ts-config` at the farm for the farm's ([09](09-security-and-moderation.md) §2.3), and each change is a record with who made it and when. An entry is a Domain key ([04](04-entities-and-identifiers.md) §3.1): lower case, `xn--` for a name outside ASCII, with no scheme, path or wildcard; anything else is refused with `ts-invalid-setting`.
 
-**Lists are evaluated at write** and refuse a link with `ts-sitelink-denied`, naming the list. They are **also applied to the resolved view**: a sitelink in any source graph whose host is denied is left out of the resolved view, the RDF and the search document, with the source graph untouched, as suppressions ([0002](../decisions/0002-source-graphs-and-mass-ingest.md) §3, in [05](05-providers-and-ingest.md)) already work. So a farm blocklist added after the fact removes spam from every tenant's view at once without touching any log, and a mirrored sitelink to a denied host is not shown either.
+**Matching is by Domain hierarchy.** An entry matches a host equal to it or beneath it, so `wikipedia.org` covers every language edition and `example.org` covers `www.example.org`. A link is permitted when the farm's list does not match its host and the tenant's mode and list permit it. Where both refuse a host, the farm's list is the one named.
 
-**Links that a list change leaves stranded** are listed for maintenance beside the corrections of [0002](../decisions/0002-source-graphs-and-mass-ingest.md) §7 ([05](05-providers-and-ingest.md)), so an editor can remove or reconsider them. Changing a tenant's lists needs `ts-config`; the instance list, `ts-config` at the farm ([09](09-security-and-moderation.md) §2.3).
+**A write that adds or moves a link to a refused host is refused** with `ts-sitelink-denied`, whose `denied` names the site, the host, the title and the setting that refuses it. A bulk job's line is a reject with the same reason (§4.2). Only the links an edit changes are asked, so an item that has a refused link can still be edited. A rollback, the revert of a job, an adoption and a sync are not refused: what they bring is recorded and, where the host is refused, not shown.
+
+**The lists are applied when an entity is read** ([0026](../decisions/0026-sitelinks.md) A18), and nothing stored changes with them. The log, the source graphs, the composed rows, `view.sitelink` and the shared cache hold every link; the last step of each read takes out those the lists refuse. So a farm's blocklist added after the fact removes spam from every tenant's pages, JSON and RDF from the next request, a mirrored link is not shown either, and a list made looser shows again what it hid. What is read through the lists, and what is not:
+
+- **The resolved entity**, wherever it is served: the APIs, `Special:EntityData`, the entity's page, and the dumps. A lookup by site and title does not answer for a refused host, and `Special:SitelinkConflicts` (§4.5) leaves one out.
+- **Not a source graph, a revision or a diff**, each of which says what was written, and not the RDF of a source graph (`graph/local`).
+- **An edit starts from what the local graph holds**, its refused links included, so an edit of something else keeps them, and an editor can take one away by its site, or by clearing the item.
+
+**What a change of a list reaches.** Each tenant whose lists changed has its L0 epoch moved, so that the `ETag`s readers keep are not current ([03](03-storage-caches-and-search.md) §12.2), and its tag queued for the proxies ([03](03-storage-caches-and-search.md) §9.6). Its update stream follows as [02](02-graphs-rdf-and-query.md) §6.2 says.
+
+**Links the lists leave stranded** are on `Special:DeniedSitelinks` ([21](21-special-pages.md) §3.2): the tenant's own links to a host that is refused, for an editor to remove or reconsider. A mirror's are not listed, since no edit of the tenant's can remove them.
 
 ### 4.5 Reconciliation
 
@@ -304,7 +314,7 @@ The sitelink row of the reconciliation table ([0002](../decisions/0002-source-gr
 - **Two links of one mirror are both shown.** A sync brings the item a page moved to before the one it left, or after, and each link is what the mirror says of its item. The lookup gives the page to the item with the lower ID until the other lets go.
 - **A tenant's own link drops a mirrored one on that tenant alone.** The tenant gets an overlay row for the mirrored entity ([03](03-storage-caches-and-search.md) §7), as it does for the target of a projected statement (§7.4), and every other tenant reads the shared row as it was.
 - **An entity that not everyone may read drops no other's link.** A reader would learn of it from the link that is missing ([09](09-security-and-moderation.md) §5.3). The page is held all the same: a write that gives it to another item is refused (§4.2).
-- **The others that hold the page are composed by the worker.** Composing an entity reads who else holds its pages, and when its own rows of `view.sitelink` change, each other entity that holds one of those URLs by another graph is queued, as a projected statement's target is (§7.5). Composing those changes no row, so the queue drains. Two entities given one page at the same moment in two transactions may each miss the other: the lookup is right, and the loser's link stays in what is kept of it until it is next composed.
+- **The others that hold the page are composed by the worker.** Composing an entity reads who else holds its pages, and when its own rows of `view.sitelink` change, each other entity that holds one of those URLs by another graph is queued, as a projected statement's target is (§7.5). Composing those changes no row, so the queue drains. Two entities given one page at the same moment in two transactions may each miss the other: the lookup is right, and the loser's link stays in what is kept of it until it is next composed. So with a shared cache ([03](03-storage-caches-and-search.md) §9.4) a tenant reads the shared entry, the link with it, from the sync that brought the link until the worker has given the tenant its overlay row ([0026](../decisions/0026-sitelinks.md) A19).
 
 Mirrored sitelinks arrive as site IDs. The provider's adapter resolves them to URLs through the provider's own site table (Wikidata's `sites`, read once per sync) and writes URLs, so the mirror graph holds the same shape as the local graph and nothing downstream knows about site IDs.
 
@@ -322,7 +332,7 @@ Nothing of this section is built: a link to the tenant's own host is a URL like 
 
 **Mirrored sitelinks to the tenant's host** are URLs in their mirror graph. The sitelink projection resolves such a URL to a page by title when it can, and the reconciliation of §4.5 (local wins per host) decides between it and a local link.
 
-**A deleted page's sitelink leaves the resolved view** while the page is deleted, as a denied host's does (§4.4), and comes back when the deletion is retired. The record in the local graph is untouched.
+**A deleted page's sitelink leaves the resolved view** while the page is deleted, as a link to a refused host is not shown (§4.4), and comes back when the deletion is retired. The record in the local graph is untouched.
 
 ## 5. Pages that carry statements
 

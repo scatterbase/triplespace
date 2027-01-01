@@ -102,8 +102,16 @@ pub fn tags(ctx: &Ctx) -> Result<Vec<String>, ApiError> {
     Ok(tags)
 }
 
-/// Reads the entity's current state, asking Postgres for all of it: what a write diffs
-/// against.
+/// Reads the entity's current state as a write diffs against it, asking Postgres for all of
+/// it: with the tenant's own links to a host its lists refuse, which no reader is shown
+/// (06 §4.4), so that an edit can take one away and does not do so by leaving it alone.
+pub async fn for_edit(ctx: &Ctx, id: &EntityId) -> Result<Option<Current>, ApiError> {
+    read::for_edit(&ctx.client, ctx.app.order(), &ctx.tenant.slug, id)
+        .await
+        .map_err(ApiError::internal)
+}
+
+/// Reads the entity's current state, asking Postgres for all of it: what a write answers.
 pub async fn current(ctx: &Ctx, id: &EntityId) -> Result<Option<Current>, ApiError> {
     read::current(&ctx.client, ctx.app.order(), &ctx.tenant.slug, id)
         .await

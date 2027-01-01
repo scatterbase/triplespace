@@ -76,6 +76,8 @@ pub struct State {
     /// `(tenant, link's site, title)` → the entities that hold it, as the resolved view has
     /// them.
     pub sitelinks: BTreeMap<(String, String, String), Vec<PageHolder>>,
+    /// The hosts items may not link to, each with the setting that says so.
+    pub denied_hosts: BTreeMap<String, String>,
     /// The clusters, by tenant.
     pub clusters: Vec<(String, Vec<String>)>,
     /// `(tenant, property)` → data type.
@@ -847,6 +849,19 @@ impl IngestStore for MemoryIngest {
                 let key = (tenant.to_string(), l.site.clone(), l.title.clone());
                 cx.state.sitelinks.get(&key).cloned().unwrap_or_default()
             })
+            .collect())
+    }
+
+    async fn denied_hosts(
+        &self,
+        cx: &mut MemoryCx,
+        _tenant: &str,
+        hosts: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, String>, IngestError> {
+        let denied = cx.state.denied_hosts.iter();
+        Ok(denied
+            .filter(|(h, _)| hosts.contains(*h))
+            .map(|(h, list)| (h.clone(), list.clone()))
             .collect())
     }
 

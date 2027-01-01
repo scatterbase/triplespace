@@ -2,10 +2,13 @@
 //! of a `config` partition. A later record for the same key replaces the row; a `null`
 //! content retires it (0015 §3). Instance-level kinds have the empty tenant.
 
+use std::collections::BTreeMap;
+
 use scatter_log::header::Header;
 use scatter_log::record::Record;
 use scatter_log::registry::PAYLOAD_CONFIG;
 use scatter_projection::{Applied, Backend, BoxFuture, Projection, Step};
+use scatter_wikibase_resolve::hosts::HostLists;
 
 use crate::backend::PgCx;
 use crate::common::{attestation, attested, content, offset_db, split_key, tenant_of, to_jsonb};
@@ -98,6 +101,7 @@ async fn put(cx: &PgCx, record: &Record) -> Result<u64, String> {
     let key = h.key.as_deref().ok_or("a config record has a key")?;
     let (kind, code) = kind_code(key);
     let tenant = tenant_of(cx, h.partition).await?;
+    let lists = lists_before(cx, kind, code).await?;
     let rows = match content(record)? {
         None => remove(cx, &tenant, kind, code).await?,
         Some(v) => cx
@@ -121,7 +125,23 @@ async fn put(cx: &PgCx, record: &Record) -> Result<u64, String> {
             .map_err(|e| e.to_string())?,
     };
     changed(cx, &tenant, kind, code).await?;
+    if let Some(before) = lists {
+        crate::link_hosts::changed(cx, &before, (h.partition, h.offset)).await?;
+    }
     Ok(rows)
+}
+
+/// The lists of hosts every wiki's items may link to, where the entry about to change bears
+/// on them (06 §4.4; 0026 A18).
+async fn lists_before(
+    cx: &PgCx,
+    kind: &str,
+    code: &str,
+) -> Result<Option<BTreeMap<String, HostLists>>, String> {
+    if !crate::link_hosts::concerns(kind, code) {
+        return Ok(None);
+    }
+    Ok(Some(crate::link_hosts::every(cx).await?))
 }
 
 async fn remove(cx: &PgCx, tenant: &str, kind: &str, code: &str) -> Result<u64, String> {
@@ -170,8 +190,12 @@ pub(crate) async fn erased(cx: &PgCx, record: &Record) -> Result<u64, String> {
         put(cx, r).await?
     } else {
         let (kind, code) = kind_code(key);
+        let lists = lists_before(cx, kind, code).await?;
         let rows = remove(cx, &tenant, kind, code).await?;
         changed(cx, &tenant, kind, code).await?;
+        if let Some(before) = lists {
+            crate::link_hosts::changed(cx, &before, (h.partition, h.offset)).await?;
+        }
         rows
     };
     // The reconcile policy decides the tenant's clusters: they follow the entry that

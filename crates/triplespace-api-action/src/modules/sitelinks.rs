@@ -4,8 +4,8 @@
 //!
 //! A site is an alias's ID (`enwiki`), with a title, or a host (`museum.example`), with a
 //! path; either form is stored as [`SiteRegistry::sitelink_at`] writes it. What is not
-//! here: the allow and deny lists (06 §4.4), a tenant's own aliases (§4.3) and links to
-//! the tenant's own pages by page ID (§4.6), none of which is built.
+//! here: a tenant's own aliases (§4.3) and links to the tenant's own pages by page ID
+//! (§4.6), neither of which is built.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +18,7 @@ use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::sites::{Site, SiteRegistry};
 use serde_json::{Map, Value, json};
 use triplespace_projections::common::Partitions as _;
+use triplespace_projections::link_hosts::{HostMode, RefusedBy, host_of, host_of_key};
 use triplespace_projections::sitelinks::{Holder, MAX_KEY, holders};
 
 use super::write::{
@@ -277,8 +278,9 @@ fn no_such_sitelink(site: &str) -> ApiError {
     )
 }
 
-/// The check every write of an entity's links passes (06 §4.2): `after`'s new and moved
-/// links are to pages no other item has, in the tenant's resolved view, a mirror's items
+/// The check every write of an entity's links passes (06 §4.2, §4.4): `after`'s new and moved
+/// links are to hosts the farm's and the tenant's lists permit, else `ts-sitelink-denied`,
+/// naming the list; and to pages no other item has, in the tenant's resolved view, a mirror's items
 /// included; else `sitelink-conflict`, naming the item where the caller may read it. The
 /// items the subject is the same thing as, by its cluster or by a `same-as` among `extra`,
 /// share its pages. A link the edit leaves as it stands is stored as it stands, and is not
@@ -293,6 +295,7 @@ pub(super) async fn settle(
     extra: &[Operation],
 ) -> Result<(), ApiError> {
     let mut moved: BTreeMap<ValueKey, Sitelink> = BTreeMap::new();
+    let mut added: Vec<Sitelink> = Vec::new();
     let was = subject
         .before
         .as_ref()
@@ -308,8 +311,23 @@ pub(super) async fn settle(
             }
             continue;
         }
+        added.push(link.clone());
         if let Some(key) = key {
             moved.insert(key, link.clone());
+        }
+    }
+    if !added.is_empty() {
+        let lists = ctx
+            .client
+            .link_hosts(&ctx.tenant.slug)
+            .await
+            .map_err(ApiError::internal)?;
+        for link in &added {
+            if let Some(host) = host_of(link)
+                && let Some(by) = lists.refuses(&host)
+            {
+                return Err(denied(link, &host, by, lists.mode()));
+            }
         }
     }
     if moved.is_empty() {
@@ -339,6 +357,24 @@ pub(super) async fn settle(
         return Err(conflict(link, other.shown.as_deref()));
     }
     Ok(())
+}
+
+/// The refusal of a link to a host that a list does not permit (06 §4.4), naming the list.
+// 0026 §3 (A18)
+fn denied(link: &Sitelink, host: &str, by: RefusedBy, mode: HostMode) -> ApiError {
+    let why = match (by, mode) {
+        (RefusedBy::Farm, _) => format!("No wiki of this farm may link to {host}."),
+        (RefusedBy::Wiki, HostMode::Allow) => {
+            format!("This wiki does not permit sitelinks to {host}.")
+        }
+        (RefusedBy::Wiki, HostMode::Deny) => {
+            format!("This wiki permits sitelinks to listed hosts only, and {host} is not one.")
+        }
+    };
+    ApiError::new("ts-sitelink-denied", why).with(
+        "denied",
+        json!({"host": host, "site": link.site, "title": link.title, "list": by.setting()}),
+    )
 }
 
 /// The refusal of a link to a page that another item has. An item the caller may not read
@@ -469,7 +505,8 @@ impl Asked {
 }
 
 /// The item that has each page, as the caller is shown it: `None` where none has it or the
-/// caller may read none that does.
+/// caller may read none that does, and for a page on a host no item here may link to (06
+/// §4.4).
 pub(crate) async fn items_of(
     ctx: &Ctx,
     asked: &[Asked],
@@ -478,6 +515,12 @@ pub(crate) async fn items_of(
     let mut all: Vec<ValueKey> = keys.iter().flatten().cloned().collect();
     all.sort();
     all.dedup();
+    let lists = ctx
+        .reader()
+        .link_hosts(&ctx.tenant.slug)
+        .await
+        .map_err(ApiError::internal)?;
+    all.retain(|k| lists.refuses(&host_of_key(k)).is_none());
     let found = found(ctx, &all).await?;
     Ok(keys
         .iter()

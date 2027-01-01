@@ -233,8 +233,71 @@ pub async fn mapped_alias<C: Partitions>(
     .transpose()
 }
 
-/// Reads an entity's current state on a tenant: `None` when no graph holds it.
+/// Reads an entity's current state on a tenant: `None` when no graph holds it. A link to a
+/// host the tenant's lists refuse is not in it (06 §4.4).
 pub async fn current<C: Partitions>(
+    client: &C,
+    order: &EntityProjection,
+    tenant: &str,
+    id: &EntityId,
+) -> Result<Option<Current>, String> {
+    let mut found = held(client, order, tenant, id).await?;
+    if let Some(c) = &mut found {
+        permitted(client, tenant, &mut c.resolved.entity).await?;
+    }
+    Ok(found)
+}
+
+/// Takes out of `entity`, read on `tenant`, the links to a host the tenant's lists refuse
+/// (06 §4.4): the last step of every read of an entity, after whatever cache it came from.
+///
+/// # Errors
+///
+/// The database's.
+// 0026 §3 (A18)
+pub async fn permitted<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    entity: &mut scatter_wikibase_model::entity::Entity,
+) -> Result<(), String> {
+    if !entity.sitelinks.is_empty() {
+        let lists = client.link_hosts(tenant).await?;
+        crate::link_hosts::take_refused(entity, &lists);
+    }
+    Ok(())
+}
+
+/// [`current`], as an edit starts from: with the local graph's own links to a host the lists
+/// refuse, which no reader is shown, so that an edit of something else keeps them and one
+/// that leaves them out takes them away.
+pub async fn for_edit<C: Partitions>(
+    client: &C,
+    order: &EntityProjection,
+    tenant: &str,
+    id: &EntityId,
+) -> Result<Option<Current>, String> {
+    let mut found = held(client, order, tenant, id).await?;
+    if let Some(c) = &mut found
+        && !c.resolved.entity.sitelinks.is_empty()
+    {
+        let lists = client.link_hosts(tenant).await?;
+        let refused = crate::link_hosts::take_refused(&mut c.resolved.entity, &lists);
+        let local = |site: &String| {
+            let from = c
+                .contributions
+                .iter()
+                .find(|x| x.entity.sitelinks.contains_key(site));
+            from.is_some_and(|x| x.graph == "local")
+        };
+        let kept: Vec<_> = refused.into_iter().filter(|(s, _)| local(s)).collect();
+        c.resolved.entity.sitelinks.extend(kept);
+    }
+    Ok(found)
+}
+
+/// [`current`], before the tenant's lists of hosts are applied ([`permitted`]): what a cache
+/// keeps, so that a change of a list makes nothing in it wrong.
+pub async fn held<C: Partitions>(
     client: &C,
     order: &EntityProjection,
     tenant: &str,

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2027-01-01 (A52)
+- **Updated:** 2027-01-01 (A53)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -582,5 +582,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2027-01-01; unconfirmed
 - **Change:** extends §4.4, §6
 - **Summary:** `Special:SitelinkConflicts` is a report in the `identity` group: each mirrored item whose link to a page is not shown because an item of the tenant's links to that page, with the local item and the URL. 06 §4.5 asked for the dropped links to be listed beside the corrections, and `Special:Corrections` lists what a tenant asserted, which these are not. It is a live query over the tenant's own links, in the public form of every report, and its value is a URL, a measure the reports had not had. Decided with 0026 A16. Chapter text: 21 §2.4, §3.2.
+
+Replaced text: none.
+
+### A53. A report lists the sitelinks the lists of hosts hide
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the lists of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §4.4, §6
+- **Summary:** `Special:DeniedSitelinks` is a report in the `identity` group: each link of the tenant's own whose host the farm's list or the tenant's refuses, with the item and the URL. 06 §4.4 asked for the links a list change strands to be listed beside the corrections, and `Special:Corrections` is not built and lists what a tenant asserted against a mirror. It is a live query, as `Special:SitelinkConflicts` is (A52), so it follows the lists at once. Decided with 0026 A18. Chapter text: 21 §2.4, §3.2.
 
 Replaced text: none.

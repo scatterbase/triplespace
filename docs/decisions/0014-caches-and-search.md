@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-29 (A52)
+- **Updated:** 2027-01-01 (A53)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -520,3 +520,12 @@ Replaced text: 03 §12.4.
 - **Summary:** An erasure moves the tenant's L0 epoch in its own unit of work, and a mirror's takedown every tenant's, where A39 had only an ACL record and a reset move it. What L0 holds under the epoch says nothing an erasure takes. Two other things name the epoch, and both could answer with what was erased: the version `ETag` of A40, which a process answered `304` for five seconds after an erasure, from the versions it held; and the L1 keys of values that hold more than their key names, to which the suggestion lists now belong (0119 A16, A17). An erasure in a partition no export reads (a login, a sign-in method) moves nothing, as it moves no export epoch (0126 A30). The cost is that the tenant's ACLs and sets are read again, its kept threads, listings and suggestions are made again, and each `ETag` of its entities is answered in full once; an erasure is rare. The epoch's row is written after the rows of the erased subjects, the order in which an ACL's record writes the same rows. The column, its backup and its restore are as they were. Decided for 0126 Q10 and Q17 (0126 A55, A56). Chapter text: 03 §9.3, §9.6 step 1, §12.2.
 
 Replaced text: 03 §12.2.
+
+### A53. A change of the lists of hosts moves the L0 epoch and queues the tenant's tag
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the lists of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §5, §10
+- **Summary:** A change of the hosts an item may link to (0026 §3) is a setting that changes what every answer about an entity says, and no record names the entities. Each tenant whose lists changed has its L0 epoch moved, which the version `ETag`s hash and under which the lists themselves are held, and its tag queued with a new reason, `setting`. Every public answer of the tenant leaves the proxies, and is fetched again when next asked for; the other choice was to queue a tag for each entity that links to the host, which may be millions. A change of the farm's list does this to every tenant. L1 keeps an entity before the lists are applied, so nothing in it is dropped. Chapter text: 03 §9.6, §12.2.
+
+Replaced text: none.

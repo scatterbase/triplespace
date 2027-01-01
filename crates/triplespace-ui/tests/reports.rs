@@ -74,6 +74,11 @@ fn querypage(q: &str) -> Value {
             state("index", "url", 0),
             false,
         ),
+        "DeniedSitelinks" => (
+            json!([{"value": "https://spam.example/page", "ns": 120, "title": "Item:Q5"}]),
+            state("index", "url", 0),
+            false,
+        ),
         _ => (json!([]), state("projection", "none", 0), false),
     };
     let mut v = json!({"query": {"querypage": {"name": page, "results": results, "ts-state": st}}});
@@ -258,6 +263,12 @@ async fn redirects_times_and_properties() {
         html.contains(
             ">Item:WDQ64</a> \u{2192} <a href=\"/wiki/Item:Q5\">Item:Q5</a> (https://en.wikipedia.org/wiki/Berlin)"
         ),
+        "{html}"
+    );
+    // 06 §4.4; 0026 §3: the item, and the page on a host that is refused.
+    let (_, html) = get_from(&api(ALL), "/wiki/Special:DeniedSitelinks").await;
+    assert!(
+        html.contains(">Item:Q5</a> (https://spam.example/page)"),
         "{html}"
     );
 }

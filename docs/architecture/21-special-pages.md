@@ -212,6 +212,7 @@ The columns `len`, `latest_at`, `revisions` and `random` of `view.page` and `las
 | `ConstraintReport` | `view.constraint_violation` ([0031](../decisions/0031-property-constraints.md) §5) |
 | `Corrections`, `IdentityConflicts` | `view.correction`; `view.link` (§3.2) |
 | `SitelinkConflicts` | `view.sitelink`: the tenant's links by URL, against the mirrored ones (§3.2) |
+| `DeniedSitelinks` | `view.sitelink`: the tenant's links whose host a list refuses (§3.2) |
 | `Random`, `RandomInCategory`, `RandomRootpage` | `view.page.random`, as MediaWiki's `page_random` |
 | `ListRedirects`, `BrokenRedirects`, `DoubleRedirects`, `RandomRedirect` | `view.redirect` joined to `view.page` ([0051](../decisions/0051-page-redirects.md) §6) |
 | `PagesWithProp` | `view.page_prop` ([0055](../decisions/0055-templatestyles-templatedata-and-page-properties.md) §6) |
@@ -287,7 +288,7 @@ The forms are `NewItem`, `NewProperty`, `SetLabel`, `SetDescription`, `SetAliase
 
 ### 3.2 Identity and correction pages
 
-*Sources: [0047](../decisions/0047-special-pages.md) §6, A52; [0026](../decisions/0026-sitelinks.md) §4.*
+*Sources: [0047](../decisions/0047-special-pages.md) §6, A52, A53; [0026](../decisions/0026-sitelinks.md) §3, §4.*
 
 Three pages give addresses to things 0002 and 0004 already describe, a fourth lists the sitelinks a local one hides, and a fifth lists proposals:
 
@@ -303,6 +304,9 @@ Three pages give addresses to things 0002 and 0004 already describe, a fourth li
   - Each row names the mirrored item, the local item that has the page, and the page's URL, in the order of the URLs. It is live, over the tenant's own links.
   - It is a report like any other (§2): `list=querypage` and `GET /reports/SitelinkConflicts` serve it in its public form, so a row with a hidden item on either side is not listed (§2.5). A link that lost to another mirror's is not on it, since no record of the tenant's made it so.
   - An editor settles a row by merging or linking the two items, by taking the local link away, or upstream.
+- **`Special:DeniedSitelinks`** lists the tenant's own sitelinks that are not shown because the farm's list or the tenant's refuses their host ([06](06-statements-and-properties.md) §4.4; [0026](../decisions/0026-sitelinks.md) A18).
+  - Each row names the item and the page's URL, in the order of the URLs. It is live, and follows the lists from the moment they change. It is a report like any other (§2), so a row whose item the reader may not see is not listed (§2.5).
+  - An editor settles a row by taking the link away, or whoever keeps the list by permitting the host. A mirror's links are not on it, since no edit of the tenant's can remove them.
 - **`Special:Proposals`** lists the tenant's proposals by state, destination wiki and proposer ([0067](../decisions/0067-proposals.md) §7).
 
 All five are in the `identity` group of `Special:SpecialPages`.

@@ -14,6 +14,7 @@ use scatter_wikibase_changeset::Operation;
 use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_ids::TriplespaceId as _;
 use scatter_wikibase_model::id::EntityId;
+use scatter_wikibase_resolve::hosts::HostLists;
 
 /// The change-set payload type.
 pub const PAYLOAD_CHANGESET: &str = "scatter:v0/changeset";
@@ -186,6 +187,18 @@ pub trait Partitions: PgClient {
         Self: Sized,
     {
         crate::acl_read::members_by_set(self, tenant, sets)
+    }
+
+    /// The lists that say which hosts an item of the tenant may link to
+    /// ([`crate::link_hosts::of`]): what every read of an entity with a sitelink asks.
+    fn link_hosts(
+        &self,
+        tenant: &str,
+    ) -> impl Future<Output = Result<Arc<HostLists>, String>> + Send
+    where
+        Self: Sized,
+    {
+        async move { Ok(Arc::new(crate::link_hosts::of(self, tenant).await?)) }
     }
 
     /// The tenant's L0 epoch as this reader holds it ([`l0_epoch`]): read once and kept

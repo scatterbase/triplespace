@@ -3,6 +3,7 @@
 //! item by `sites` and `titles`, and a page is on one item, a mirror's items included.
 //! Needs `TRIPLESPACE_TEST_DATABASE_URL`; vacuous without it.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use axum::Router;
@@ -82,7 +83,8 @@ async fn setup(name: &str) -> Option<(String, PathBuf)> {
     Some((database, key_file))
 }
 
-async fn site(database: &str, key_file: &std::path::Path) -> Router {
+/// The site's server; `cached` gives it the shared cache, where the test has one.
+async fn site(database: &str, key_file: &std::path::Path, cached: bool) -> Router {
     let farm = triplespace_cli::common::farm_at(database).await.unwrap();
     let signing = triplespace_cli::common::signing_key(key_file).unwrap();
     let app = App::new(
@@ -99,6 +101,20 @@ async fn site(database: &str, key_file: &std::path::Path) -> Router {
         },
     )
     .unwrap();
+    if cached && let Ok(url) = std::env::var("TRIPLESPACE_TEST_VALKEY_URL") {
+        let l1 = triplespace_cache::L1::new(&triplespace_cache::settings::Checked {
+            url,
+            password: None,
+            ca: None,
+            timeout: triplespace_cache::settings::DEFAULT_TIMEOUT,
+            failures: vec![],
+        })
+        .unwrap();
+        assert!(l1.probe().await, "the test Valkey answers");
+        let client = triplespace_cli::common::connect(database).await.unwrap();
+        l1.set_epoch(triplespace_cache::epoch::read(&client).await.unwrap());
+        assert!(app.set_l1(l1));
+    }
     let api = router_with(app, triplespace_api_rest::routes());
     api.clone()
         .fallback_service(triplespace_ui::router(triplespace_client::Client::new(
@@ -221,6 +237,11 @@ async fn drain(database: &str) {
 }
 
 async fn sync_dump(database: &str, entities: &[Value], version: &str) {
+    sync_with(database, entities, version, false).await;
+}
+
+/// A sync; `keep_stream` has it fill the update stream as it goes (02 §6).
+async fn sync_with(database: &str, entities: &[Value], version: &str, keep_stream: bool) {
     let dump =
         std::env::temp_dir().join(format!("tssitelinks-{}-{version}.json", std::process::id()));
     let lines: Vec<String> = entities.iter().map(Value::to_string).collect();
@@ -240,7 +261,7 @@ async fn sync_dump(database: &str, entities: &[Value], version: &str) {
         no_bootstrap: true,
         writers: 1,
         no_gap_check: true,
-        keep_stream: false,
+        keep_stream,
         subsidiary: None,
     })
     .await
@@ -334,6 +355,39 @@ impl Browser {
     }
 }
 
+impl Browser {
+    /// `PATCH /settings` of the wiki, or of the instance.
+    async fn set(&mut self, scope: &str, settings: &Value) -> Got {
+        let at = format!("/w/rest.php/triplespace/v0/settings?scope={scope}");
+        let token = self.api("action=query&meta=tokens").await["query"]["tokens"]["csrftoken"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let now: Value = serde_json::from_str(&self.get(&at).await.body).unwrap();
+        let body = json!({"set": settings, "base": now["base"], "token": token}).to_string();
+        self.send("PATCH", &at, Some(("application/json".into(), body.into())))
+            .await
+    }
+
+    async fn sets(&mut self, scope: &str, settings: &Value) {
+        let g = self.set(scope, settings).await;
+        assert_eq!(g.status, StatusCode::OK, "{settings}: {}", g.body);
+    }
+
+    /// The sites an entity is shown to have links to.
+    async fn linked(&mut self, id: &str) -> Vec<String> {
+        let r = self
+            .api(&format!("action=wbgetentities&props=sitelinks&ids={id}"))
+            .await;
+        let links = r["entities"][id]["sitelinks"].as_object();
+        links
+            .unwrap_or_else(|| panic!("{r}"))
+            .keys()
+            .cloned()
+            .collect()
+    }
+}
+
 fn link(site: &str, title: &str) -> Value {
     json!({"site": site, "title": title, "badges": []})
 }
@@ -369,6 +423,10 @@ struct Wiki {
 }
 
 async fn wiki(name: &str) -> Option<Wiki> {
+    wiki_with(name, false).await
+}
+
+async fn wiki_with(name: &str, cached: bool) -> Option<Wiki> {
     let Some((database, key_file)) = setup(name).await else {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
         return None;
@@ -386,7 +444,7 @@ async fn wiki(name: &str) -> Option<Wiki> {
         "one",
     )
     .await;
-    let router = site(&database, &key_file).await;
+    let router = site(&database, &key_file, cached).await;
     let (db, conn) = database
         .parse::<Config>()
         .unwrap()
@@ -1197,4 +1255,351 @@ async fn a_bulk_job_takes_no_page_from_another_item() {
             "{site}:{title}"
         );
     }
+}
+
+/// The rows of a report, as an anonymous reader is given them: each item and URL.
+async fn report(c: &mut Browser, name: &str) -> Vec<(String, String)> {
+    let r = c
+        .api(&format!("action=query&list=querypage&qppage={name}"))
+        .await;
+    let rows = r["query"]["querypage"]["results"].as_array();
+    let text = |v: &Value| v.as_str().unwrap().to_string();
+    rows.unwrap_or_else(|| panic!("{r}"))
+        .iter()
+        .map(|r| (text(&r["title"]), text(&r["value"])))
+        .collect()
+}
+
+// 06 §4.4; 0026 §3 (A18): the farm's blocklist and the wiki's list with its mode decide
+// which hosts an item may link to, and what a reader is shown of the links there are, with
+// the shared cache and without it.
+#[tokio::test]
+async fn the_lists_of_hosts_decide_what_is_linked() {
+    lists_decide(false).await;
+}
+
+#[tokio::test]
+async fn the_lists_of_hosts_hold_over_the_shared_cache() {
+    lists_decide(true).await;
+}
+
+#[allow(clippy::too_many_lines)]
+async fn lists_decide(cached: bool) {
+    let Some(mut w) = wiki_with(DB, cached).await else {
+        return;
+    };
+    let owner = &mut w.owner;
+    let item = owner
+        .new_item(&json!({
+            "labels": {"en": {"language": "en", "value": "Skull"}},
+            "sitelinks": {
+                "frwiki": link("frwiki", "Crâne"),
+                "www.museum.example": link("www.museum.example", "/7"),
+            },
+        }))
+        .await;
+    assert_eq!(owner.linked(&item).await, ["frwiki", "www.museum.example"]);
+    let data = format!("/wiki/Special:EntityData/{item}.json");
+    assert!(w.anon.get(&data).await.body.contains("www.museum.example"));
+
+    // An entry is a domain in its key form, and the farm's list is the farm's to set.
+    for bad in ["Museum.example", "https://museum.example/", "*.example", ""] {
+        let g = owner
+            .set("tenant", &json!({"sitelinks.hosts": [bad]}))
+            .await;
+        assert_eq!(g.status, StatusCode::BAD_REQUEST, "{bad}: {}", g.body);
+        assert!(g.body.contains("ts-invalid-setting"), "{bad}: {}", g.body);
+    }
+    let g = owner
+        .set("tenant", &json!({"sitelinks.denied_hosts": ["a.example"]}))
+        .await;
+    assert!(!g.status.is_success(), "{}", g.body);
+
+    // A blocklist. It covers the hosts beneath its entry, and holds from the next read.
+    owner
+        .sets("tenant", &json!({"sitelinks.hosts": ["museum.example"]}))
+        .await;
+    assert_eq!(owner.linked(&item).await, ["frwiki"]);
+    assert_eq!(w.anon.linked(&item).await, ["frwiki"]);
+    assert!(!w.anon.get(&data).await.body.contains("www.museum.example"));
+    assert_eq!(owner.item_at("www.museum.example", "/7").await, None);
+    let url = "https://www.museum.example/7";
+    let listed = [(format!("Item:{item}"), url.to_string())];
+    assert_eq!(report(&mut w.anon, "DeniedSitelinks").await, listed);
+    let page = w.anon.get("/wiki/Special:DeniedSitelinks").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains(url), "{}", page.body);
+
+    // A new link to such a host is refused, naming the list, and so is a changed one.
+    let to = |id: &str, site: &str, title: &str| {
+        [
+            ("id", id.to_string()),
+            ("linksite", site.to_string()),
+            ("linktitle", title.to_string()),
+        ]
+    };
+    for (site, title) in [("museum.example", "/8"), ("www.museum.example", "/8")] {
+        let fields = to(&item, site, title);
+        let fields: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, &**v)).collect();
+        let r = owner.write("wbsetsitelink", &fields).await;
+        assert_eq!(code(&r), "ts-sitelink-denied", "{r}");
+        assert_eq!(r["error"]["denied"]["host"], site, "{r}");
+        assert_eq!(r["error"]["denied"]["list"], "sitelinks.hosts", "{r}");
+    }
+    let r = owner
+        .write(
+            "wbeditentity",
+            &[
+                ("new", "item"),
+                (
+                    "data",
+                    &json!({"sitelinks": {"x": {"url": "https://a.museum.example/1"}}}).to_string(),
+                ),
+            ],
+        )
+        .await;
+    assert!(r.get("error").is_some(), "{r}");
+
+    // An edit of something else keeps the link that is not shown.
+    let r = owner
+        .write(
+            "wbsetlabel",
+            &[("id", &item), ("language", "fr"), ("value", "Crâne")],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    owner.sets("tenant", &json!({"sitelinks.hosts": []})).await;
+    assert_eq!(owner.linked(&item).await, ["frwiki", "www.museum.example"]);
+    assert_eq!(report(&mut w.anon, "DeniedSitelinks").await, []);
+
+    // A mirror's links are hidden too, with nothing written for them.
+    let wide = json!({"sitelinks.hosts": ["wikipedia.org"]});
+    owner.sets("tenant", &wide).await;
+    assert_eq!(owner.linked("WDQ42").await, Vec::<String>::new());
+    assert_eq!(owner.item_at("enwiki", "Douglas Adams").await, None);
+    let own = "SELECT count(*) FROM view.entity WHERE tenant <> '' AND id = 'WDQ42'";
+    let rows: i64 = w.db.query_one(own, &[]).await.unwrap().get(0);
+    assert_eq!(rows, 0);
+
+    // An allowlist: nothing but what is on it.
+    owner
+        .sets(
+            "tenant",
+            &json!({"sitelinks.mode": "deny", "sitelinks.hosts": ["en.wikipedia.org"]}),
+        )
+        .await;
+    assert_eq!(owner.linked("WDQ42").await, ["enwiki"]);
+    assert_eq!(owner.linked(&item).await, Vec::<String>::new());
+    assert_eq!(report(&mut w.anon, "DeniedSitelinks").await.len(), 2);
+    let r = owner
+        .write(
+            "wbsetsitelink",
+            &[
+                ("id", &item),
+                ("linksite", "dewiki"),
+                ("linktitle", "Schädel"),
+            ],
+        )
+        .await;
+    assert_eq!(code(&r), "ts-sitelink-denied", "{r}");
+
+    // The farm's list is over every wiki's, whatever its mode says.
+    let farm = json!({"sitelinks.denied_hosts": ["en.wikipedia.org"]});
+    owner.sets("instance", &farm).await;
+    assert_eq!(owner.linked("WDQ42").await, Vec::<String>::new());
+    let r = owner
+        .write(
+            "wbsetsitelink",
+            &[
+                ("id", &item),
+                ("linksite", "enwiki"),
+                ("linktitle", "Skull"),
+            ],
+        )
+        .await;
+    assert_eq!(code(&r), "ts-sitelink-denied", "{r}");
+    assert_eq!(
+        r["error"]["denied"]["list"], "sitelinks.denied_hosts",
+        "{r}"
+    );
+    owner
+        .sets("instance", &json!({"sitelinks.denied_hosts": []}))
+        .await;
+    assert_eq!(owner.linked("WDQ42").await, ["enwiki"]);
+
+    // An editor takes a link away that is not shown: one by its site, all by a clear.
+    let r = owner
+        .write(
+            "wbsetsitelink",
+            &[
+                ("id", &item),
+                ("linksite", "www.museum.example"),
+                ("linktitle", ""),
+            ],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    assert_eq!(
+        report(&mut w.anon, "DeniedSitelinks").await,
+        [(
+            format!("Item:{item}"),
+            "https://fr.wikipedia.org/wiki/Cr%C3%A2ne".to_string()
+        )]
+    );
+    let r = owner
+        .write(
+            "wbeditentity",
+            &[("id", &item), ("clear", "1"), ("data", "{}")],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    assert_eq!(report(&mut w.anon, "DeniedSitelinks").await, []);
+    owner
+        .sets(
+            "tenant",
+            &json!({"sitelinks.mode": "allow", "sitelinks.hosts": []}),
+        )
+        .await;
+    assert_eq!(owner.linked(&item).await, Vec::<String>::new());
+    assert_eq!(owner.linked("WDQ42").await, ["dewiki", "enwiki"]);
+    common::rebuilds_alike(&w.database, TENANT).await;
+}
+
+/// The resolved view in the newest of a wiki's dumps: the cursor, and the lines without the
+/// dump's own header node.
+async fn dumped(
+    database: &str,
+    dir: &std::path::Path,
+) -> (triplespace_rdf::updates::Cursor, BTreeSet<String>) {
+    use std::io::Read as _;
+    // A dump is named by its second.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    triplespace_cli::dump::run(triplespace_cli::dump::Dump {
+        database: database.into(),
+        replica: None,
+        tenant: TENANT.into(),
+        dir: dir.to_path_buf(),
+        keep: Some(5),
+    })
+    .await
+    .unwrap();
+    let of_wiki = std::fs::read_dir(dir.join(TENANT)).unwrap();
+    let newest = of_wiki
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.join("manifest.json").exists())
+        .max()
+        .expect("a dump");
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(newest.join("manifest.json")).unwrap()).unwrap();
+    let mut text = String::new();
+    let file = std::fs::File::open(newest.join("wikibase-skolem.nt.gz")).unwrap();
+    flate2::read::GzDecoder::new(file)
+        .read_to_string(&mut text)
+        .unwrap();
+    let lines = text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.starts_with("<http://wikiba.se/ontology#Dump>"));
+    let cursor = manifest["cursor"].as_str().expect("a stamped dump");
+    (
+        triplespace_rdf::updates::Cursor::parse(cursor).unwrap(),
+        lines.map(str::to_string).collect(),
+    )
+}
+
+// 06 §4.4; 02 §6.4; 0026 §3 (A18): a dump and the stream say the same under the lists. The
+// wiki's own is applied to the deltas every wiki shares, a change of it begins the stream
+// again, and a change of the farm's is told in the stream.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn the_update_stream_follows_the_lists() {
+    use triplespace_rdf::updates;
+    let Some(mut w) = wiki(DB).await else { return };
+    let dumps = std::env::temp_dir().join(format!("tssitelinks-dumps-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dumps);
+    let o = &mut w.owner;
+    o.sets("tenant", &json!({"updates.enabled": true})).await;
+    updates::reconcile(&w.db).await.unwrap();
+    drain(&w.database).await;
+    let head = async |db: &tokio_postgres::Client| {
+        updates::head(db, TENANT)
+            .await
+            .unwrap()
+            .map(|h| h.cursor.epoch)
+    };
+    assert_eq!(head(&w.db).await, Some(1));
+    let german = json!({"sitelinks.hosts": ["de.wikipedia.org"]});
+    o.sets("tenant", &german).await;
+    assert_eq!(
+        head(&w.db).await,
+        None,
+        "not served until it is filled again"
+    );
+    drain(&w.database).await;
+    assert_eq!(head(&w.db).await, Some(2));
+
+    let (from, mut store) = dumped(&w.database, &dumps).await;
+    let says = |store: &BTreeSet<String>, text: &str| store.iter().any(|l| l.contains(text));
+    assert!(says(
+        &store,
+        "<https://en.wikipedia.org/wiki/Douglas_Adams>"
+    ));
+    assert!(!says(&store, "de.wikipedia.org"));
+    assert!(!says(&store, "ontology#sitelinks>"));
+
+    // A sync moves one link, adds others and brings an item; the wiki writes one of its own;
+    // then the farm refuses a host, which both the mirror's items and the wiki's link to.
+    sync_with(
+        &w.database,
+        &[
+            mirrored(
+                "Q42",
+                &json!({"enwiki": link("enwiki", "Douglas Adams"),
+                    "frwiki": link("frwiki", "Douglas Adams"),
+                    "dewiki": link("dewiki", "DNA")}),
+            ),
+            mirrored(
+                "Q64",
+                &json!({"enwiki": {"site": "enwiki", "title": "Berlin", "badges": ["Q17437796"]},
+                    "dewiki": {"site": "dewiki", "title": "Berlin", "badges": ["Q17437796"]}}),
+            ),
+            mirrored("Q405", &json!({"dewiki": link("dewiki", "Mond")})),
+        ],
+        "two",
+        true,
+    )
+    .await;
+    let own = o
+        .new_item(&json!({"sitelinks": {"frwiki": link("frwiki", "Lune"),
+            "enwiki": link("enwiki", "Moon")}}))
+        .await;
+    drain(&w.database).await;
+    let farm = json!({"sitelinks.denied_hosts": ["fr.wikipedia.org"]});
+    o.sets("instance", &farm).await;
+    drain(&w.database).await;
+    assert_eq!(
+        head(&w.db).await,
+        Some(2),
+        "the farm's list begins no epoch"
+    );
+
+    let base = format!("https://{HOST}/");
+    let events = updates::events(&w.db, TENANT, &base, &["resolved".into()], from.seq, 1000)
+        .await
+        .unwrap();
+    for (_, delta) in events.iter().flat_map(|e| &e.parts) {
+        for l in &delta.deleted {
+            store.remove(l);
+        }
+        store.extend(delta.inserted.iter().cloned());
+    }
+    let (_, want) = dumped(&w.database, &dumps).await;
+    let missing: Vec<_> = want.difference(&store).collect();
+    let extra: Vec<_> = store.difference(&want).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:#?}; extra {extra:#?}"
+    );
+    assert!(says(&want, "<https://en.wikipedia.org/wiki/Moon>"), "{own}");
+    assert!(!says(&want, "de.wikipedia.org") && !says(&want, "fr.wikipedia.org"));
+    let _ = std::fs::remove_dir_all(&dumps);
 }

@@ -211,6 +211,21 @@ pub async fn composed_in<R: Partitions>(
     tenant: &str,
     id: &EntityId,
 ) -> Result<Option<Composed>, String> {
+    let mut found = kept_in(app, db, reader, tenant, id).await?;
+    if let Some(c) = &mut found {
+        triplespace_projections::read::permitted(reader, tenant, &mut c.entity).await?;
+    }
+    Ok(found)
+}
+
+/// [`composed_in`], before the tenant's lists of hosts are applied.
+async fn kept_in<R: Partitions>(
+    app: &App,
+    db: &tokio_postgres::Client,
+    reader: &R,
+    tenant: &str,
+    id: &EntityId,
+) -> Result<Option<Composed>, String> {
     let l1 = app.l1();
     if !l1.configured() {
         return compose(app, reader, tenant, id).await;
@@ -235,8 +250,9 @@ pub async fn composed_in<R: Partitions>(
     .await
 }
 
-/// The entity composed from the graphs under `view`: the reader's tenant, or `""` for the
-/// shared view.
+/// The entity composed from the graphs under `view`, the reader's tenant or `""` for the
+/// shared view, before the tenant's lists of hosts are applied: an entry is kept for every
+/// tenant that reads the shared row, and outlives a change of a list (06 §4.4).
 async fn compose<R: Partitions>(
     app: &App,
     reader: &R,
@@ -244,7 +260,7 @@ async fn compose<R: Partitions>(
     id: &EntityId,
 ) -> Result<Option<Composed>, String> {
     Ok(
-        triplespace_projections::read::current(reader, app.order(), view, id)
+        triplespace_projections::read::held(reader, app.order(), view, id)
             .await?
             .as_ref()
             .map(Composed::of),

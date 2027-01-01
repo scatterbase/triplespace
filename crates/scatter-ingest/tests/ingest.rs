@@ -976,6 +976,53 @@ fn a_batch_gives_no_item_another_items_page() {
     });
 }
 
+// 06 §4.4; 0026 §3 (A18): a line that links an item to a host that is not permitted is
+// rejected, naming the list, and an atomic batch fails with it.
+#[test]
+fn a_bulk_line_with_a_denied_host_is_rejected() {
+    let text = |atomic: bool| {
+        let to = |host: &str| json!({host: {"title": "/x"}});
+        [
+            json!({"job": {"source": "bulk/test", "graph": "local", "atomic": atomic}}),
+            json!({"op": "add", "id": "Q5", "sitelinks": to("museum.example")}),
+            json!({"op": "add", "id": "Q5", "sitelinks": to("library.example")}),
+        ]
+        .map(|l| l.to_string() + "\n")
+        .concat()
+    };
+    let run = |text: String| async move {
+        let (store, pipeline) = setup();
+        seed_known(&store, &pipeline).await;
+        let list = "sitelinks.hosts".to_string();
+        store
+            .state()
+            .denied_hosts
+            .insert("museum.example".into(), list);
+        run_batch(
+            &store,
+            &pipeline,
+            TENANT,
+            Attestation::by("librarybase:2"),
+            &text,
+            &ProviderOrder::default(),
+            registry(),
+            NOW,
+        )
+        .await
+        .map_err(|e| e.to_string())
+    };
+    pollster::block_on(async {
+        let out = run(text(false)).await.unwrap();
+        assert_eq!(out.rejects.len(), 1, "{:?}", out.rejects);
+        assert_eq!(out.rejects[0].line, 2);
+        for says in ["museum.example", "`sitelinks.hosts`", "ts-sitelink-denied"] {
+            assert!(out.rejects[0].reason.contains(says), "{:?}", out.rejects);
+        }
+        let e = run(text(true)).await.unwrap_err();
+        assert!(e.contains("ts-sitelink-denied"), "{e}");
+    });
+}
+
 #[test]
 fn an_atomic_batch_fails_as_a_whole() {
     pollster::block_on(async {

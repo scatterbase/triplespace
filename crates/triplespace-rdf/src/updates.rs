@@ -43,8 +43,10 @@ use scatter_keyed::KeyedRegistry;
 use scatter_log_postgres::PgClient;
 use scatter_projection::{Backend, BoxFuture, Consumer};
 use scatter_providers::Registry;
+use scatter_vocab::wikibase;
 use scatter_wikibase_ids::TriplespaceIris;
 use scatter_wikibase_ids::rdf::upstream_nodes;
+use scatter_wikibase_model::sites::host_and_path;
 use scatter_wikibase_model::{EntityId, Hasher, PageInfo};
 use scatter_wikibase_rdf::{
     Delta, GraphDelta, IriScheme, Namespaces, Produce, Renderer, canonical_lines, diff,
@@ -55,6 +57,7 @@ use triplespace_projections::backend::PgCx;
 use triplespace_projections::common::Partitions;
 use triplespace_projections::entities::EntityProjection;
 use triplespace_projections::entity_sources::registry_for;
+use triplespace_projections::link_hosts::{self, HostLists};
 use triplespace_projections::rdf_work::{CONSUMER, Change};
 use triplespace_projections::read::{self, add_derived_terms, iso8601};
 
@@ -109,6 +112,43 @@ pub fn for_tenant(lines: &[String], base: &str) -> Vec<String> {
     out
 }
 
+/// Takes out of a delta what a tenant with a list of hosts of its own is not shown (06
+/// §4.4): every line about a page on a host `lists` refuses, and the count of an entity's
+/// links. What the stream stores has the farm's blocklist applied and no tenant's list, since
+/// one delta of a shared entity is every tenant's, so the count in it is not the tenant's;
+/// the tenant's dump leaves it out as well.
+///
+/// A page is known by its type, which comes and goes with it, or by what is said of nothing
+/// else: its badges, its language and its site.
+// 0026 §3 (A18)
+fn take_refused(delta: &mut Delta, lists: &HostLists) {
+    if !lists.has_own() {
+        return;
+    }
+    let refused = |iri: &str| lists.refuses(host_and_path(iri).0).is_some();
+    let pages: BTreeSet<String> = delta
+        .deleted
+        .iter()
+        .chain(&delta.inserted)
+        .filter_map(|l| terms(l))
+        .filter(|(_, p, o)| match *p {
+            TYPE => *o == Some(ARTICLE),
+            IN_LANGUAGE | PART_OF => true,
+            p => [wikibase::BADGE, wikibase::WIKI_GROUP]
+                .iter()
+                .any(|v| v.as_str() == p),
+        })
+        .map(|(s, _, _)| s)
+        .filter(|s| refused(s))
+        .map(str::to_string)
+        .collect();
+    let shown = |l: &String| {
+        terms(l).is_none_or(|(s, p, _)| p != wikibase::SITELINKS.as_str() && !pages.contains(s))
+    };
+    delta.deleted.retain(shown);
+    delta.inserted.retain(shown);
+}
+
 /// The reference or value node a line is about, if its subject is one: an IRI ending
 /// `/reference/{hash}` or `/value/{hash}`, under the instance's base or a provider's.
 fn shared_node(line: &str) -> Option<&str> {
@@ -120,6 +160,9 @@ fn shared_node(line: &str) -> Option<&str> {
 
 const ABOUT: &str = "http://schema.org/about";
 const PART_OF: &str = "http://schema.org/isPartOf";
+const IN_LANGUAGE: &str = "http://schema.org/inLanguage";
+const ARTICLE: &str = "http://schema.org/Article";
+const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
 /// The subject, predicate and object of an N-Triples line with an IRI subject; the object
 /// only where it is an IRI.
@@ -350,9 +393,12 @@ async fn render<C: Partitions + PgClient>(
         .await
         .map_err(e)?
         .and_then(|r| r.get::<_, Option<bool>>(0));
-    let Some(current) = read::current(cx, &ctx.order, &ctx.tenant, id).await? else {
+    // With the farm's blocklist applied and not the tenant's own list, which the stream is
+    // read through ([`take_refused`]).
+    let Some(mut current) = read::held(cx, &ctx.order, &ctx.tenant, id).await? else {
         return Ok(shown);
     };
+    read::permitted(cx, "", &mut current.resolved.entity).await?;
     shown.exists = true;
     let serving = current.contributions.first().map(|c| c.graph.clone());
     shown.provider = serving
@@ -1480,7 +1526,8 @@ impl Event {
 
 /// The events of a tenant's stream after `from`, oldest first: at most `limit` deltas,
 /// and always whole events (0032 §4). A shared delta is given under the
-/// tenant's `base`, and left out over the spans in which the tenant overlaid its entity.
+/// tenant's `base`, and left out over the spans in which the tenant overlaid its entity. No
+/// delta says anything of a page the tenant's own list of hosts refuses (06 §4.4).
 ///
 /// # Errors
 ///
@@ -1529,6 +1576,7 @@ pub async fn events<C: PgClient>(
             .map_err(e)?;
         rows.extend(more);
     }
+    let lists = link_hosts::of(client, tenant).await?;
     let mut out: Vec<Event> = Vec::new();
     for r in &rows {
         let row_tenant: String = r.get(1);
@@ -1542,10 +1590,14 @@ pub async fn events<C: PgClient>(
                 l
             }
         };
-        let delta = Delta {
+        let mut delta = Delta {
             deleted: side(6),
             inserted: side(7),
         };
+        // A source graph is given as it is (06 §4.4).
+        if r.get::<_, &str>(2) == "resolved" {
+            take_refused(&mut delta, &lists);
+        }
         let retracted = side(8);
         if out.last().is_none_or(|ev| ev.txn != txn) {
             out.push(Event {
@@ -1593,6 +1645,58 @@ mod tests {
         );
         // A literal that happens to hold the reserved base is not an IRI and stays.
         assert!(got[0].ends_with("\"https://tenant.invalid/\" ."));
+    }
+
+    // 06 §4.4; 0026 A18: a shared delta says nothing to a wiki of a page its own list
+    // refuses, and still names the entity, whose own IRI may be on a refused host.
+    #[test]
+    fn a_delta_leaves_out_what_the_list_refuses() {
+        const WD: &str = "<http://www.wikidata.org/entity/Q42>";
+        let all = |host: &str| {
+            let page = format!("<https://{host}/wiki/X>");
+            vec![
+                format!("{page} <{TYPE}> <{ARTICLE}> ."),
+                format!("{page} <{ABOUT}> {WD} ."),
+                format!("{page} <http://schema.org/name> \"X\"@en ."),
+                format!("{page} <{PART_OF}> <https://{host}/> ."),
+                format!(
+                    "<https://{host}/> <{}> \"wikipedia\" .",
+                    wikibase::WIKI_GROUP.as_str()
+                ),
+            ]
+        };
+        let entity = [
+            format!("<https://wiki.example/wiki/Special:EntityData/WDQ42> <{ABOUT}> {WD} ."),
+            format!("{WD} <http://schema.org/name> \"Douglas Adams\"@en ."),
+        ];
+        let count = format!("{WD} <{}> \"2\" .", wikibase::SITELINKS.as_str());
+        let badge = format!(
+            "<https://de.wikipedia.org/wiki/Y> <{}> <http://www.wikidata.org/entity/Q17437796> .",
+            wikibase::BADGE.as_str()
+        );
+        let inserted = [
+            &entity[..],
+            &all("en.wikipedia.org"),
+            &all("de.wikipedia.org"),
+            &[count],
+        ];
+        let given = Delta {
+            deleted: vec![badge],
+            inserted: inserted.concat(),
+        };
+        let only = vec!["en.wikipedia.org".to_string()];
+        let lists = HostLists::new(Vec::new(), link_hosts::HostMode::Deny, only);
+        let mut delta = given.clone();
+        take_refused(&mut delta, &lists);
+        assert!(delta.deleted.is_empty(), "{delta:?}");
+        assert_eq!(
+            delta.inserted,
+            [&entity[..], &all("en.wikipedia.org")].concat()
+        );
+        // With the farm's list alone the delta is as it was rendered.
+        let mut delta = given.clone();
+        take_refused(&mut delta, &lists.of_farm());
+        assert_eq!(delta.inserted, given.inserted);
     }
 
     // 0032 A17: reference and value nodes are told from every other subject.
