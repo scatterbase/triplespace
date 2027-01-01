@@ -556,6 +556,7 @@ pub async fn run_revert<C: GenericClient + Partitions>(
             left.contains(&target),
             reverts,
             job.id,
+            registry,
             now(),
         )
         .await
@@ -827,6 +828,7 @@ async fn inverse_of<C: GenericClient + Partitions>(
     left: bool,
     reverts: u64,
     revert_job: u64,
+    registry: &Registry,
     now: u64,
 ) -> Result<Inverse, IngestError> {
     if r.kind == "log" {
@@ -950,6 +952,16 @@ async fn inverse_of<C: GenericClient + Partitions>(
             };
             if ops.is_empty() {
                 return Ok(Inverse::Skip("nothing to take back".into()));
+            }
+            // As an edit that gave the entity the link would be refused (06 §4.2). The job's
+            // record keeps the reason, so it names neither the page nor the item.
+            if crate::sitelinks::taken(cx, tenant, registry, &key, &ops)
+                .await?
+                .is_some()
+            {
+                return Ok(Inverse::Skip(
+                    "a page it was linked to is another item's now".into(),
+                ));
             }
             Ok(Inverse::Operations(ops, latest_offset))
         }

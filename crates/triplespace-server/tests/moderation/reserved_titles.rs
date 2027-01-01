@@ -3,7 +3,8 @@
 //! that ACL stands in the log (03 §6.1; 0013 A131): a page that held the title before it was
 //! reserved, and was deleted or moved away, is replayed as it was written.
 
-use super::erasure::{a_thread, rebuilds_alike};
+use super::erasure::{a_thread, drain, rebuilds_alike};
+use super::imported_again::erase_page;
 use super::moves::{moderated, move_page, save};
 use super::waits::waiting;
 use super::*;
@@ -212,4 +213,58 @@ async fn a_title_taken_while_it_is_being_reserved_is_refused() {
     rebuilds_alike(&database).await;
     let r = reserve(&mut alice, &token, "Project:Contested", "create=sysop").await;
     assert_eq!(r["error"]["code"], "create-titleexists", "{r}");
+}
+
+/// 09 §4.8 (0023 A34); 01 §5.3: a page made at a reserved title and erased whole leaves the
+/// title free, and a rebuild leaves it so, though the ACL that reserved it stands in the
+/// log. A page made there since, or at the title the erased one had moved away from, is
+/// replayed as it was written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reservation_ends_with_its_page_erased_whole() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token, _) = moderated("reservederased").await;
+    let db = direct(&database).await;
+    let held = |id: u64| i64::try_from(id).unwrap();
+    let mut erased = Vec::new();
+    for title in ["Gone", "Taken", "Left", "Kept"] {
+        let title = format!("Project:{title}");
+        let id = reserved(&mut alice, &token, &title, "create=owner").await;
+        save(&mut alice, &token, &title, "The first.").await;
+        erased.push(held(id));
+    }
+    // One of them is erased where it was moved to, and one is not erased.
+    move_page(&mut alice, &token, "Project:Left", "Project:Moved").await;
+    let kept = erased.pop().unwrap();
+    for id in erased {
+        erase_page(&mut alice, &token, id, None).await;
+    }
+    drain(&database).await;
+    // Another page takes two of the titles, under an ID of its own.
+    save(&mut alice, &token, "Project:Taken", "The second.").await;
+    save(&mut alice, &token, "Project:Left", "The second.").await;
+
+    let titles = ["Gone", "Taken", "Left", "Moved", "Kept"];
+    let mut live = Vec::new();
+    for title in titles {
+        live.push(rows(&db, title).await);
+    }
+    assert!(live[0].is_empty(), "{:?}", live[0]);
+    assert!(matches!(live[1][..], [(_, false, false)]), "{:?}", live[1]);
+    assert!(matches!(live[2][..], [(_, false, false)]), "{:?}", live[2]);
+    assert!(live[3].is_empty(), "{:?}", live[3]);
+    assert_eq!(live[4], [(kept, false, false)]);
+    for _ in 0..2 {
+        rebuilds_alike(&database).await;
+        for (title, live) in titles.iter().zip(&live) {
+            assert_eq!(&rows(&db, title).await, live, "{title}");
+        }
+    }
+    // The title is anyone's who may make a page, and is reserved again as any other is.
+    let again = reserved(&mut alice, &token, "Project:Gone", "create=sysop").await;
+    assert_eq!(rows(&db, "Gone").await, [(held(again), false, true)]);
+    rebuilds_alike(&database).await;
+    assert_eq!(rows(&db, "Gone").await, [(held(again), false, true)]);
 }

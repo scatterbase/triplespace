@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-18 (A21)
+- **Updated:** 2026-12-31 (A22)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -338,3 +338,12 @@ Replaced text: 25 §4.3.
 - **Summary:** Eleven calls. James chose: (1) the issuer stays a command of `triplespace-cli`, which takes `triplespace-client` and `triplespace-credentials`; the crate map already lets the binaries depend on any crate. (2) It signs in with the secret of one of its subsidiary's API keys, as a bot password, over `https`. (3) `GET /credential/requests` answers an issuer with the registry under `registry`: base, name, content language, the role map and the status lists' validity, so the issuer reads no setting. (4) The issuer signs the bytes the server would append, which `ts-bad-signature` returns, once it has checked that they say what it meant and no more, rather than repeat the server's normalising. Made while building: (5) `credential-issuer` holds `upload`, `reupload` and `reupload-own`, where §13 gave it nothing: a new subsidiary holds none of them, and an issuer that cannot upload cannot issue. (6) The issuer polls the request list, every 30 seconds by default, rather than read the activity stream. (7) The list's facts say, for a pending revocation, whether the award stands, is revoked or is no award, and give each link's login issuer by name. (8) An award's statement IDs are drawn from the request and the role, and its label is the achievement's label and the name shown. (9) An issuer signs a status list for any list that has an award and is not served yet, and reads the revoked awards from the requests' states, so an award revoked by other means than a request is not in the list. (10) The base of a registry's documents is `{tenant base}/w/rest.php/triplespace/v0`, where the credential routes are served, for the three documents the registry builds (A20) and for what the issuer builds, so every IRI resolves and a credential's `id` is its own route; the profile's `url` stays the registry's address, and the list gives both, as `base` and `site`. An issuer gives a status list no `validFrom` earlier than the standing list's. (11) The signing key file is 64 hexadecimal digits, written by `credential key --generate` and never overwritten. An upload carries no `ts-signature`, under `signing.require_for_bot` too: the proof in the file is what vouches for it. The chapter text is 25 §4.2, §4.3, §5.1, §6.
 
 Replaced text: 25 §4.2, §6.
+
+### A22. A proof is not held against the time its key was registered
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the fixes of the 2026-12-31 review, 2026-12-31; unconfirmed
+- **Change:** amends §10 (A12)
+- **Summary:** A stored credential or status list is served whatever its proof's `created` says beside the time its key was registered; that the key is registered, had not expired or been revoked at `created`, and is an issuer's now, is asked as before. A12 asked that the key be registered by `created`. The first is read from the issuer's clock and the second is the log's time, which can be ahead of every clock after a restore or a migration (0013 A137): a document signed with a new key was then answered as missing until it was signed again after the clocks had caught up. The issuer profile already counts a key as in force from its record on (25 §5.2). What is given up is the refusal of a proof dated before its key's registration, which kept nobody out: `created` is the signer's own statement (A12, call 5), so whoever holds the key could write a later time. The other choice is to hold the upload's time against the registration's, both the log's, which would still refuse a document uploaded before its key was registered. Chapter text: 25 §6.
+
+Replaced text: 25 §6.

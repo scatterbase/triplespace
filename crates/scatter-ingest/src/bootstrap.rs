@@ -343,6 +343,10 @@ where
             "bootstrap mode needs an empty partition; `{graph_name}` holds {size} records"
         )));
     }
+    // The job's start dates the first block too where one writer goes on in this unit of
+    // work, and the mirror comes before the `log` that record goes to, as it does for a
+    // sync and at a job's end (03 §9.10; 0013 A137).
+    store.lock_partition(&mut cx, partition).await?;
     let mut job = Job::start(store, pipeline, &mut cx, "", header, attestation, now).await?;
     // A load of the same source and graph whose process died is marked so (0011 A36).
     job.interrupt_earlier(store, pipeline, &mut cx, now).await?;

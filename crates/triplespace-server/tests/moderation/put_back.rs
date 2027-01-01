@@ -1007,3 +1007,83 @@ async fn a_restriction_written_meanwhile_is_not_written_over() {
     let seen = anon.api(&format!("action=wbgetentities&ids={q}")).await;
     assert!(seen["entities"][&q].get("missing").is_some(), "{seen}");
 }
+
+/// Sets (or, without a title, removes) an item's link to a page of `frwiki`, in the batch
+/// where one is named; the batch's job.
+async fn linked(c: &mut Client, t: &str, item: &str, title: Option<&str>, batch: &str) -> u64 {
+    let title = title.map_or_else(String::new, |t| format!("&linktitle={}", enc(t)));
+    let batch = if batch.is_empty() {
+        String::new()
+    } else {
+        format!("&batch={batch}")
+    };
+    let r = c
+        .api_post(&format!(
+            "action=wbsetsitelink&id={item}&linksite=frwiki{title}{batch}&token={t}"
+        ))
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    r["batch"].as_u64().unwrap_or_default()
+}
+
+/// 0104 §3; 06 §4.2 (0026 A14): a revert gives an item no page that another item has now:
+/// the record is listed, with a reason that names neither. A batch that moved a page from
+/// one item to another is taken back whole.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revert_takes_no_page_from_another_item() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice, token, mut anon) = moderated("putbacklink").await;
+    let t = enc(&token);
+    let mut items = Vec::new();
+    for label in ["One", "Two", "Three", "Four"] {
+        items.push(item(&mut alice, label, &t).await);
+    }
+    let holder = async |c: &mut Client, title: &str| {
+        let r = c
+            .api(&format!(
+                "action=wbgetentities&props=info&sites=frwiki&titles={}",
+                enc(title)
+            ))
+            .await;
+        r["entities"]
+            .as_object()
+            .and_then(|e| e.keys().next().cloned())
+            .unwrap_or_else(|| panic!("{r}"))
+    };
+
+    // Let go in the batch, and taken by another since.
+    linked(&mut alice, &t, &items[0], Some("Lune"), "").await;
+    let gone = linked(&mut alice, &t, &items[0], None, "gone").await;
+    linked(&mut alice, &t, &items[1], Some("Lune"), "").await;
+    let revert = ask_revert(&mut alice, &token, gone).await;
+    run_job(&app).await;
+    assert_eq!(
+        reverted(&mut alice, revert).await,
+        (
+            0,
+            vec!["a page it was linked to is another item's now".to_string()]
+        )
+    );
+    assert_eq!(holder(&mut anon, "Lune").await, items[1]);
+    // Free again, it goes back.
+    linked(&mut alice, &t, &items[1], None, "").await;
+    let revert = ask_revert(&mut alice, &token, gone).await;
+    run_job(&app).await;
+    assert_eq!(reverted(&mut alice, revert).await, (1, Vec::new()));
+    assert_eq!(holder(&mut anon, "Lune").await, items[0]);
+
+    // Moved from one item to another in the batch.
+    linked(&mut alice, &t, &items[2], Some("Soleil"), "").await;
+    linked(&mut alice, &t, &items[2], None, "moved").await;
+    let moved = linked(&mut alice, &t, &items[3], Some("Soleil"), "moved").await;
+    assert_eq!(holder(&mut anon, "Soleil").await, items[3]);
+    let revert = ask_revert(&mut alice, &token, moved).await;
+    run_job(&app).await;
+    assert_eq!(reverted(&mut alice, revert).await, (2, Vec::new()));
+    assert_eq!(holder(&mut anon, "Soleil").await, items[2]);
+    drain(&database).await;
+    rebuilds_alike(&database).await;
+}

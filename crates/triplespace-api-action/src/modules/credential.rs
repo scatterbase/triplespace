@@ -11,11 +11,11 @@
 //! [`ServedCredential`] or [`ServedStatusList`] of `triplespace-credentials`, which that
 //! crate makes only from a document that is the kind of credential the route serves,
 //! whose `id` is the route's own IRI, one of whose proofs verifies with a signing key of
-//! this tenant that was in force when the proof says it was made and whose account is in
-//! `credential-issuer`, and which, for a credential, names the status entry its award's ID
-//! gives and, for a status list, is not older by its `validFrom` than another stored
-//! version of its file: uploading a list signed before a revocation would otherwise undo
-//! it. This module reads the bytes and the keys' standing and hands them to that check;
+//! this tenant that had neither lapsed nor been revoked when the proof says it was made and
+//! whose account is in `credential-issuer`, and which, for a credential, names the status
+//! entry its award's ID gives and, for a status list, is not older by its `validFrom` than
+//! another stored version of its file: uploading a list signed before a revocation would
+//! otherwise undo it. This module reads the bytes and the keys' standing and hands them to that check;
 //! [`Stored`] is made here from a checked value or from a document the registry builds,
 //! and from nothing else. A document that fails is not served, since its bytes are not
 //! what a registry vouches for.
@@ -201,10 +201,14 @@ async fn keys_of(
     Ok(keys)
 }
 
-/// The public key of signing key `key_id`, where it is a key of this tenant in force at
-/// `created`, the time a proof gives, and its account is an issuer now (25 §6): otherwise
-/// anyone who may upload could replace a status list with one signed by a key of their
-/// own. `Err` says why not.
+/// The public key of signing key `key_id`, where it is a key of this tenant that had neither
+/// lapsed nor been revoked at `created`, the time a proof gives, and its account is an
+/// issuer now (25 §6): otherwise anyone who may upload could replace a status list with one
+/// signed by a key of their own. `Err` says why not.
+///
+/// When the key was registered is not asked: a key is in force from its record on, which
+/// the log dates and may date after the clock that `created` was read from (0013 A137;
+/// 0122 A22).
 fn standing_key(
     keys: &Keys,
     key_id: &str,
@@ -216,9 +220,8 @@ fn standing_key(
     let Some(made) = triplespace_projections::feed::parse_timestamp(created) else {
         return Err("its proof's created is not a time".into());
     };
-    let in_force = made >= key.valid_from
-        && key.valid_until.is_none_or(|t| made < t)
-        && key.revoked_at.is_none_or(|t| made < t);
+    let in_force =
+        key.valid_until.is_none_or(|t| made < t) && key.revoked_at.is_none_or(|t| made < t);
     if !in_force {
         return Err(format!("key {key_id} was not in force when it was signed"));
     }

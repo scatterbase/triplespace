@@ -1109,7 +1109,8 @@ async fn a_registry_serves_its_stored_credentials() {
         "https://{HOST}{REST}/credential/key/{}",
         scatter_zbase32::KeyId::of(&public)
     );
-    // A proof made after the key is registered below: the key was in force then.
+    // 25 §6 (0122 A22): a proof made by a clock that is behind the time the log gives the
+    // key's registration, below.
     let made = triplespace_api_action::entity_json::iso8601(
         u64::try_from(
             std::time::SystemTime::now()
@@ -1117,8 +1118,7 @@ async fn a_registry_serves_its_stored_credentials() {
                 .unwrap()
                 .as_micros(),
         )
-        .unwrap()
-            + 5_000_000,
+        .unwrap(),
     );
     let made = made.as_str();
     let (status, _, body) = owner

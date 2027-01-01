@@ -324,6 +324,25 @@ fn link(site: &str, title: &str) -> Value {
     json!({"site": site, "title": title, "badges": []})
 }
 
+/// `action=rollback` of `user`'s edits to an item.
+async fn rolled_back(c: &mut Browser, item: &str, user: &str) -> Value {
+    let t = c.api("action=query&meta=tokens&type=rollback").await;
+    let token = t["query"]["tokens"]["rollbacktoken"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{t}"))
+        .to_string();
+    c.post_api(
+        "action=rollback",
+        &format!(
+            "title={}&user={}&token={}",
+            enc(&format!("Item:{item}")),
+            enc(user),
+            enc(&token)
+        ),
+    )
+    .await
+}
+
 fn code(r: &Value) -> &str {
     r["error"]["code"].as_str().unwrap_or("")
 }
@@ -959,4 +978,100 @@ async fn two_pages_are_put_on_one_item() {
             .all(|m| !m["parameters"].as_array().unwrap().is_empty()),
         "{r}"
     );
+}
+
+// 06 §4.2; 09 §6.7 (0026 A14): a rollback gives an item no page that another item has now. It
+// is refused as an edit that did it is, naming the other to who may read it, and writes
+// nothing; once the page is free, or where the link is there already, it goes ahead.
+#[tokio::test]
+async fn a_rollback_takes_no_page_from_another_item() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let mut bob = Browser {
+        router: w.anon.router.clone(),
+        cookie: None,
+    };
+    bob.register("Bob", "bob-secret-1234").await;
+    let o = &mut w.owner;
+    let lune = json!({"labels": {"en": {"language": "en", "value": "Moon"}},
+        "sitelinks": {"frwiki": link("frwiki", "Lune"), "enwiki": link("enwiki", "Moon")}});
+    let first = o.new_item(&lune).await;
+    let r = bob
+        .write("wbsetsitelink", &[("id", &first), ("linksite", "frwiki")])
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let r = bob
+        .write(
+            "wbsetlabel",
+            &[("id", &first), ("language", "en"), ("value", "Bob's")],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let second = o
+        .new_item(&json!({"sitelinks": {"frwiki": link("frwiki", "Lune")}}))
+        .await;
+
+    let r = rolled_back(o, &first, "Bob").await;
+    assert_eq!(code(&r), "sitelink-conflict", "{r}");
+    assert!(r.to_string().contains(&second), "{r}");
+    // One who may not read the other item is not told which it is.
+    let mut carol = Browser {
+        router: w.anon.router.clone(),
+        cookie: None,
+    };
+    carol.register("Carol", "carol-secret-1234").await;
+    let rights = o.api("action=query&meta=tokens&type=userrights").await;
+    let rights = rights["query"]["tokens"]["userrightstoken"]
+        .as_str()
+        .unwrap();
+    let r = o
+        .post_api(
+            "action=userrights",
+            &format!("user=Carol&add=sysop&token={}", enc(rights)),
+        )
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    common::write_acl(
+        &w.db,
+        TENANT,
+        &format!("acl:entity:{second}"),
+        "nobody-is-in-this",
+        "confidential",
+        None,
+    )
+    .await;
+    let r = rolled_back(&mut carol, &first, "Bob").await;
+    assert_eq!(code(&r), "sitelink-conflict", "{r}");
+    assert!(!r.to_string().contains(&second), "{r}");
+    let shown = o
+        .api(&format!(
+            "action=wbgetentities&ids={first}&props=labels|sitelinks"
+        ))
+        .await;
+    assert_eq!(
+        shown["entities"][&first]["labels"]["en"]["value"], "Bob's",
+        "nothing is rolled back in part: {shown}"
+    );
+    assert!(
+        shown["entities"][&first]["sitelinks"]
+            .get("frwiki")
+            .is_none(),
+        "{shown}"
+    );
+    common::remove_acl(&w.db, TENANT, &format!("acl:entity:{second}")).await;
+    assert_eq!(
+        o.item_at("frwiki", "Lune").await.as_deref(),
+        Some(second.as_str())
+    );
+
+    let r = o
+        .write("wbsetsitelink", &[("id", &second), ("linksite", "frwiki")])
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let r = rolled_back(o, &first, "Bob").await;
+    assert_eq!(r["rollback"]["records"], 1, "{r}");
+    assert_eq!(
+        o.item_at("frwiki", "Lune").await.as_deref(),
+        Some(first.as_str())
+    );
+    common::rebuilds_alike(&w.database, TENANT).await;
 }

@@ -626,16 +626,16 @@ async fn convert_page(
         // which is converted on its own. Nothing is written for it.
         return Ok(TalkOutcome::Deferred("a redirect".into()));
     }
-    let Some(home) = home_of(store, pipeline, cx, ctx, page, surrogates, now).await? else {
-        return Ok(TalkOutcome::Deferred(
-            "its subject is not here (no account, or a deferred page)".into(),
-        ));
+    let Some(home) = home_of(store, cx, ctx, page, surrogates).await? else {
+        return Ok(TalkOutcome::Deferred(NO_SUBJECT.into()));
     };
     let title = &page.header.title;
-    let (kind, id) = target_columns(&home);
-    let homed = queries::threads::on_target(cx, ctx.tenant, kind, &id).await?;
-    if already_converted(store, cx, ctx.tenant, homed, title, None).await? {
-        return Ok(TalkOutcome::Present);
+    if let Home::Here(home) = &home {
+        let (kind, id) = target_columns(home);
+        let homed = queries::threads::on_target(cx, ctx.tenant, kind, &id).await?;
+        if already_converted(store, cx, ctx.tenant, homed, title, None).await? {
+            return Ok(TalkOutcome::Present);
+        }
     }
 
     // History: the blame over the dump's revisions, oldest first (0090 §7).
@@ -681,6 +681,16 @@ async fn convert_page(
             store.lock_partition(cx, partition).await?;
         }
     }
+    let home = match home {
+        Home::Here(home) => home,
+        Home::New(author) => {
+            match actor_key(store, pipeline, cx, ctx, author, surrogates, now).await? {
+                Some(key) => Target::Actor(key),
+                None => return Ok(TalkOutcome::Deferred(NO_SUBJECT.into())),
+            }
+        }
+    };
+    let (kind, id) = target_columns(&home);
     let homed = queries::threads::on_target(cx, ctx.tenant, kind, &id).await?;
     if already_converted(store, cx, ctx.tenant, homed, title, None).await? {
         return Ok(TalkOutcome::Present);
@@ -868,17 +878,29 @@ pub async fn convert_all(
     Ok(counts)
 }
 
+/// Why a talk page without a home is left.
+const NO_SUBJECT: &str = "its subject is not here (no account, or a deferred page)";
+
+/// Where a talk page's threads go.
+enum Home {
+    /// A page or an account that is here.
+    Here(Target),
+    /// The account of an imported name that nothing here has yet.
+    New(Author),
+}
+
 /// The home target of a talk page: the actor for a user talk page, the subject page's ID
 /// otherwise; `None` when the subject is not here.
+///
+/// It writes nothing: a name not seen before is given its key once the conversion holds what
+/// it writes to, since a first record dates all that follow it (03 §9.10; 0013 A137).
 async fn home_of(
     store: &PgIngest,
-    pipeline: &Pipeline<PgIngest>,
     cx: &mut PgCx,
     ctx: &TalkContext<'_>,
     page: &Page,
-    surrogates: &mut BTreeMap<(String, String), String>,
-    now: u64,
-) -> Result<Option<Target>, TalkError> {
+    surrogates: &BTreeMap<(String, String), String>,
+) -> Result<Option<Home>, TalkError> {
     let ns = i32::try_from(page.header.ns).unwrap_or(0);
     let namespaces = Namespaces::embedded();
     if namespaces.get(ns).is_none() {
@@ -904,11 +926,24 @@ async fn home_of(
             },
             Authors::Imported { .. } => ctx.authors.resolve(root),
         };
-        let Some(key) = actor_key(store, pipeline, cx, ctx, author, surrogates, now).await? else {
-            return Ok(None);
+        let key = match author {
+            Author::Job => ctx.actor.to_string(),
+            Author::Actor(key) => key,
+            Author::Hidden => return Ok(None),
+            Author::Surrogate { kind, raw } => {
+                let minted = surrogates.get(&(kind.clone(), raw.clone())).cloned();
+                let key = match minted {
+                    Some(key) => Some(key),
+                    None => store.surrogate_actor(cx, ctx.tenant, &kind, &raw).await?,
+                };
+                match key {
+                    Some(key) => key,
+                    None => return Ok(Some(Home::New(Author::Surrogate { kind, raw }))),
+                }
+            }
         };
         let present = queries::actors::known(cx, ctx.tenant, key.as_str()).await?;
-        return Ok(present.then_some(Target::Actor(key)));
+        return Ok(present.then_some(Home::Here(Target::Actor(key))));
     }
     // `view.page` holds a title without its namespace's name.
     if subject_ns != 0 && namespaces.get(subject_ns).is_none() {
@@ -916,7 +951,7 @@ async fn home_of(
     }
     let subject_title = name.to_string();
     let page = queries::pages::live_id_recorded(cx, ctx.tenant, subject_ns, &subject_title).await?;
-    Ok(page.map(Target::Page))
+    Ok(page.map(|id| Home::Here(Target::Page(id))))
 }
 
 /// A thread an import made of a talk page.

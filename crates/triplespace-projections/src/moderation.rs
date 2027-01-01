@@ -499,13 +499,34 @@ async fn page(
 
 /// Holds or frees a reserved title (09 §4.8). A row that already exists, the page itself
 /// once created, is left alone; one that no revision has filled is freed when the ACL no
-/// longer reserves it.
+/// longer reserves it. A page that filled its reservation and was then erased whole holds
+/// no title (0023 A34): the erasure freed it, for a new page to take, and the ACL that
+/// reserved it stands in the log still, where a replay meets it before that page.
 async fn reserve(cx: &PgCx, tenant: &str, page: i64, acl: Option<&Acl>) -> Result<u64, String> {
     match acl.and_then(|a| a.reserved.as_ref()) {
+        Some(_) if erased_whole(cx, tenant, page).await? => Ok(0),
         Some(r) => {
             let ns = i32::try_from(r.namespace).map_err(|e| e.to_string())?;
             crate::pages::reserve(cx, tenant, page, ns, &r.title).await
         }
         None => crate::pages::unreserve(cx, tenant, page).await,
     }
+}
+
+/// Whether every record of page `page` has lost its content (0006 A39): what an erasure of
+/// the page as a whole leaves, whose rows went with it. A page ID that no page has taken yet
+/// has no record, and was not.
+async fn erased_whole(cx: &PgCx, tenant: &str, page: i64) -> Result<bool, String> {
+    let Some(partition) = crate::common::partition_of(cx, tenant, "pages").await? else {
+        return Ok(false);
+    };
+    scatter_log_postgres::reads::erased_whole(
+        cx,
+        partition,
+        &page.to_string(),
+        &[scatter_pages::PAYLOAD_PAGE],
+    )
+    .await
+    .map(|newest| newest.is_some())
+    .map_err(|e| e.to_string())
 }
