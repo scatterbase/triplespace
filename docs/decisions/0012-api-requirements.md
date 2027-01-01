@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2027-01-01 (A114)
+- **Updated:** 2027-01-01 (A115)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -995,3 +995,12 @@ Replaced text: none.
 - **Summary:** In HTML, a monolingual text is followed by its language's English name, "(German)", as Wikidata writes it, and by its code only where no name is known. The names are data: a table in `docs/registry/languages.toml` of every code listed there, written by `tools/language_names.py` from Wikidata's own answer. They are English whatever language is asked for, as the months and numbers of the same module are (A107), where Wikidata names the language in the language asked for: a table for each language would be some hundreds of times the size, and can be added later without changing an answer in English. The codes only a monolingual text may have, `mis` and `und`, moved from the source to the same file. The `lang` attribute is the code as it is stored, where Wikidata writes the standard tag (`en-GB`, and another tag for a code of MediaWiki's own such as `simple`). The site's own pages still show the code. Chapter text: 18 §2.3 (`action-api.toml`).
 
 Replaced text: in 18 §2.3, "A monolingual text's language is given by its code."
+
+### A115. Keys for the errors MediaWiki also has
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while giving the Action API's errors their keys, second stage (SCA-271), 2027-01-01; unconfirmed
+- **Change:** extends §4
+- **Summary:** The second stage of A108's keys is the errors for which MediaWiki has a message that says what Triplespace says, 71 places in the code. Codes do not change. Some of MediaWiki's keys have no `apierror-` prefix (`selfmove`, `edit-conflict`), and are taken as they are. An error about several parameters takes their names as a list and their number, as MediaWiki's does, and the word before the last name is the message `and`. Where one of MediaWiki's texts says less than Triplespace's did and nothing is lost by it, the text is MediaWiki's: a rollback no longer names the page's only author, and the two refusals of a move to a taken title have become one. An error that says more than MediaWiki's message, such as why a rollback was refused or which rule protects a page, keeps `rawmessage` until it gets a key of Triplespace's own, and so do Wikibase's remaining ones. Chapter text: 18 §2.6.
+
+Replaced text: none.

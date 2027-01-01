@@ -150,12 +150,7 @@ pub struct FileTitle {
 
 /// Resolves `filename`: a `File:` prefix is dropped, as MediaWiki drops it.
 pub async fn file_title(ctx: &Ctx, site: &Site, given: &str) -> Result<FileTitle, ApiError> {
-    let illegal = || {
-        ApiError::new(
-            "illegal-filename",
-            format!("The filename \"{given}\" is not allowed."),
-        )
-    };
+    let illegal = || ApiError::says("illegal-filename", "illegal-filename", &[&given]);
     let written = match given.split_once(':') {
         Some((prefix, rest))
             if pages::resolve_title(site, given).is_some_and(|t| t.namespace() == NS_FILE)
@@ -533,12 +528,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         let _ = files
             .discard(ctx.db(), &tenant, &actor, &entry.key, now)
             .await;
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "fileexists-no-change",
-            format!(
-                "The upload is an exact duplicate of the current version of {}.",
-                t.prefixed
-            ),
+            "fileexists-no-change",
+            &[&t.prefixed],
         ));
     }
     if !warnings.is_empty() && !ctx.params.flag("ignorewarnings") {
@@ -644,12 +637,7 @@ pub async fn revert(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         ));
     };
     authorize(ctx, &t, &["reupload"]).await?;
-    let bad = || {
-        ApiError::new(
-            "filerevert-badversion",
-            "There is no previous local version of this file with the provided timestamp.",
-        )
-    };
+    let bad = || ApiError::says("filerevert-badversion", "filerevert-badversion", &[]);
     let stamp = archive.split_once('!').map_or(archive.as_str(), |(s, _)| s);
     let signed = i64::try_from(page.page_id).unwrap_or(0);
     let versions = queries::files::versions(ctx.db(), &tenant, signed).await?;
@@ -664,9 +652,10 @@ pub async fn revert(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .ok_or_else(bad)?;
     let mut upload = upload_of(old).ok_or_else(bad)?;
     if current.sha256 == old.sha256 {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "filerevert-identical",
-            "The current version of the file is already identical to the selected one.",
+            "filerevert-identical",
+            &[],
         ));
     }
     upload = Files::revert(&upload, "pages", u64::try_from(old.offset).unwrap_or(0));

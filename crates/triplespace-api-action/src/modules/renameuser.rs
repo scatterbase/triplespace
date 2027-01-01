@@ -56,7 +56,7 @@ async fn account(ctx: &Ctx) -> Result<(String, ShownActor), ApiError> {
 fn refused(e: CreateError) -> ApiError {
     match e {
         CreateError::InvalidName(why) => ApiError::new("invaliduser", why),
-        CreateError::Taken => ApiError::new("userexists", "The new name is in use already."),
+        CreateError::Taken => ApiError::says("userexists", "userexists", &[]),
         CreateError::Reserved(_) => ApiError::new(
             "ts-name-reserved",
             crate::external::message("ts-name-reserved"),

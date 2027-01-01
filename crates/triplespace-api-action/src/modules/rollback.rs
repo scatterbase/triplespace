@@ -105,12 +105,9 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         return Err(ApiError::bad_value("watchlist", w));
     }
     let user = ctx.params.required("user")?.to_string();
-    let from = actor_key_of(ctx, &user).await?.ok_or_else(|| {
-        ApiError::new(
-            "nosuchuser",
-            format!("There is no user by the name \"{user}\"."),
-        )
-    })?;
+    let from = actor_key_of(ctx, &user)
+        .await?
+        .ok_or_else(|| ApiError::says("nosuchuser", "nosuchusershort", &[&user]))?;
     let actor = ctx
         .caller
         .identity
@@ -119,12 +116,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .ok_or_else(|| ApiError::permission_denied("rollback"))?;
     let at = scatter_actors::Timestamp(now_micros());
     let who = ctx.caller.effective.clone();
-    let missing = || {
-        ApiError::new(
-            "missingtitle",
-            "The page you specified doesn't exist.".to_string(),
-        )
-    };
+    let missing = || ApiError::says("missingtitle", "apierror-missingtitle", &[]);
 
     // The subject: an entity named by its title, or a document page.
     let mut out = Map::new();
@@ -150,8 +142,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 .ok_or_else(|| ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&n]))?
         } else {
             let name = ctx.params.required("title")?;
-            let t = pages::resolve_title(&site, name)
-                .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
+            let t = pages::resolve_title(&site, name).ok_or_else(|| ApiError::bad_title(name))?;
             pages::by_title(ctx.db(), &tenant, &pages::Hidden::NONE, &t)
                 .await?
                 .ok_or_else(missing)?
@@ -182,10 +173,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             if e.code != "ts-restricted-title" {
                 e
             } else if by_id {
-                ApiError::new(
-                    "nosuchpageid",
-                    format!("There is no page with ID {}.", page.page_id),
-                )
+                ApiError::says("nosuchpageid", "apierror-nosuchpageid", &[&page.page_id])
             } else {
                 missing()
             }
@@ -277,12 +265,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             ));
         }
         Err(RollbackError::OnlyAuthor) => {
-            return Err(ApiError::new(
-                "onlyauthor",
-                format!(
-                    "Cannot roll back: {from_name} is the only author, so there is no earlier revision by anyone else."
-                ),
-            ));
+            return Err(ApiError::says("onlyauthor", "cantrollback", &[]));
         }
         Err(RollbackError::Thread) => {
             return Err(ApiError::new(
@@ -291,10 +274,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             ));
         }
         Err(RollbackError::Hidden) => {
-            return Err(ApiError::new(
-                "notvisiblerev",
-                "The last revision by a different user has been deleted.",
-            ));
+            return Err(ApiError::says("notvisiblerev", "notvisiblerev", &[]));
         }
         Err(RollbackError::Taken(taken)) => {
             return Err(super::sitelinks::refusal(ctx, &taken).await?);

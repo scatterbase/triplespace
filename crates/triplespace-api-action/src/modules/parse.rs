@@ -59,8 +59,7 @@ async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source
     let tenant = ctx.tenant.slug.as_str();
     if let Some(text) = ctx.params.get("text") {
         let name = ctx.params.get("title").unwrap_or("API");
-        let title = pages::resolve_title(site, name)
-            .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
+        let title = pages::resolve_title(site, name).ok_or_else(|| ApiError::bad_title(name))?;
         return Ok(Source {
             page: pages::by_title(ctx.db(), tenant, hidden, &title).await?,
             title: pages::link_title(&title),
@@ -91,16 +90,16 @@ async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source
                 "Entity pages are not parsed; read them with wbgetentities, or the site.",
             ));
         }
-        let title = pages::resolve_title(site, name)
-            .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
+        let title = pages::resolve_title(site, name).ok_or_else(|| ApiError::bad_title(name))?;
         let page = pages::by_title(ctx.db(), tenant, hidden, &title)
             .await?
             .ok_or_else(missing_title)?;
         (page, None)
     } else {
-        return Err(ApiError::new(
+        return Err(ApiError::about(
             "params",
-            "One of the parameters \"text\", \"title\", \"page\", \"pageid\" and \"oldid\" is required.",
+            "apierror-missingparam-one-of",
+            &["text", "title", "page", "pageid", "oldid"],
         ));
     };
     let mut redirected_from = None;

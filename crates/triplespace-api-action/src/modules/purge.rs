@@ -130,10 +130,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let titles = ctx.params.list("titles");
     let pageids = ctx.params.list("pageids");
     if titles.is_empty() && pageids.is_empty() {
-        return Err(ApiError::new(
-            "missingparam",
-            "One of the parameters \"titles\" and \"pageids\" is required.",
-        ));
+        return Err(ApiError::one_of(&["titles", "pageids"]));
     }
     if titles.len() + pageids.len() > MAX_TARGETS {
         return Err(ApiError::new(

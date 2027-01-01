@@ -23,10 +23,7 @@ use crate::response::{ApiError, ApiResponse};
 use crate::watching;
 
 fn not_logged_in() -> ApiError {
-    ApiError::new(
-        "notloggedin",
-        "Please log in to view or edit your watchlist.",
-    )
+    ApiError::says("notloggedin", "watchlistanontext", &[])
 }
 
 /// The titles a request names, by `titles` or by `pageids`.
@@ -42,10 +39,7 @@ async fn titles(ctx: &Ctx, site: &Site) -> Result<Vec<String>, ApiError> {
         }
     }
     if out.is_empty() {
-        return Err(ApiError::new(
-            "missingparam",
-            "One of the parameters \"titles\" and \"pageids\" is required.",
-        ));
+        return Err(ApiError::one_of(&["titles", "pageids"]));
     }
     Ok(out)
 }

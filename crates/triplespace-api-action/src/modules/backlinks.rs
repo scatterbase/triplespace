@@ -127,22 +127,15 @@ async fn target(
             site.prefixed(page.ns, &page.title)
         }
         (Some(_), Some(_)) => {
-            return Err(ApiError::new(
-                "invalidparammix",
-                "The parameters \"bltitle\" and \"blpageid\" can not be used together.",
-            ));
+            return Err(ApiError::not_together(&["bltitle", "blpageid"]));
         }
         (None, None) => {
-            return Err(ApiError::new(
-                "missingparam",
-                "One of the parameters \"bltitle\" and \"blpageid\" is required.",
-            ));
+            return Err(ApiError::one_of(&["bltitle", "blpageid"]));
         }
     };
     if let Some(id) = crate::pages::entity_of_title(site, &title) {
         return Ok((ENTITY, id.to_string()));
     }
-    let t = crate::pages::resolve_title(site, &title)
-        .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{title}\".")))?;
+    let t = crate::pages::resolve_title(site, &title).ok_or_else(|| ApiError::bad_title(&title))?;
     Ok((TITLE, format!("{}:{}", t.namespace(), t.text())))
 }

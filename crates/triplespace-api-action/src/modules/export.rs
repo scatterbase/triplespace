@@ -56,12 +56,7 @@ pub async fn export(
     }
     let reader = Reader::new(ctx.db(), &ctx.tenant.slug, ctx.caller.effective.clone())
         .await
-        .map_err(|_| {
-            ApiError::new(
-                "readapidenied",
-                "You need read permission to use this module.",
-            )
-        })?;
+        .map_err(|_| ApiError::says("readapidenied", "apierror-readapidenied", &[]))?;
     let (settings, _) =
         triplespace_accounts::settings::load(ctx.db(), Some(&ctx.tenant.slug)).await?;
     let text = |key: &str, or: &str| {
@@ -225,12 +220,10 @@ fn asked(ctx: &Ctx) -> Result<Asked, ApiError> {
     }
     let after = match ctx.params.get("cmcontinue").filter(|t| !t.is_empty()) {
         None => None,
-        Some(token) => Some(continued(token).ok_or_else(|| {
-            ApiError::new(
-                "badcontinue",
-                "Invalid continue param. You should pass the original value returned by the previous query.",
-            )
-        })?),
+        Some(token) => Some(
+            continued(token)
+                .ok_or_else(|| ApiError::says("badcontinue", "apierror-badcontinue", &[]))?,
+        ),
     };
     Ok(Asked {
         limit,
@@ -268,9 +261,10 @@ pub async fn categorymembers(
     let Some(category) =
         crate::pages::resolve_title(&site, title).filter(|t| t.namespace() == NS_CATEGORY)
     else {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "invalidcategory",
-            "The category name you entered is not valid.",
+            "apierror-invalidcategory",
+            &[],
         ));
     };
     let props = ctx.params.list("cmprop");

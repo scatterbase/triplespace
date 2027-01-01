@@ -316,10 +316,10 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         return Err(ApiError::says("badtoken", "apierror-badtoken", &[]));
     }
     if ctx.params.get("createreturnurl").is_none() && !ctx.params.flag("createcontinue") {
-        return Err(ApiError::new(
-            "missingparam",
-            "At least one of the parameters \"createcontinue\" and \"createreturnurl\" is required.",
-        ));
+        return Err(ApiError::at_least_one_of(&[
+            "createcontinue",
+            "createreturnurl",
+        ]));
     }
     ctx.caller.require("createaccount")?;
     // An external issuer (0088 §5, §6): the continue of a flow, an account for the

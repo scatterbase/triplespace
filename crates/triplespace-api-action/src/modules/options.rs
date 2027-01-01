@@ -16,10 +16,7 @@ use crate::response::{ApiError, ApiResponse};
 /// `action=options`.
 pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let Some(actor) = ctx.caller.identity.actor_key.clone() else {
-        return Err(ApiError::new(
-            "notloggedin",
-            "Anonymous users cannot change preferences.",
-        ));
+        return Err(ApiError::says("notloggedin", "prefsnologintext2", &[]));
     };
     ctx.caller.require("editmyoptions")?;
     ctx.caller.check_csrf(&ctx.app, &ctx.params)?;
@@ -42,7 +39,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         ));
     }
     if !reset && pairs.is_empty() {
-        return Err(ApiError::new("nochanges", "No changes were requested."));
+        return Err(ApiError::says("nochanges", "apierror-nochanges", &[]));
     }
     let mut writes: Vec<(String, Option<Value>)> = Vec::new();
     for (key, value) in pairs {

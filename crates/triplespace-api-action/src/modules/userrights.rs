@@ -79,13 +79,10 @@ fn expiries(ctx: &Ctx, add: &[String]) -> Result<Vec<Option<Timestamp>>, ApiErro
             Ok(vec![e; add.len()])
         }
         n if n == add.len() => given.iter().map(|t| parse(t)).collect(),
-        _ => Err(ApiError::new(
+        _ => Err(ApiError::says(
             "toofewexpiries",
-            format!(
-                "{} expiry timestamps were provided where {} were needed.",
-                given.len(),
-                add.len()
-            ),
+            "apierror-toofewexpiries",
+            &[&given.len(), &add.len()],
         )),
     }
 }

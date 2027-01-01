@@ -292,7 +292,7 @@ pub async fn readable_current(
     let site = Site::load(ctx).await?;
     let t = crate::modules::upload::file_title(ctx, &site, title)
         .await
-        .map_err(|_| ApiError::new("invalidtitle", format!("Bad title \"{title}\".")))?;
+        .map_err(|_| ApiError::bad_title(title))?;
     // Through the page set, which leaves out what the caller may not read.
     ctx.params = ctx.params.with("titles", Some(t.prefixed.clone()));
     let set = pageset::resolve(ctx, &site).await?;
