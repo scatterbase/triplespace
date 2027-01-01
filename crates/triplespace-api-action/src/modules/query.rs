@@ -2176,6 +2176,8 @@ pub fn paraminfo_modules(requested: &[String]) -> Vec<Value> {
                         Value::Object(errorlang),
                         Value::Object(parameter(6, "errorsuselocal", json!("boolean"))),
                         Value::Object(parameter(7, "origin", json!("string"))),
+                        Value::Object(parameter(8, "assert", json!(["anon", "bot", "user"]))),
+                        Value::Object(parameter(9, "assertuser", json!("user"))),
                     ],
                 )
             }
@@ -2335,6 +2337,10 @@ mod paraminfo_tests {
         }
         assert!(names.contains(&"query") && names.contains(&"wbeditentity"));
         param(&main, "format");
+        // 18 §1.8: what every module takes beside its own parameters.
+        let asserts = param(&main, "assert");
+        assert_eq!(asserts["type"], json!(["anon", "bot", "user"]));
+        assert_eq!(param(&main, "assertuser")["type"], "user");
 
         // query: prop/list/meta carry type, submodules (`query+name`) and limit; a
         // generator parameter exists and its type is within the submodules.

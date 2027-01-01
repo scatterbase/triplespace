@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2027-01-01 (A112)
+- **Updated:** 2027-01-01 (A113)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -54,7 +54,7 @@ This ADR sets the rules for filling both gaps, and lists what the UI needs from 
 
 ### 4. Action API changes
 
-*Current text: [18](../architecture/18-api.md) §1.5, §2.1, §2.2, §2.3, §2.4, §3.4, §5.1.*
+*Current text: [18](../architecture/18-api.md) §1.5, §1.7, §1.8, §2.1, §2.2, §2.3, §2.4, §2.6, §3.4, §5.1.*
 
 ### 5. REST routes under `rest.php/triplespace/v0`
 
@@ -977,3 +977,12 @@ Replaced text: none.
 - **Summary:** `GET /labels` takes `formatters`, up to 1,000 properties, and answers each one's formatter URL, as it takes `describe` for descriptions. A page's labels call then carries what its identifiers link by, and an old revision and a diff, which have no page bundle, are served by the same call. The cost is that the route is the public form only: an identifier of a property under a `read` restriction is not linked on the site, even for who may read the property, and a changed formatter URL shows once the answer's `s-maxage` has passed. `wbformatvalue` decides for its caller instead. What a property has is held in each process under the property's version, since a page may ask for hundreds. Chapter text: 18 §2.3, §3.2; 06 §1.2; 03 §12.2.
 
 Replaced text: 18 §2.3, `wbformatvalue`, which said that an external identifier is not linked.
+
+### A113. What building `assert` and `assertuser` settled
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building `assert` and `assertuser`, 2027-01-01; unconfirmed
+- **Change:** extends §4
+- **Summary:** Every module of the Action API takes MediaWiki's `assert` and `assertuser`, which the compatibility contract listed and the code ignored, and they are checked before the module is chosen, as MediaWiki checks them. `assert=bot` asks for the `bot` right as it is in force, so it fails for a blocked bot, whose block takes that right away here and does not in MediaWiki, and for a key whose grants leave the right out, as in MediaWiki. `assertuser` compares names in their normal form, and never holds of a request without an account: MediaWiki's takes an address too only where it is the caller's, and Triplespace names no address to a caller. An answer to an asserting request is private in every cache, so that one which held of nobody is not kept for a reader who is logged in. The messages are MediaWiki's, without the markup of the one for `bot`. Chapter text: 18 §1.8.
+
+Replaced text: none.

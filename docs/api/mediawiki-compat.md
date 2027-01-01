@@ -138,7 +138,7 @@ Any `prop`, `list` or `meta` module flagged as a generator can supply the page s
 These are global parameters defined on `main` (see §5.0 for the exact definitions):
 
 - **`maxlag`:** fail with code `maxlag` (and a `Retry-After` header) if database replication lag exceeds N seconds.
-- **`assert` / `assertuser`:** fail unless the request comes from an `anon`, `user` or `bot` session (`assert`), or from the named user (`assertuser`).
+- **`assert` / `assertuser`:** fail unless the request comes from an `anon`, `user` or `bot` session (`assert`), or from the named user (`assertuser`). The codes are `assertanonfailed`, `assertuserfailed`, `assertbotfailed` and `assertnameduserfailed`.
 - **`smaxage` / `maxage`:** set cache-control headers.
 - **`origin`:** CORS.
 - **`uselang`, `variant`:** the language of localised output.

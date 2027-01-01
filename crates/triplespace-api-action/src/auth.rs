@@ -3,6 +3,7 @@
 //! the cookie attributes a session is sent with.
 
 use axum::http::HeaderMap;
+use scatter_actors::UserName;
 use scatter_actors::evaluate::{Effective, Narrowing, Taken};
 use tokio_postgres::GenericClient;
 use triplespace_accounts::identity::{Auth, Identity, resolve};
@@ -197,6 +198,48 @@ impl Caller {
     #[must_use]
     pub fn has_session(&self) -> bool {
         self.identity.session.is_some()
+    }
+
+    /// Checks what the client says of who is asking, `assert` and `assertuser` (18 §1.8):
+    /// whether the request still has the account the client thinks it has. A bot whose
+    /// session has expired is refused by it, and does not write as no one.
+    ///
+    /// # Errors
+    ///
+    /// `assertanonfailed`, `assertuserfailed`, `assertbotfailed` or
+    /// `assertnameduserfailed`; `badvalue` for an `assert` there is none of.
+    pub fn check_asserted(&self, params: &Params) -> Result<(), ApiError> {
+        let (code, key) = match params.get("assert") {
+            Some("anon") if self.identity.is_authenticated() => {
+                ("assertanonfailed", "apierror-assertanonfailed")
+            }
+            Some("user") if !self.identity.is_authenticated() => {
+                ("assertuserfailed", "apierror-assertuserfailed")
+            }
+            Some("bot") if !self.effective.holds("bot") => {
+                ("assertbotfailed", "apierror-assertbotfailed")
+            }
+            None | Some("anon" | "user" | "bot") => return self.check_named(params),
+            Some(other) => return Err(ApiError::bad_value("assert", other)),
+        };
+        Err(ApiError::says(code, key, &[]))
+    }
+
+    /// `assertuser`: the caller is the account of that name, compared as every account
+    /// name is ([`UserName::normalize`]).
+    fn check_named(&self, params: &Params) -> Result<(), ApiError> {
+        let Some(asserted) = params.get("assertuser") else {
+            return Ok(());
+        };
+        let name = self.identity.name.as_deref();
+        if name.is_some_and(|n| UserName::normalize(n) == UserName::normalize(asserted)) {
+            return Ok(());
+        }
+        Err(ApiError::says(
+            "assertnameduserfailed",
+            "apierror-assertnameduserfailed",
+            &[&asserted],
+        ))
     }
 
     /// The token of a type for this caller: derived from the session or key; the

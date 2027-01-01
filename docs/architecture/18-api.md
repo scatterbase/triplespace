@@ -114,6 +114,21 @@ A page of another site may call the Action API from a reader's browser as MediaW
 
 **What makes a listed site's request logged in.** The session cookie is `SameSite=Lax` ([09](09-security-and-moderation.md) §1.4), and a browser sends such a cookie from a page of the wiki's own site only: `https://tools.example.org` to a wiki at `example.org` or `wiki.example.org`. A listed page of any other site sends a key in `Authorization`, since the browser leaves the cookie out.
 
+### 1.8 Whose request the client says it is: `assert` and `assertuser`
+
+*Sources: [0012](../decisions/0012-api-requirements.md) §4, A113.*
+
+A bot sends `assert=user` with a write so that, once its session has expired, the write is refused for that reason and is never made without an account. Every module of the Action API takes MediaWiki's two parameters, in the URL or the body, and a request that says what is not so is refused before its module is chosen: it writes nothing, and no refusal of the module's own, such as `badtoken`, hides the reason.
+
+| Parameter | Holds of | Refused with |
+|---|---|---|
+| `assert=anon` | a request with no account, whether or not it has a session | `assertanonfailed` |
+| `assert=user` | a request with an account, a bot's among them, by a session or a key | `assertuserfailed` |
+| `assert=bot` | an account with the `bot` right, as `meta=userinfo` lists its rights: one that a block or the key's grants leave out is not held | `assertbotfailed` |
+| `assertuser` | the account of that name, compared as account names are ([07](07-actors-and-accounts.md)) | `assertnameduserfailed` |
+
+Another `assert` is `badvalue`. With both parameters, `assert` is looked at first. A request without an account has no name, so `assertuser` never holds of one, whatever `meta=userinfo` calls it. An `origin=*` request has no account (§1.7). An answer to a request with either parameter is private in every cache, since what it says holds of its caller alone.
+
 ## 2. The Action API
 
 *Sources: [0012](../decisions/0012-api-requirements.md) §4; [0008](../decisions/0008-namespaces-and-document-pages.md) §12; [0041](../decisions/0041-content-models.md) §8.*
