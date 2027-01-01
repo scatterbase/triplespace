@@ -1057,7 +1057,7 @@ impl IngestStore for PgIngest {
                     .flatten()
                     .map(|h| PageHolder {
                         entity: h.entity_id.clone(),
-                        local: h.local,
+                        local: h.local(),
                     })
                     .collect()
             })

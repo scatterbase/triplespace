@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-30 (A51)
+- **Updated:** 2027-01-01 (A52)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -573,5 +573,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the follow-ups of 0126, 2026-12-30; unconfirmed
 - **Change:** extends §4.3
 - **Summary:** The first reader of a report turns the tenant's reports on and builds them. The two are separate transactions, since the build is long and the state is what other readers and the writes ask for, so a build that failed, or whose process ended, left the reports on with no entry: every later reader was told that nothing is listed, and only an operator's rebuild put it right. The state rows and a piece of work that computes every report are now written in one statement, and a build that is done takes the work away. While it waits it is marked as a restriction's work is, so the reports are read live (A49) and the worker tries until it has built them. A reader who asks while the first build runs is therefore answered by the live query, and no longer with the empty tables. Chapter text: 21 §2.3.
+
+Replaced text: none.
+
+### A52. A report lists the sitelinks a local one hides
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §4.4, §6
+- **Summary:** `Special:SitelinkConflicts` is a report in the `identity` group: each mirrored item whose link to a page is not shown because an item of the tenant's links to that page, with the local item and the URL. 06 §4.5 asked for the dropped links to be listed beside the corrections, and `Special:Corrections` lists what a tenant asserted, which these are not. It is a live query over the tenant's own links, in the public form of every report, and its value is a URL, a measure the reports had not had. Decided with 0026 A16. Chapter text: 21 §2.4, §3.2.
 
 Replaced text: none.

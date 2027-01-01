@@ -453,6 +453,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0103_sitelink",
         sql: include_str!("../migrations/0103_sitelink.sql"),
     },
+    Migration {
+        name: "0104_sitelink_tenants",
+        sql: include_str!("../migrations/0104_sitelink_tenants.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

@@ -15385,9 +15385,10 @@
               "none",
               "count",
               "bytes",
-              "time"
+              "time",
+              "url"
             ],
-            "description": "What `value` holds: nothing (an alphabetical list), a count, a size in bytes or a time."
+            "description": "What `value` holds: nothing (an alphabetical list), a count, a size in bytes, a time or a page's normalized URL."
           },
           "mode": {
             "type": "string",
@@ -15443,7 +15444,7 @@
           },
           "target": {
             "type": "string",
-            "description": "A redirect's target, for the redirect reports."
+            "description": "A redirect's target, for the redirect reports; the item that has the page, for `SitelinkConflicts`."
           },
           "fragment": {
             "type": "string"

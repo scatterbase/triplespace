@@ -266,6 +266,24 @@ pub(crate) mod run {
         Ok(())
     }
 
+    /// `view.sitelink` (06 §4.5): an entity that not everyone may read takes no page from
+    /// another, so each entity that holds a page of one the ACL hides or shows is queued for
+    /// composition: the target's, or those of a set's members as they were and as they are.
+    /// A namespace's or a graph's restriction moves the tenant's visibility epoch and begins
+    /// the stream again, so what it changes is composed as it is next read.
+    pub async fn sitelinks(cx: &PgCx, hiding: &Hiding<'_>, _: &mut Shown) -> Result<(), String> {
+        let ids = match &hiding.target {
+            Target::Entity(id) => vec![id.clone()],
+            Target::Set(set) => {
+                let mut ids = crate::sitelinks::set_entities(cx, hiding.tenant, *set).await?;
+                ids.extend(hiding.former_entities());
+                ids
+            }
+            _ => return Ok(()),
+        };
+        crate::sitelinks::readers_changed(cx, hiding.tenant, &ids).await
+    }
+
     /// `view.report_entry` (0047 §4.5): a read restriction changes what reports may
     /// list. A page's reaches that page and what it links to; a namespace's, a set's, the
     /// tenant's or the `pages` graph's, the whole tenant.
@@ -399,11 +417,11 @@ mod tests {
             (acl, moderation, identity),
             (Step::Registry, Step::Sources, Step::Clusters)
         );
-        assert_eq!(names(Step::Registry), ["inverse", "reports"]);
+        assert_eq!(names(Step::Registry), ["inverse", "sitelinks", "reports"]);
         assert_eq!(names(Step::Sources), ["threads", "moderation", "pages"]);
         assert_eq!(names(Step::Clusters), ["identity"]);
         let here: usize = Step::ALL.iter().map(|s| due(*s).count()).sum();
-        assert_eq!(here, 6, "no handler is at a step no projection applies");
+        assert_eq!(here, 7, "no handler is at a step no projection applies");
         for step in [
             Step::Resolution,
             Step::Activity,

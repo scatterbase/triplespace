@@ -93,6 +93,7 @@ impl Measure {
             Self::Count => "count",
             Self::Bytes => "bytes",
             Self::Time => "time",
+            Self::Url => "url",
         }
     }
 }
@@ -119,6 +120,8 @@ pub enum Measure {
     Bytes,
     /// A time.
     Time,
+    /// A page's normalized URL.
+    Url,
 }
 
 /// A report this build serves.
@@ -257,6 +260,7 @@ pub const REPORTS: &[Report] = &[
         Measure::Count,
     ),
     report("ListProperties", None, Backing::Index, Measure::None),
+    report("SitelinkConflicts", None, Backing::Index, Measure::Url),
 ];
 
 /// The report a name names: the registry name or MediaWiki's, either case.
@@ -1507,6 +1511,7 @@ async fn read_index<C: PgClient>(
                 })
                 .collect())
         }
+        "SitelinkConflicts" => crate::sitelinks::lost(c, tenant, public, offset, limit).await,
         other => Err(format!("reports: no reader for `{other}`")),
     }
 }

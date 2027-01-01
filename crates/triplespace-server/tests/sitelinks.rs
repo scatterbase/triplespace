@@ -14,7 +14,7 @@ use tokio_postgres::{Config, NoTls};
 use tower::ServiceExt as _;
 use triplespace_accounts::Secret;
 use triplespace_api_action::{App, Config as ServerConfig, Mode as ServerMode, router_with};
-use triplespace_cli::{instance, sync};
+use triplespace_cli::{instance, sync, worker};
 
 mod common;
 
@@ -204,6 +204,20 @@ fn mirrored(id: &str, links: &Value) -> Value {
     json!({"type": "item", "id": id, "lastrevid": 5, "modified": "2026-11-22T00:00:00Z",
         "labels": {"en": {"language": "en", "value": id}}, "descriptions": {}, "aliases": {},
         "claims": {}, "sitelinks": links})
+}
+
+/// Applies what every queue holds (03 §6.2): the items a composition queued.
+async fn drain(database: &str) {
+    worker::run(worker::WorkerCommand::Run(worker::Run {
+        at: worker::At {
+            database: database.to_string(),
+        },
+        workers: 1,
+        until_idle: true,
+        idle_ms: 10,
+    }))
+    .await
+    .expect("the worker runs until idle");
 }
 
 async fn sync_dump(database: &str, entities: &[Value], version: &str) {
@@ -856,8 +870,9 @@ async fn a_page_is_on_one_item() {
         .await;
     assert_eq!(r["success"], 1, "{r}");
 
-    // A sync brings an item with the page a local item has: both keep their links, the
-    // local one has the page, and what it already has is no conflict in a later edit.
+    // A sync brings an item with the page a local item has: the local one has the page, the
+    // other does not show its link, which a report lists, and what the local one already has
+    // is no conflict in a later edit.
     sync_dump(
         &w.database,
         &[mirrored("Q405", &json!({"frwiki": link("frwiki", "Lune")}))],
@@ -868,13 +883,26 @@ async fn a_page_is_on_one_item() {
         o.item_at("frwiki", "Lune").await.as_deref(),
         Some(other.as_str())
     );
-    let got = o
-        .api("action=wbgetentities&ids=WDQ405&props=sitelinks")
-        .await;
-    assert_eq!(
-        got["entities"]["WDQ405"]["sitelinks"]["frwiki"]["title"], "Lune",
-        "{got}"
-    );
+    let links = "action=wbgetentities&ids=WDQ405&props=sitelinks";
+    let report = "action=query&list=querypage&qppage=SitelinkConflicts";
+    // Before the worker has given the wiki a row of the mirror's item, and after.
+    for _ in 0..2 {
+        let got = o.api(links).await;
+        assert_eq!(got["entities"]["WDQ405"]["sitelinks"], json!({}), "{got}");
+        let got = w.anon.api(report).await;
+        let listed = &got["query"]["querypage"];
+        assert_eq!(
+            listed["results"],
+            json!([{"value": "https://fr.wikipedia.org/wiki/Lune", "ns": 120,
+                "title": "Item:WDQ405", "ts-target": format!("Item:{other}")}]),
+            "{got}"
+        );
+        assert_eq!(listed["ts-state"]["measure"], "url", "{got}");
+        drain(&w.database).await;
+    }
+    let page = w.anon.get("/wiki/Special:SitelinkConflicts").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("WDQ405"), "{}", page.body);
     let r = o
         .write(
             "wbsetlabel",
@@ -888,6 +916,16 @@ async fn a_page_is_on_one_item() {
         .await;
     assert_eq!(r["success"], 1, "{r}");
     assert_eq!(o.item_at("frwiki", "Lune").await.as_deref(), Some("WDQ405"));
+    for _ in 0..2 {
+        let got = o.api(links).await;
+        assert_eq!(
+            got["entities"]["WDQ405"]["sitelinks"]["frwiki"]["title"], "Lune",
+            "{got}"
+        );
+        let got = w.anon.api(report).await;
+        assert_eq!(got["query"]["querypage"]["results"], json!([]), "{got}");
+        drain(&w.database).await;
+    }
     common::rebuilds_alike(&w.database, TENANT).await;
 }
 

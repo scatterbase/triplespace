@@ -211,6 +211,7 @@ The columns `len`, `latest_at`, `revisions` and `random` of `view.page` and `las
 | `PagesWithBadges` | `view.sitelink` for the tenant's own host ([0038](../decisions/0038-page-metadata-and-categories.md) §6) |
 | `ConstraintReport` | `view.constraint_violation` ([0031](../decisions/0031-property-constraints.md) §5) |
 | `Corrections`, `IdentityConflicts` | `view.correction`; `view.link` (§3.2) |
+| `SitelinkConflicts` | `view.sitelink`: the tenant's links by URL, against the mirrored ones (§3.2) |
 | `Random`, `RandomInCategory`, `RandomRootpage` | `view.page.random`, as MediaWiki's `page_random` |
 | `ListRedirects`, `BrokenRedirects`, `DoubleRedirects`, `RandomRedirect` | `view.redirect` joined to `view.page` ([0051](../decisions/0051-page-redirects.md) §6) |
 | `PagesWithProp` | `view.page_prop` ([0055](../decisions/0055-templatestyles-templatedata-and-page-properties.md) §6) |
@@ -286,9 +287,9 @@ The forms are `NewItem`, `NewProperty`, `SetLabel`, `SetDescription`, `SetAliase
 
 ### 3.2 Identity and correction pages
 
-*Sources: [0047](../decisions/0047-special-pages.md) §6.*
+*Sources: [0047](../decisions/0047-special-pages.md) §6, A52; [0026](../decisions/0026-sitelinks.md) §4.*
 
-Three pages give addresses to things 0002 and 0004 already describe, and a fourth lists proposals:
+Three pages give addresses to things 0002 and 0004 already describe, a fourth lists the sitelinks a local one hides, and a fifth lists proposals:
 
 - **`Special:LinkEntities`** is the form for `same-as`, `different-from` and `equivalent-property` ([0004](../decisions/0004-identity-clusters-and-equivalence.md) §9). It needs `ts-link`, and `ts-linkproperty` for `equivalent-property`, and counts in the `link` rate class ([0024](../decisions/0024-subsidiary-accounts.md) §5). It is prefilled from a refused merge and from a conflict row.
 - **`Special:IdentityConflicts`** is 0004 §10's review list. It shows held links (`view.link` with `status = 'held'`) and the duplicate-key conflicts of [0009](../decisions/0009-keyed-entity-types-and-domain.md) §9.
@@ -298,9 +299,13 @@ Three pages give addresses to things 0002 and 0004 already describe, and a fourt
   - It can be filtered by state (`active`, `redundant`, `dangling`; [0003](../decisions/0003-statement-ui.md) §4), kind (`rank`, `suppress`, `term`) and upstream graph.
   - It offers **Retire** for redundant corrections, singly or in bulk, and review for dangling ones.
   - 0002 §7 notes that this list "doubles as a list of fixes to report upstream": its export per upstream graph is **Propose**, which opens a proposal thread per subject for the selection ([0067](../decisions/0067-proposals.md) §4; [14](14-discussions.md)).
+- **`Special:SitelinkConflicts`** lists the mirrored sitelinks that are not shown because an item of the tenant's links to the same page ([06](06-statements-and-properties.md) §4.5; [0026](../decisions/0026-sitelinks.md) A16).
+  - Each row names the mirrored item, the local item that has the page, and the page's URL, in the order of the URLs. It is live, over the tenant's own links.
+  - It is a report like any other (§2): `list=querypage` and `GET /reports/SitelinkConflicts` serve it in its public form, so a row with a hidden item on either side is not listed (§2.5). A link that lost to another mirror's is not on it, since no record of the tenant's made it so.
+  - An editor settles a row by merging or linking the two items, by taking the local link away, or upstream.
 - **`Special:Proposals`** lists the tenant's proposals by state, destination wiki and proposer ([0067](../decisions/0067-proposals.md) §7).
 
-All four are in the `identity` group of `Special:SpecialPages`.
+All five are in the `identity` group of `Special:SpecialPages`.
 
 ## 4. Special:Nuke, Special:Export and Special:Import
 

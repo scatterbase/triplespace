@@ -8,9 +8,17 @@
 //! which entity has the page is decided at the read, the local graph's link first and then
 //! the provider order (06 §4.5). The answer therefore does not depend on which was composed
 //! first, and an entity whose link lost has the page again when the other lets go of it.
+//!
+//! The entity whose link lost does not show it ([`drop_lost`]): the resolved view leaves the
+//! link out, and the row stays. Its composition depends on another entity's links, so a
+//! change to who holds a URL queues the composition of the others that hold it
+//! (`contested`), as a projected statement queues its target ([`crate::inverse`]). A
+//! mirrored entity that loses a page to a tenant's own link gets the tenant's row by it
+//! (03 §7), and no other tenant is told anything.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use scatter_log_postgres::PgClient;
 use scatter_normalize::ValueKey;
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::id::EntityId;
@@ -18,12 +26,16 @@ use scatter_wikibase_model::sites::{SiteRegistry, host_and_path};
 use scatter_wikibase_resolve::Contribution;
 
 use crate::acl_read::Hidden;
+use crate::backend::PgCx;
 use crate::common::Partitions;
 use crate::entities::EntityProjection;
 
 /// The longest key the table holds, in bytes: an index entry must fit in a third of a
 /// Postgres page. A longer URL has no row, and a local write of one is refused.
 pub const MAX_KEY: usize = 2_000;
+
+/// The graph of a tenant's own assertions.
+const LOCAL: &str = "local";
 
 fn sql(e: &tokio_postgres::Error) -> String {
     crate::common::describe(e)
@@ -97,8 +109,16 @@ pub struct Holder {
     /// What the viewer is told holds it: the canonical member of the entity's cluster, or
     /// the entity where the viewer may not read that; `None` where they may read neither.
     pub shown: Option<String>,
+    /// The graph whose link it is.
+    pub graph: String,
+}
+
+impl Holder {
     /// Whether the link is the tenant's own, not a mirror's or a source's.
-    pub local: bool,
+    #[must_use]
+    pub fn local(&self) -> bool {
+        self.graph == LOCAL
+    }
 }
 
 /// The entities that hold each of `keys` as a sitelink in the tenant's resolved view, the
@@ -118,7 +138,7 @@ pub async fn holders<C: Partitions>(
     hidden: &Hidden,
     keys: &[ValueKey],
 ) -> Result<BTreeMap<ValueKey, Vec<Holder>>, String> {
-    let mut found: BTreeMap<ValueKey, Vec<(String, Holder)>> = BTreeMap::new();
+    let mut found: BTreeMap<ValueKey, Vec<Holder>> = BTreeMap::new();
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
@@ -160,27 +180,314 @@ pub async fn holders<C: Partitions>(
             shown: r
                 .get::<_, Option<String>>(3)
                 .filter(|_| !hidden.every_entity()),
-            local: r.get::<_, &str>(2) == "local",
+            graph: r.get(2),
         };
-        found.entry(key).or_default().push((r.get(2), holder));
+        found.entry(key).or_default().push(holder);
     }
     let mut out = BTreeMap::new();
     for (key, mut held) in found {
         if held.len() > 1 {
-            let first = EntityId::parse(&held[0].1.entity_id).map_err(|e| e.to_string())?;
+            let first = EntityId::parse(&held[0].entity_id).map_err(|e| e.to_string())?;
             let graphs = order.graph_order(client, tenant, &first).await?;
-            held.sort_by_key(|(graph, h)| {
+            held.sort_by_key(|h| {
                 (
-                    graph != "local",
-                    graphs.rank(graph),
+                    !h.local(),
+                    graphs.rank(&h.graph),
                     h.entity_id.len(),
                     h.entity_id.clone(),
                 )
             });
         }
-        out.insert(key, held.into_iter().map(|(_, h)| h).collect());
+        out.insert(key, held);
     }
     Ok(out)
+}
+
+/// Takes out of `entity`, the resolved state of `contributions` on `tenant`, each link whose
+/// page another entity has by a graph that comes before the link's own (06 §4.5): a mirror's
+/// link that a local one beats, or one of a provider the instance ranks lower. `members` are
+/// the entities it is the same thing as, itself among them, which share its pages.
+///
+/// - A local link is never taken out: a write is asked first (06 §4.2).
+/// - Two links of one graph both stay. A sync brings the item a page moved to before the one
+///   it left, and what each holds is what the mirror says of it.
+/// - An entity that not everyone may read takes no page from another, so that no reader
+///   learns of it from a link that is missing (09 §5.3). A deleted one holds none.
+///
+/// One index probe for an entity with a link that is not local; the rest is read only where
+/// another entity holds one of its pages.
+///
+/// 0026 §4 (A16).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn drop_lost<C: Partitions>(
+    client: &C,
+    order: &EntityProjection,
+    tenant: &str,
+    entity: &mut Entity,
+    contributions: &[Contribution],
+    members: &[String],
+) -> Result<(), String> {
+    let sites = SiteRegistry::default_registry();
+    // Each link that may lose: its site, its page, and the graph it is from.
+    let mut may_lose: Vec<(String, ValueKey, String)> = Vec::new();
+    for (site, link) in &entity.sitelinks {
+        let Some(from) = contributions
+            .iter()
+            .find(|c| c.entity.sitelinks.contains_key(site))
+            .filter(|c| c.graph != LOCAL)
+        else {
+            continue;
+        };
+        if let Some(key) = sites
+            .sitelink_key(link)
+            .filter(|k| k.as_str().len() <= MAX_KEY)
+        {
+            may_lose.push((site.clone(), key, from.graph.clone()));
+        }
+    }
+    if may_lose.is_empty() {
+        return Ok(());
+    }
+    let asked: Vec<&str> = may_lose.iter().map(|(_, k, _)| k.as_str()).collect();
+    let others: BTreeSet<(String, String)> = client
+        .query(
+            "SELECT s.url_key, s.graph FROM view.sitelink s
+              WHERE s.tenant IN ($1, '') AND s.url_key = ANY($2) AND s.entity_id <> ALL($3)",
+            &[&tenant, &asked, &members],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    may_lose.retain(|(_, key, graph)| others.iter().any(|(k, g)| k == key.as_str() && g != graph));
+    if may_lose.is_empty() {
+        return Ok(());
+    }
+    let keys: Vec<ValueKey> = may_lose.iter().map(|(_, k, _)| k.clone()).collect();
+    let held = holders(client, order, tenant, &Hidden::NONE, &keys).await?;
+    let graphs = order.graph_order(client, tenant, &entity.id).await?;
+    for (site, key, graph) in may_lose {
+        for other in held.get(&key).into_iter().flatten() {
+            let before = other.local() || graphs.rank(&other.graph) < graphs.rank(&graph);
+            if other.graph == graph || !before || members.contains(&other.entity_id) {
+                continue;
+            }
+            let id = EntityId::parse(&other.entity_id).map_err(|e| e.to_string())?;
+            if tenant.is_empty() || crate::inverse::public(client, tenant, &id).await? {
+                entity.sitelinks.remove(&site);
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The links [`drop_lost`] takes out because of a tenant's own, for the report
+/// `SitelinkConflicts` (06 §4.5; 21 §3.2): each item whose link lost, the page, and the
+/// tenant's item that has it, in the order of the pages' URLs. It is a live query over the
+/// tenant's own links, in the public form of every report (0047 §4.5): an item hidden from
+/// an anonymous reader is on neither side of a row.
+///
+/// # Errors
+///
+/// The database's.
+pub(crate) async fn lost<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    public: &crate::reports::Public,
+    offset: i64,
+    limit: i64,
+) -> Result<Vec<crate::reports::Row>, String> {
+    // The namespace of items.
+    const ITEM: i32 = 120;
+    if public.local_graph {
+        return Ok(Vec::new());
+    }
+    let shown = |alias: &str| {
+        format!(
+            "NOT {alias}.deleted AND NOT ({alias}.id = ANY($4)) AND NOT ({alias}.type = ANY($5))"
+        )
+    };
+    let rows = client
+        .query(
+            &format!(
+                "SELECT lost.entity_id, own.entity_id, own.url_key
+                 FROM view.sitelink own
+                 JOIN view.entity w ON w.tenant = $1 AND w.id = own.entity_id AND {winner}
+                 JOIN view.sitelink lost ON lost.url_key = own.url_key AND lost.tenant IN ($1, '')
+                   AND lost.entity_id <> own.entity_id AND lost.graph <> 'local'
+                 JOIN view.entity l ON l.tenant = lost.tenant AND l.id = lost.entity_id AND {loser}
+                 WHERE own.tenant = $1 AND own.graph = 'local'
+                   AND (w.cluster_id IS NULL OR l.cluster_id IS DISTINCT FROM w.cluster_id)
+                   AND (lost.tenant = $1 OR NOT EXISTS (
+                     SELECT 1 FROM view.entity o WHERE o.tenant = $1 AND o.id = lost.entity_id))
+                 ORDER BY own.url_key, lost.entity_id OFFSET $2 LIMIT $3",
+                winner = shown("w"),
+                loser = shown("l"),
+            ),
+            &[
+                &tenant,
+                &offset,
+                &limit,
+                &public.entities,
+                &public.entity_types,
+            ],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let stored: &str = r.get(2);
+            let url = crate::resolvers::stored_key(stored).map_or_else(
+                || stored.to_string(),
+                |k| crate::resolvers::bare_key(&k).to_string(),
+            );
+            crate::reports::Row {
+                ns: ITEM,
+                title: r.get(0),
+                value: url,
+                extra: serde_json::json!({
+                    "target": {"ns": ITEM, "title": r.get::<_, String>(1)}
+                }),
+            }
+        })
+        .collect())
+}
+
+/// A row of `view.sitelink` as [`contested`] is given it: the entity, its URL's key, and the
+/// graph the link is from.
+pub(crate) type Held = (String, String, String);
+
+/// Queues the composition of every entity whose links may be shown or not by `changed`, the
+/// rows of `tenant` that were added or taken (06 §4.5): each other entity that holds one of
+/// their URLs by another graph's link. Composing one changes no row, so the queue drains.
+///
+/// - A change to a shared row reaches the shared rows, which every tenant reads, and the
+///   tenants' own of the other entity. Where a tenant's own link is to the page, each shared
+///   entity that links to it is composed on that tenant, the one of the changed row among
+///   them: what the shared view now shows of each, the tenant must not. The entity itself is
+///   queued on the shared view too, since a block composes its entities without asking who
+///   else holds their pages.
+/// - A change to a tenant's row reaches that tenant alone: every row of its own, and a shared
+///   entity where the change is to a local link, which is what gives the tenant a row of it.
+///   `hiding` asks for the shared ones whatever changed: what one tenant hides, the shared
+///   view still counts.
+pub(crate) async fn contested(
+    cx: &PgCx,
+    tenant: &str,
+    changed: &[Held],
+    hiding: bool,
+) -> Result<(), String> {
+    if changed.is_empty() {
+        return Ok(());
+    }
+    let mut by_key: BTreeMap<&str, Vec<&Held>> = BTreeMap::new();
+    for row in changed {
+        by_key.entry(row.1.as_str()).or_default().push(row);
+    }
+    let keys: Vec<&str> = by_key.keys().copied().collect();
+    let shared = tenant.is_empty();
+    // The tenants' rows are found by an index of their own (`sitelink_tenants`).
+    let rows = if shared {
+        cx.query(
+            "SELECT s.url_key, s.tenant, s.entity_id, s.graph FROM view.sitelink s
+              WHERE s.tenant = '' AND s.url_key = ANY($1)
+             UNION ALL
+             SELECT s.url_key, s.tenant, s.entity_id, s.graph FROM view.sitelink s
+              WHERE s.tenant <> '' AND s.url_key = ANY($1)",
+            &[&keys],
+        )
+        .await
+    } else {
+        cx.query(
+            "SELECT s.url_key, s.tenant, s.entity_id, s.graph FROM view.sitelink s
+              WHERE s.tenant IN ($2, '') AND s.url_key = ANY($1)",
+            &[&keys, &tenant],
+        )
+        .await
+    }
+    .map_err(|e| sql(&e))?;
+    let rows: Vec<(&str, &str, &str, &str)> = rows
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
+        .collect();
+    let mut due: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for &(key, on, other, graph) in &rows {
+        for (entity, _, from) in by_key.get(key).into_iter().flatten() {
+            if entity == other || from == graph {
+                continue;
+            }
+            let at = if shared { on } else { tenant };
+            let reached = shared || on == tenant || from == LOCAL || hiding;
+            if graph != LOCAL && reached {
+                due.entry(at).or_default().insert(other);
+            }
+            if shared && on.is_empty() {
+                due.entry(at).or_default().insert(entity);
+            }
+            if shared && graph == LOCAL {
+                let linked = rows.iter().filter(|(k, t, _, _)| *k == key && t.is_empty());
+                let linked = linked.map(|(_, _, id, _)| *id).filter(|id| *id != other);
+                due.entry(at)
+                    .or_default()
+                    .extend(linked.chain([entity.as_str()]));
+            }
+        }
+    }
+    for (at, ids) in due {
+        let ids: Vec<String> = ids.into_iter().map(str::to_string).collect();
+        crate::inverse::queue(cx, at, &ids).await?;
+    }
+    Ok(())
+}
+
+/// Queues the composition of the entities that hold a page one of `ids` holds, when who may
+/// read those changed on `tenant`: an entity not everyone may read takes no page from another
+/// ([`drop_lost`]), and a deleted one has none.
+///
+/// # Errors
+///
+/// The database's.
+pub(crate) async fn readers_changed(cx: &PgCx, tenant: &str, ids: &[String]) -> Result<(), String> {
+    if tenant.is_empty() || ids.is_empty() {
+        return Ok(());
+    }
+    let held: Vec<Held> = cx
+        .query(
+            "SELECT DISTINCT entity_id, url_key, graph FROM view.sitelink
+              WHERE tenant IN ($1, '') AND entity_id = ANY($2)",
+            &[&tenant, &ids],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .collect();
+    contested(cx, tenant, &held, true).await
+}
+
+/// The entities a set holds on `tenant`, for [`readers_changed`].
+///
+/// # Errors
+///
+/// The database's.
+pub(crate) async fn set_entities(cx: &PgCx, tenant: &str, set: u64) -> Result<Vec<String>, String> {
+    let set = i64::try_from(set).map_err(|e| e.to_string())?;
+    Ok(cx
+        .query(
+            "SELECT id FROM view.set_member WHERE tenant = $1 AND set_id = $2 AND kind = 'entity'",
+            &[&tenant, &set],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .iter()
+        .map(|r| r.get(0))
+        .collect())
 }
 
 #[cfg(test)]

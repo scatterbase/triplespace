@@ -68,6 +68,12 @@ fn querypage(q: &str) -> Value {
             state("index", "none", 0),
             false,
         ),
+        "SitelinkConflicts" => (
+            json!([{"value": "https://en.wikipedia.org/wiki/Berlin", "ns": 120,
+                "title": "Item:WDQ64", "ts-target": "Item:Q5"}]),
+            state("index", "url", 0),
+            false,
+        ),
         _ => (json!([]), state("projection", "none", 0), false),
     };
     let mut v = json!({"query": {"querypage": {"name": page, "results": results, "ts-state": st}}});
@@ -246,6 +252,14 @@ async fn redirects_times_and_properties() {
         "{html}"
     );
     assert!(html.contains("<a href=\"/wiki/Property:P2\">P2</a>"));
+    // 06 §4.5; 0026 §4: the item whose link lost, the item that has the page, and the page.
+    let (_, html) = get_from(&api(ALL), "/wiki/Special:SitelinkConflicts").await;
+    assert!(
+        html.contains(
+            ">Item:WDQ64</a> \u{2192} <a href=\"/wiki/Item:Q5\">Item:Q5</a> (https://en.wikipedia.org/wiki/Berlin)"
+        ),
+        "{html}"
+    );
 }
 
 #[tokio::test]

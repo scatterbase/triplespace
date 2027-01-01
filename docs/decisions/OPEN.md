@@ -155,6 +155,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0026 A13](0026-sitelinks.md#a13-a-mirrors-sitelink-can-be-replaced-and-removing-it-is-refused) | 2026-12-31 | A mirror's sitelink can be replaced, and removing it is refused |
 | [0026 A14](0026-sitelinks.md#a14-a-rollback-and-a-jobs-revert-ask-who-has-the-page) | 2026-12-31 | A rollback and a job's revert ask who has the page |
 | [0026 A15](0026-sitelinks.md#a15-a-bulk-job-asks-who-has-the-page-of-its-own-lines-too) | 2027-01-01 | A bulk job asks who has the page, of its own lines too |
+| [0026 A16](0026-sitelinks.md#a16-a-link-that-lost-its-page-is-not-shown-and-comes-back) | 2027-01-01 | A link that lost its page is not shown, and comes back |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
 | [0029 A13](0029-resolver-namespaces.md#a13-a-sitelinks-url-is-not-unique-in-the-table-the-lookup-gives-it-to-one-entity) | 2026-12-31 | A sitelink's URL is not unique in the table; the lookup gives it to one entity |
@@ -193,6 +194,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0047 A49](0047-special-pages.md#a49-a-report-lists-nothing-hidden-while-its-work-waits) | 2026-12-29 | A report lists nothing hidden while its work waits |
 | [0047 A50](0047-special-pages.md#a50-readers-of-a-report-that-is-computed-live-share-the-computation) | 2026-12-30 | Readers of a report that is computed live share the computation |
 | [0047 A51](0047-special-pages.md#a51-the-first-build-of-a-tenants-reports-is-made-by-the-worker-where-it-fails) | 2026-12-30 | The first build of a tenant's reports is made by the worker where it fails |
+| [0047 A52](0047-special-pages.md#a52-a-report-lists-the-sitelinks-a-local-one-hides) | 2027-01-01 | A report lists the sitelinks a local one hides |
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0051 A10](0051-page-redirects.md#a10-a-move-over-a-redirect-is-logged-as-movemoveredir-and-its-record-names-what-it-displaced) | 2026-12-06 | A move over a redirect is logged as `move/move_redir`, and its record names what it displaced |
@@ -215,6 +217,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0078 A10](0078-entity-sources.md#a10-the-sources-namespace-its-resolution-and-minting-as-built) | 2026-11-23 | The source's namespace, its resolution and minting, as built |
 | [0078 A12](0078-entity-sources.md#a12-a-takedown-writes-to-a-sources-partition-too) | 2026-12-29 | A takedown writes to a source's partition too |
 | [0082 A2](0082-source-form-and-the-shared-view.md#a2-the-instances-content-languages) | 2026-11-04 | The instance's content languages |
+| [0082 A4](0082-source-form-and-the-shared-view.md#a4-an-overlay-row-goes-when-the-entity-reads-as-the-shared-one) | 2027-01-01 | An overlay row goes when the entity reads as the shared one |
 | [0083 A8](0083-write-path-in-three-tiers.md#a8-the-workers-commands-and-the-first-fan-out-on-the-queue) | 2026-11-23 | The worker's commands, and the first fan-out on the queue |
 | [0083 A9](0083-write-path-in-three-tiers.md#a9-the-write-in-two-transactions-as-built) | 2026-11-23 | The write in two transactions, as built |
 | [0083 A13](0083-write-path-in-three-tiers.md#a13-work-that-hides-something-is-not-given-up) | 2026-12-30 | Work that hides something is not given up |

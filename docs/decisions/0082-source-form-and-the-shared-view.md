@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-09
-- **Updated:** 2026-12-28 (A3)
+- **Updated:** 2027-01-01 (A4)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0029](0029-resolver-namespaces.md), [0080](0080-tenants-as-entity-sources.md), [0083](0083-write-path-in-three-tiers.md)
 
@@ -112,3 +112,12 @@ James's direction, from the design review of 2026-10-09:
 - **Summary:** `term_prefix` covers every label and alias in `view.term`, those of mirrored entities included, on every profile, and leaves descriptions out, because people do not typically look things up by description. §6 had it partial over the tenants' own rows and never created over mirrored ones. It was never built that way, since the search reads the shared rows through it, and without them mirrored entities could be found only by scanning the table. The cost that §6 meant to avoid is small now that the shared rows hold only the instance's term languages: about 13 GB of a full mirror's 712 GB, and 16 GB with descriptions, which no search read (`docs/testing/performance.md` §15). The search index stays the way to serve `wbsearchentities` at Wikidata scale. Chapter text: 00 §2.8; 03 §4.3, §11.6; 05 §5.8; 22 §6.
 
 Replaced text: 00 §2.8; 03 §4.3, §11.6; 05 §5.8; 22 §6.
+
+### A4. An overlay row goes when the entity reads as the shared one
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §5
+- **Summary:** A tenant's row of a mirrored entity is taken away by the composition worker once it says nothing the shared row does not: the tenant asserts nothing about the entity, neither view has it in a cluster, and its composition is the shared one's, byte for byte. A projected statement and a link of the tenant's own (0026 A16) each give a row to an entity the tenant never wrote about, and when they went the row stayed, so that a rebuild, which never makes it, derived other rows than the ones written. The composition that an edit, a link or an erasure runs itself is as it was, and takes none away: a row left by a removed link goes when the worker next composes the entity. A row that carries the tenant's deletion stays. The tenant's update stream already has the overlay end there (08 §10.5). Chapter text: 03 §7.
+
+Replaced text: none.

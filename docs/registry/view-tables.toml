@@ -175,8 +175,8 @@ name = "sitelink"
 owner = "triplespace-projections::entities"
 holds = ["content"]
 erase = { rederive = "entities" }
-hide = "read-time"
-why = "An entity's sitelinks by the URL each names, with their titles and badges, from its composition, which replaces them with the entity's terms, as an erasure does in its unit of work (`entities`); a lookup by site and title answers a hidden entity as it answers none, and a write refused because a hidden entity has the page does not name it (`sitelinks::holders`)."
+hide = { flag = "sitelinks" }
+why = "An entity's sitelinks by the URL each names, with their titles and badges, from its composition, which replaces them with the entity's terms, as an erasure does in its unit of work (`entities`); a lookup by site and title answers a hidden entity as it answers none, and a write refused because a hidden entity has the page does not name it (`sitelinks::holders`). A hidden entity takes no page from another, so each entity whose link it had beaten is composed again when it is hidden, and when it is shown (`sitelinks::readers_changed`; 06 §4.5)."
 
 [[table]]
 name = "match_key"
