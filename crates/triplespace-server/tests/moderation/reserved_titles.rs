@@ -140,6 +140,134 @@ async fn a_title_reserved_after_its_page_is_gone_is_rebuilt() {
     assert_eq!(r["edit"]["pageid"], again, "{r}");
 }
 
+/// 03 §6.1 (0013 A131): a title that a move took is rebuilt too: once it was a deleted
+/// page's, once its reservation was lifted, and where the page that had filled a reservation
+/// left it; and so is a page that filled a reservation and was deleted and put back. A move
+/// takes no title that is reserved, whoever moves the page (09 §4.8).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_a_move_took_is_rebuilt_beside_its_reservations() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token, _) = moderated("reservedmoves").await;
+    let db = direct(&database).await;
+
+    // Deleted, taken by a move, deleted again, and reserved.
+    save(&mut alice, &token, "Project:Ad", "Buy now.").await;
+    act(&mut alice, &token, "delete", "Project:Ad").await;
+    save(&mut alice, &token, "Project:Draft", "A text.").await;
+    move_page(&mut alice, &token, "Project:Draft", "Project:Ad").await;
+    act(&mut alice, &token, "delete", "Project:Ad").await;
+    reserved(&mut alice, &token, "Project:Ad", "create=sysop").await;
+    // Deleted and reserved: refused to a move by someone the reservation admits, and taken
+    // by one once it is lifted.
+    save(&mut alice, &token, "Project:Lifted", "The first.").await;
+    act(&mut alice, &token, "delete", "Project:Lifted").await;
+    reserved(&mut alice, &token, "Project:Lifted", "create=owner").await;
+    save(&mut alice, &token, "Project:Other", "The second.").await;
+    let r = alice
+        .api_post(&format!(
+            "action=move&from=Project:Other&to=Project:Lifted&noredirect=1&token={}",
+            enc(&token)
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "ts-restricted-title", "{r}");
+    let r = reserve(&mut alice, &token, "Project:Lifted", "create=all").await;
+    assert!(r.get("error").is_none(), "{r}");
+    move_page(&mut alice, &token, "Project:Other", "Project:Lifted").await;
+    // Reserved and filled, moved away, and the title taken by a move.
+    reserved(&mut alice, &token, "Project:Left", "create=owner").await;
+    save(&mut alice, &token, "Project:Left", "Admitted.").await;
+    move_page(&mut alice, &token, "Project:Left", "Project:Gone").await;
+    save(&mut alice, &token, "Project:Next", "The next.").await;
+    move_page(&mut alice, &token, "Project:Next", "Project:Left").await;
+    // Reserved and filled, deleted, and put back.
+    let filled = reserved(&mut alice, &token, "Project:Filled", "create=owner").await;
+    save(&mut alice, &token, "Project:Filled", "Admitted.").await;
+    act(&mut alice, &token, "delete", "Project:Filled").await;
+    act(&mut alice, &token, "undelete", "Project:Filled").await;
+
+    let titles = ["Ad", "Lifted", "Left", "Gone", "Filled"];
+    let mut live = Vec::new();
+    for title in titles {
+        live.push(rows(&db, title).await);
+    }
+    assert!(
+        matches!(
+            live[0][..],
+            [(_, true, false), (_, true, false), (_, false, true)]
+        ),
+        "{:?}",
+        live[0]
+    );
+    assert!(
+        matches!(live[1][..], [(_, true, false), (_, false, false)]),
+        "{:?}",
+        live[1]
+    );
+    assert!(matches!(live[2][..], [(_, false, false)]), "{:?}", live[2]);
+    assert!(matches!(live[3][..], [(_, false, false)]), "{:?}", live[3]);
+    assert_eq!(live[4], [(i64::try_from(filled).unwrap(), false, false)]);
+    for _ in 0..2 {
+        rebuilds_alike(&database).await;
+        for (title, live) in titles.iter().zip(&live) {
+            assert_eq!(&rows(&db, title).await, live, "{title}");
+        }
+    }
+}
+
+/// 03 §6.1 (0013 A131): an instance that an earlier version's rebuild left stuck is finished
+/// by running `triplespace rebuild`. That rebuild emptied every row of `view.page` but the
+/// reservations, and stopped at the record of the page that had held the title, with its
+/// mark on the views.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rebuild_that_a_reservation_stopped_is_finished_by_another() {
+    use triplespace_cli::status::{Rebuild, rebuild};
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token, _) = moderated("reservedstuck").await;
+    let db = direct(&database).await;
+    save(&mut alice, &token, "Project:Spam", "Buy now.").await;
+    act(&mut alice, &token, "delete", "Project:Spam").await;
+    let spam = reserved(&mut alice, &token, "Project:Spam", "create=sysop").await;
+    let live = common::views(&database, TENANT).await;
+    let run = || {
+        rebuild(Rebuild {
+            database: database.clone(),
+            accept_lost: false,
+        })
+    };
+
+    // What it left: the views as far as the page's record, and the reservation beside them.
+    db.batch_execute(
+        "CREATE TABLE public.kept AS SELECT * FROM view.page WHERE reserved;
+         ALTER TABLE view.page ADD CONSTRAINT stops CHECK (title <> 'Spam') NOT VALID",
+    )
+    .await
+    .unwrap();
+    run().await.expect_err("the replay stops at the page");
+    db.batch_execute(
+        "ALTER TABLE view.page DROP CONSTRAINT stops;
+         DELETE FROM view.page WHERE reserved;
+         INSERT INTO view.page SELECT * FROM public.kept",
+    )
+    .await
+    .unwrap();
+    let held = [(i64::try_from(spam).unwrap(), false, true)];
+    assert_eq!(rows(&db, "Spam").await, held);
+    let api = "/w/api.php?action=query&meta=siteinfo&format=json";
+    let r = alice.send("GET", api, None, None, &[]).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
+
+    run().await.expect("run again, it comes to its end");
+    common::alike(&live, &common::views(&database, TENANT).await);
+    let r = alice.send("GET", api, None, None, &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
 /// 03 §6.1 (0013 A131): a talk page's title is reserved as another's is, and a rebuild
 /// makes it and the threads under it again.
 #[tokio::test(flavor = "multi_thread")]
