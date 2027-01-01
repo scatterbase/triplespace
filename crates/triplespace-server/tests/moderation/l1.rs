@@ -472,12 +472,88 @@ async fn a_diff_is_served_only_under_its_own_entity() {
     assert_eq!(forged.status, StatusCode::NOT_FOUND, "{}", forged.body);
 }
 
+/// What L1 keeps of a thread and of its talk page's listing, and the generations of the two
+/// pages that their keys name, before a restriction is written.
+struct KeptThread {
+    thread: u64,
+    talk: u64,
+    keys: Vec<triplespace_cache::Key>,
+    generations: [i32; 2],
+}
+
+impl KeptThread {
+    /// The entries L1 holds now, of which each family has one at least.
+    async fn now(l1: &L1, db: &tokio_postgres::Client, thread: u64, talk: u64) -> Self {
+        let mut keys = Vec::new();
+        for kept in [format!("th:{thread}"), format!("tp:{talk}")] {
+            let of = l1
+                .keys_matching(&format!("c{}:{TENANT}:{kept}:*", l1.epoch()))
+                .await
+                .unwrap();
+            assert!(!of.is_empty(), "L1 keeps no `{kept}`");
+            keys.extend(of);
+        }
+        Self {
+            thread,
+            talk,
+            keys,
+            generations: Self::generations(db, thread, talk).await,
+        }
+    }
+
+    async fn generations(db: &tokio_postgres::Client, thread: u64, talk: u64) -> [i32; 2] {
+        let mut out = [0; 2];
+        for (g, page) in out.iter_mut().zip([thread, talk]) {
+            *g = db
+                .query_one(
+                    "SELECT generation FROM view.page WHERE tenant = $1 AND page_id = $2",
+                    &[&TENANT, &i64::try_from(page).unwrap()],
+                )
+                .await
+                .unwrap()
+                .get(0);
+        }
+        out
+    }
+
+    /// Fails unless the restriction that has just answered moved both generations, so that
+    /// no read asks for an entry from before it, and its purge, once the worker and L1's
+    /// consumer have run, deleted every one of them (03 §9.6 steps 1 and 2).
+    async fn lapsed(
+        self,
+        app: &App,
+        database: &str,
+        l1: &L1,
+        db: &tokio_postgres::Client,
+        what: &str,
+    ) {
+        let now = Self::generations(db, self.thread, self.talk).await;
+        for ((page, before), now) in ["thread", "talk page"]
+            .iter()
+            .zip(self.generations)
+            .zip(now)
+        {
+            assert!(now > before, "{what}: the {page}'s generation stayed {now}");
+        }
+        super::erasure::drain(database).await;
+        purge_l1(app, l1).await;
+        for k in &self.keys {
+            assert!(l1.get(k).await.is_none(), "{what}: the purge left {k}");
+        }
+    }
+}
+
 /// `th:` and `tp:` (03 §9.4, §12.1; 0119 A9): a thread and its talk page's listing are kept
 /// for their visibility set and served from there to every reader who satisfies it; a
 /// reply moves both keys; a post whose text a `record` ACL hides from the set's reader is
 /// answered to each reader for itself, the entry holding only that it is; a thread
 /// restricted to a group is kept under that group's segment, and served to no one
 /// outside it. The keys are their families' builders' (0127 §3).
+///
+/// The restrictions are written through the routes that serve them, and each of the three,
+/// a post hidden, the talk page restricted and that restriction lifted, moves the
+/// generations of the thread and of its talk page and has the entries from before it
+/// deleted (03 §9.6; [`KeptThread::lapsed`]).
 #[tokio::test(flavor = "multi_thread")]
 #[allow(clippy::too_many_lines)]
 async fn a_thread_and_its_listing_are_kept_for_their_visibility_set() {
@@ -562,35 +638,22 @@ async fn a_thread_and_its_listing_are_kept_for_their_visibility_set() {
     assert_eq!(got["threads"][0]["subject"], "Kept subject", "{got}");
     assert_eq!(got["threads"][0]["posts"], 2, "{got}");
 
-    // The reply's text hidden from all but the board: the set's reader is refused it, so
-    // the entry says only that, and each reader is answered for itself.
+    // The reply's text hidden from all but administrators: the set's reader is refused it,
+    // so the entry says only that, and each reader is answered for itself.
     let db = direct(&database).await;
-    let pages: i64 = db
-        .query_one(
-            "SELECT partition FROM log.partition WHERE tenant = $1 AND name = 'pages'",
-            &[&TENANT],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    let pages = scatter_log_postgres::ids::partition_from_db(pages);
-    let reply_offset: i64 = db
-        .query_one(
-            "SELECT latest_offset FROM view.post WHERE tenant = $1 AND revid = $2",
-            &[&TENANT, &i64::try_from(reply).unwrap()],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    common::write_acl(
-        &db,
-        TENANT,
-        &format!("acl:record:{pages}:{reply_offset}"),
-        "board",
-        "moderation",
-        Some(json!({"parts": ["text"]})),
-    )
-    .await;
+    let before = KeptThread::now(&l1, &db, thread, talk).await;
+    let r = alice
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={reply}&hide=content&reason=test&token={t}"
+        ))
+        .await;
+    assert_eq!(
+        r["revisiondelete"]["items"][0]["texthidden"], true,
+        "the reply's text is hidden: {r}"
+    );
+    before
+        .lapsed(&app, &database, &l1, &db, "a post hidden")
+        .await;
     let note = |body: &Value| {
         body["posts"]
             .as_array()
@@ -612,7 +675,7 @@ async fn a_thread_and_its_listing_are_kept_for_their_visibility_set() {
     assert_eq!(
         note(&seen)["content"],
         "A reply.",
-        "the board sees it: {seen}"
+        "an administrator sees it: {seen}"
     );
     let kept = l1
         .keys_matching(&format!("c{e}:{TENANT}:th:{thread}:*"))
@@ -626,15 +689,21 @@ async fn a_thread_and_its_listing_are_kept_for_their_visibility_set() {
 
     // The talk page restricted to the board: the listing is kept under the board's
     // segment, served to the board and to no one else.
-    common::write_acl(
-        &db,
-        TENANT,
-        &format!("acl:page:{talk}"),
-        "board",
-        "confidential",
-        None,
-    )
-    .await;
+    let got = anon.rest("GET", &listing, None).await;
+    assert_eq!(got.status, StatusCode::OK, "{}", got.body);
+    let before = KeptThread::now(&l1, &db, thread, talk).await;
+    let acl = format!("/acl/page/{talk}");
+    let r = alice
+        .rest(
+            "PUT",
+            &acl,
+            Some(json!({"restrictions": {"read": {"group": "board"}}, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    before
+        .lapsed(&app, &database, &l1, &db, "the talk page restricted")
+        .await;
     let got = alice.rest("GET", &listing, None).await;
     assert_eq!(got.status, StatusCode::OK, "{}", got.body);
     let restricted = l1
@@ -646,4 +715,18 @@ async fn a_thread_and_its_listing_are_kept_for_their_visibility_set() {
         anon.rest("GET", &listing, None).await.status,
         StatusCode::NOT_FOUND
     );
+
+    // The restriction lifted: what was kept for the board goes, and everyone reads the
+    // listing again.
+    let got = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(got.status, StatusCode::OK, "{}", got.body);
+    let before = KeptThread::now(&l1, &db, thread, talk).await;
+    let r = alice.rest("DELETE", &acl, Some(json!({"token": at}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    before
+        .lapsed(&app, &database, &l1, &db, "the restriction lifted")
+        .await;
+    let got = anon.rest("GET", &listing, None).await;
+    assert_eq!(got.status, StatusCode::OK, "{}", got.body);
+    assert_eq!(got.body["threads"][0]["id"], thread, "{}", got.body);
 }
