@@ -19,9 +19,8 @@
 //! (07 §6.3; 03 §9.8). [`hit`] chooses. An authenticated caller's reads are counted
 //! lazily: in process first, and in Valkey only once the process has counted a quarter of
 //! the limit (0024 A16; 0119 A3), so most of a signed-in reader's requests cost no round
-//! trip.
-// not built yet (0024 A16): a response served from L0 or L1 left uncounted, which waits on
-// the read path consulting L1 before its handler runs (0119 §6).
+//! trip. A response whose value L0 or L1 held counts as any other: the count is made before
+//! the handler that looks there has run (0024 A41).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
