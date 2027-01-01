@@ -437,6 +437,12 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   the export had finished before the sysops read it. Such a check reads the job at once, judges
   each answer by the `status` it carries, counts nothing unless every answer is of the waiting
   job, and submits another job when the runner was first (`waiting_form`).
+- A test that changes a table (a trigger, a constraint) while something migrates the same database
+  races the migrator's grants: `GRANT … ON ALL TABLES` changes each table's row in `pg_class` and
+  takes no lock on the table, so the later of the two fails with "tuple concurrently updated"
+  (`XX000`), and that can be the migration. Trying the test's own statement again mends only half
+  of it: hold the other side at a lock it takes after its grants, as `restoring` in
+  `triplespace-server/tests/moderation/rebuild.rs` does (2027-01-01).
 - A test that writes `view.acl` directly (bypassing records) calls `write_acl` and `remove_acl`
   in `triplespace-server/tests/common/mod.rs` (`mod common;`), which move the tenant's L0
   epoch on as the ACL projection does (0014 A39); after a bare `INSERT` the server's L0 goes
