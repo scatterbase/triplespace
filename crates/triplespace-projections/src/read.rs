@@ -260,6 +260,17 @@ pub async fn current<C: Partitions>(
     if let Some(m) = &cluster {
         under_member(&mut resolved.entity, m);
     }
+    // A link whose page another entity has is not shown (06 §4.5).
+    let alone = [id.as_str().to_string()];
+    crate::sitelinks::drop_lost(
+        client,
+        order,
+        tenant,
+        &mut resolved.entity,
+        &contributions,
+        cluster.as_ref().map_or(&alone[..], |m| &m.members[..]),
+    )
+    .await?;
     let page_id = headers
         .iter()
         .filter_map(|h| h.page_id)

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2027-01-01 (A15)
+- **Updated:** 2027-01-01 (A16)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0022](0022-federation.md), [Wikibase contract](../api/wikibase-compat.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -208,5 +208,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2027-01-01; unconfirmed
 - **Change:** extends §2 (A11)
 - **Summary:** A bulk job's operations pass the check an edit passes: a line that gives an item a page another item has is a reject, and fails an atomic batch. (1) A job's records are not composed while it runs, so the view is read together with what the job has written: what one line gives is taken for the next, and what one line takes away is free. What a rejected line would have given was never given. (2) Lines are read in order, in an atomic batch as well, so a job that moves a page says the removal first. (3) A `same-as` counts on whichever line of the job it is, and not only on an earlier one. (4) The reason names the site alone, since the job's record keeps it, as with a revert (A14). (5) A link named by a host that has a site alias is written under the alias, and two links to one host in one operation are refused: under two names both would have been stored. (6) Not checked on a bulk job: the allowed schemes, and whether a badge is one the tenant has. (7) An adoption is not asked. Its revisions are the source's history, in which a page may pass from one item to another, and refusing one would leave the copy incomplete; where an adopted link meets a mirror's, §4 decides. An import brings no entity, and a mirror's or a source's sync is never refused (§4). Chapter text: 06 §4.2; 05 §3.5.
+
+Replaced text: none.
+
+### A16. A link that lost its page is not shown, and comes back
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §4 (A7)
+- **Summary:** A mirrored link whose page another entity has by §4's rule is left out of the entity's resolved view, which A7 decided and A11 left unbuilt. Its row of `view.sitelink` stays, and that is what brings it back. (1) Who has a page depends on other entities, so a change to one's links queues the composition of the others that hold the page by another graph, and a tenant whose own link wins gets an overlay row of the mirrored entity, as for a projected statement (0116 §5, §6). The worker takes the row away once the entity reads as the shared one again (0082 A4). (2) Two links of one mirror both stay, since a sync is between the two and no order of graphs decides. (3) An entity that not everyone may read drops no link of another, or the missing link would tell of it; the other choice is to drop it all the same, which agrees with the lookup of a reader who may see the winner. (4) Two transactions that give two entities one page at the same moment may each miss the other, and the loser then shows the link in what is cached of it, and in the update stream, until it is next composed; a lock on the URL would close this, at a cost to every sync. A mirrored item that a tenant has hidden can do the same there, where a sync later gives it a page that another mirrored item links to: the tenant has no row of that other item, and reads the shared one, which lost the link. (5) The list for maintenance is a report of its own, `Special:SitelinkConflicts`, and not a part of `Special:Corrections`, which is not built and lists what a tenant asserted; it lists what a local link dropped, and not what one mirror dropped of another's. (6) A read of an entity with a mirrored link asks one more indexed question, and a sync's block two. Chapter text: 06 §4.5; 03 §4.3, §6.2, §7, §9.9, §9.10; 21 §3.2.
 
 Replaced text: none.

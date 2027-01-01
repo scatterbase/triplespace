@@ -3214,6 +3214,307 @@ async fn a_tenants_source_links_by_its_own_properties() {
     assert_eq!(count(&client, "SELECT count(*) FROM view.link").await, 0);
 }
 
+/// An item's `put` by a mirror, or the state a local record gives it, with its sitelinks.
+fn linked(op: &str, id: &str, links: &[(&str, &str)], page_id: u64) -> Draft {
+    let links: serde_json::Map<String, serde_json::Value> = links
+        .iter()
+        .map(|(site, title)| {
+            (
+                (*site).to_owned(),
+                json!({"site": site, "title": title, "badges": []}),
+            )
+        })
+        .collect();
+    let item = json!({"type": "item", "id": id, "labels": {"en": label("en", id)},
+        "claims": {}, "sitelinks": links});
+    let mut content = json!({"op": op, "id": id, "entity": item});
+    if op == "put" {
+        content["upstream"] = json!({"revid": page_id});
+        content["size"] = json!(120);
+    }
+    draft(PAYLOAD_CHANGESET, id, &content, None, Some(page_id))
+}
+
+/// The sites an item shows a link for on `tenant`, as a read composes it. A row that is
+/// stored whole says the same, once the worker has run.
+async fn sites_of(client: &Client, tenant: &str, id: &str) -> String {
+    let order = triplespace_projections::EntityProjection::default();
+    let read = triplespace_projections::read::current(
+        client,
+        &order,
+        tenant,
+        &scatter_wikibase_model::id::EntityId::parse(id).unwrap(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let sites: Vec<&str> = read
+        .resolved
+        .entity
+        .sitelinks
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let stored = client
+        .query_opt(
+            "SELECT (SELECT coalesce(string_agg(k, ' ' ORDER BY k), '')
+                       FROM jsonb_object_keys(CASE jsonb_typeof(e.j->'sitelinks')
+                                                   WHEN 'object' THEN e.j->'sitelinks'
+                                                   ELSE '{}' END) k)
+               FROM (SELECT convert_from(resolved, 'UTF8')::jsonb AS j FROM view.entity
+                      WHERE tenant = $1 AND id = $2 AND resolved IS NOT NULL) e",
+            &[&tenant, &id],
+        )
+        .await
+        .unwrap();
+    if let Some(r) = stored {
+        assert_eq!(r.get::<_, String>(0), sites.join(" "), "{tenant}:{id}");
+    }
+    sites.join(" ")
+}
+
+// 06 §4.5; 0026 §4 (A16): a page two entities link to is shown on one of them, a tenant's own
+// before a mirror's and a mirror's by the provider order, and two links of one mirror both
+// stay. The loser is composed again when the winner comes, lets go, is hidden or is shown,
+// whichever partition is projected first; what a tenant's link does to a mirrored item is on
+// that tenant alone; and a rebuild gives the same rows.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_page_is_shown_on_the_item_that_has_it() {
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let client = seed(client).await;
+    more_partitions(&client).await;
+    let p = pipeline();
+    let worker = Worker::new().with_all(p.consumers()).unwrap();
+    let mut store = PgLog::new(client);
+    store
+        .append(CONFIG_PARTITION, reconcile(&json!({"order": ["WD", "XD"]})))
+        .await
+        .unwrap();
+    for partition in ALL {
+        p.catch_up(&backend, &store, partition, 100).await.unwrap();
+    }
+
+    // Two mirrors: the provider order decides, whichever came first, and a link that was
+    // composed before its rival came is taken out by the worker.
+    let links = [("enwiki", "Berlin"), ("frwiki", "Paris")];
+    store
+        .append(MIRROR, linked("put", "XDQ11", &links, 201))
+        .await
+        .unwrap();
+    p.catch_up(&backend, &store, MIRROR, 100).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    assert_eq!(sites_of(store.client(), "", "XDQ11").await, "enwiki frwiki");
+    let links = [("dewiki", "Berlin"), ("enwiki", "Berlin")];
+    for (id, page) in [("WDQ64", 202), ("WDQ65", 203)] {
+        store
+            .append(WIKIDATA, linked("put", id, &links, page))
+            .await
+            .unwrap();
+    }
+    p.catch_up(&backend, &store, WIKIDATA, 100).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    for tenant in ["", TENANT] {
+        assert_eq!(sites_of(store.client(), tenant, "XDQ11").await, "frwiki");
+        // One mirror's two links both stay: a sync is between the two.
+        for id in ["WDQ64", "WDQ65"] {
+            assert_eq!(sites_of(store.client(), tenant, id).await, "dewiki enwiki");
+        }
+    }
+    let of_the_tenant = "SELECT id FROM view.entity
+                          WHERE tenant = 'librarybase' AND id ~ '^(WD|XD)Q(11|6|7)'";
+    assert!(sorted(store.client(), of_the_tenant).await.is_empty());
+
+    // The tenant's own link: the mirrored items it beats get the tenant's row, and the
+    // shared ones are as they were.
+    let links = [("dewiki", "Berlin"), ("frwiki", "Paris")];
+    store
+        .append(LOCAL, linked("create", "Q77", &links, 204))
+        .await
+        .unwrap();
+    p.catch_up(&backend, &store, LOCAL, 100).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    assert_eq!(
+        sorted(store.client(), of_the_tenant).await,
+        ["WDQ64", "WDQ65", "XDQ11"]
+    );
+    assert_eq!(
+        sites_of(store.client(), TENANT, "Q77").await,
+        "dewiki frwiki"
+    );
+    assert_eq!(sites_of(store.client(), TENANT, "XDQ11").await, "");
+    assert_eq!(sites_of(store.client(), TENANT, "WDQ64").await, "enwiki");
+    assert_eq!(sites_of(store.client(), "", "XDQ11").await, "frwiki");
+    assert_eq!(sites_of(store.client(), "", "WDQ64").await, "dewiki enwiki");
+
+    // A sync that comes after it: the new item has the page for every tenant but this one.
+    store
+        .append(
+            WIKIDATA,
+            linked("put", "WDQ70", &[("frwiki", "Paris")], 205),
+        )
+        .await
+        .unwrap();
+    p.catch_up(&backend, &store, WIKIDATA, 100).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    assert_eq!(sites_of(store.client(), "", "WDQ70").await, "frwiki");
+    assert_eq!(sites_of(store.client(), "", "XDQ11").await, "");
+    assert_eq!(sites_of(store.client(), TENANT, "WDQ70").await, "");
+    assert_eq!(
+        sorted(store.client(), of_the_tenant).await,
+        ["WDQ64", "WDQ65", "WDQ70"],
+        "XDQ11 reads as the shared row, which shows neither link now"
+    );
+    // The new item lets the page go again: the shared view gives it back to the other, and
+    // the tenant, whose own item has it, does not.
+    for (links, on_wd, on_xd, rows) in [
+        (
+            [("itwiki", "Parigi")],
+            "itwiki",
+            "frwiki",
+            ["WDQ64", "WDQ65", "XDQ11"],
+        ),
+        (
+            [("frwiki", "Paris")],
+            "frwiki",
+            "",
+            ["WDQ64", "WDQ65", "WDQ70"],
+        ),
+    ] {
+        store
+            .append(WIKIDATA, linked("put", "WDQ70", &links, 205))
+            .await
+            .unwrap();
+        p.catch_up(&backend, &store, WIKIDATA, 100).await.unwrap();
+        worker.run_until_idle(&backend, 100).await.unwrap();
+        assert_eq!(sites_of(store.client(), "", "WDQ70").await, on_wd);
+        assert_eq!(sites_of(store.client(), "", "XDQ11").await, on_xd);
+        assert_eq!(sites_of(store.client(), TENANT, "XDQ11").await, "");
+        assert_eq!(sorted(store.client(), of_the_tenant).await, rows);
+    }
+
+    // Hidden, it takes no page: each goes to the one that has it without it.
+    let hidden = |hide: bool| {
+        let mut v = json!({"target": "acl:entity:Q77", "restrictions": {}});
+        if hide {
+            v["restrictions"] = json!({"read": {"group": "sysop"}});
+            v["read_kind"] = json!("confidential");
+        }
+        draft(
+            triplespace_projections::actors::payload::ACL,
+            "acl:entity:Q77",
+            &v,
+            None,
+            None,
+        )
+    };
+    store.append(TENANT_LOG, hidden(true)).await.unwrap();
+    p.catch_up(&backend, &store, TENANT_LOG, 100).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    assert_eq!(sites_of(store.client(), TENANT, "WDQ70").await, "frwiki");
+    assert_eq!(sites_of(store.client(), TENANT, "XDQ11").await, "");
+    assert_eq!(
+        sites_of(store.client(), TENANT, "WDQ64").await,
+        "dewiki enwiki"
+    );
+    store.append(TENANT_LOG, hidden(false)).await.unwrap();
+    p.catch_up(&backend, &store, TENANT_LOG, 100).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    assert_eq!(sites_of(store.client(), TENANT, "WDQ70").await, "");
+    assert_eq!(sites_of(store.client(), TENANT, "WDQ64").await, "enwiki");
+
+    // It is the same thing as an item it beat: that one shares its pages.
+    store
+        .append(
+            LOCAL,
+            draft(
+                PAYLOAD_CHANGESET,
+                "Q77",
+                &json!({"op": "same-as", "id": "Q77", "ids": ["Q77", "WDQ64"]}),
+                None,
+                Some(204),
+            ),
+        )
+        .await
+        .unwrap();
+    p.catch_up(&backend, &store, LOCAL, 100).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    for id in ["Q77", "WDQ64"] {
+        assert_eq!(
+            sites_of(store.client(), TENANT, id).await,
+            "dewiki enwiki frwiki"
+        );
+    }
+
+    // A whole new state lets a page go, and the mirrors' items have it again.
+    store
+        .append(LOCAL, linked("create", "Q77", &[("dewiki", "Berlin")], 204))
+        .await
+        .unwrap();
+    p.catch_up(&backend, &store, LOCAL, 100).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    assert_eq!(sites_of(store.client(), TENANT, "WDQ70").await, "frwiki");
+    assert_eq!(sites_of(store.client(), TENANT, "XDQ11").await, "");
+    // The tenant then reads the shared row, and keeps none of its own: two are as they were.
+    assert_eq!(
+        sorted(store.client(), of_the_tenant).await,
+        ["WDQ64", "WDQ65"]
+    );
+    // And a sync that takes the page from the first of them gives it to the next.
+    store
+        .append(
+            WIKIDATA,
+            linked("put", "WDQ70", &[("itwiki", "Parigi")], 205),
+        )
+        .await
+        .unwrap();
+    p.catch_up(&backend, &store, WIKIDATA, 100).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    for tenant in ["", TENANT] {
+        assert_eq!(sites_of(store.client(), tenant, "XDQ11").await, "frwiki");
+        assert_eq!(sites_of(store.client(), tenant, "WDQ70").await, "itwiki");
+    }
+    assert_eq!(
+        count(
+            store.client(),
+            "SELECT count(*) FROM ops.projection_work WHERE projection = 'entity'"
+        )
+        .await,
+        0
+    );
+
+    // A rebuild, which projects every mirror before the tenant, reads the same.
+    let all = [
+        CONFIG_PARTITION,
+        INSTANCE_LOG,
+        MIRROR,
+        WIKIDATA,
+        LOCAL,
+        TENANT_LOG,
+    ];
+    let links = "SELECT t::text FROM view.sitelink t
+                 UNION ALL SELECT tenant || '|' || id || '|' || resolved_kind FROM view.entity";
+    let mut before = sorted(store.client(), links).await;
+    let ids = ["Q77", "WDQ64", "WDQ65", "WDQ70", "XDQ11"];
+    for tenant in ["", TENANT] {
+        for id in ids.iter().filter(|id| !tenant.is_empty() || **id != "Q77") {
+            before.push(sites_of(store.client(), tenant, id).await);
+        }
+    }
+    p.rebuild(&backend, &store, &all, 100).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    let mut after = sorted(store.client(), links).await;
+    for tenant in ["", TENANT] {
+        for id in ids.iter().filter(|id| !tenant.is_empty() || **id != "Q77") {
+            after.push(sites_of(store.client(), tenant, id).await);
+        }
+    }
+    assert_eq!(before, after);
+}
+
 // 03 §6.2 (0083 §2): a shared mirror's record composes the shared row at once and queues
 // the overlay of every tenant that holds one; the worker composes it.
 #[tokio::test]

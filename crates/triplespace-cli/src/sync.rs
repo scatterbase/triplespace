@@ -829,7 +829,8 @@ async fn load_in_order(
 ) -> Result<(scatter_ingest::SyncOutcome, u64, Option<u64>)> {
     let items = prepare_wikibase(provider, registry, args.dump()?)?;
     let unreadable = items.unreadable_counter();
-    let outcome = run_sync_in(
+    // Boxed: too large to hold inline.
+    let outcome = Box::pin(run_sync_in(
         store,
         pipeline,
         tenant,
@@ -840,7 +841,7 @@ async fn load_in_order(
         registry,
         now(),
         args.batch.max(1),
-    )
+    ))
     .await
     .context("sync")?;
     Ok((outcome, unreadable.get(), None))
@@ -864,7 +865,8 @@ async fn load_parsed_apart(
     let (workers, adapter) = dump_workers(provider, registry)?;
     let tally = std::sync::Arc::new(crate::bootstrap::Tally::default());
     let items = crate::bootstrap::items(args.dump()?, &adapter, workers, &tally, |item| item)?;
-    let outcome = run_sync_in(
+    // Boxed: too large to hold inline.
+    let outcome = Box::pin(run_sync_in(
         store,
         pipeline,
         tenant,
@@ -875,7 +877,7 @@ async fn load_parsed_apart(
         registry,
         now(),
         args.batch.max(1),
-    )
+    ))
     .await
     .context("sync")?;
     let unreadable = tally.unreadable.load(std::sync::atomic::Ordering::Relaxed);

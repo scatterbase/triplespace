@@ -707,7 +707,7 @@ macro_rules! handlers {
 // tables, before the entities they joined are folded, their cursors set back and their
 // rows composed; a page's rows; and the stored reports last, from the keys the others
 // left. A hiding calls the handlers of one step at a time, in this order too: at the
-// registry step what the ACL's targets project, then the reports; at the sources step a
+// registry step what the ACL's targets project and the pages they hold, then the reports; at the sources step a
 // thread's links, which ask the ACLs, the flags, then the rows of a page, which ask those.
 handlers! {
     activity: true, false;
@@ -723,6 +723,7 @@ handlers! {
     moderation: false, Sources;
     pages: true, Sources;
     inverse: false, Registry;
+    sitelinks: false, Registry;
     reports: true, Registry;
 }
 
@@ -1643,7 +1644,7 @@ pub(crate) mod tests {
     fn the_registries_and_the_handlers_agree() {
         check_handlers().unwrap();
         let here: Vec<&str> = HERE.iter().map(|h| h.name).collect();
-        assert_eq!(here.len(), 14);
+        assert_eq!(here.len(), 15);
         assert!(here.contains(&"activity") && here.contains(&"moderation"));
         let activity = handlers().find(|h| h.name == "activity").unwrap();
         assert!(activity.rederive.is_some() && activity.flag.is_none());

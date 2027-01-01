@@ -6,7 +6,8 @@
 //! `Special:BrokenLinks`), in any case, as MediaWiki resolves them. MediaWiki's `limit`
 //! (50 by default, at most 500) and `offset` page through the rows; a row shows its value
 //! as the report measures it (links, members, categories, revisions, bytes, a time), a
-//! redirect its target, a property its label. A title that does not exist (a wanted page,
+//! redirect its target, a property its label, an item that lost a page the page and the item
+//! that has it. A title that does not exist (a wanted page,
 //! a broken redirect's target) is a red link.
 //!
 //! Above the list, the report says how fresh it is: a live query says nothing more; a
@@ -127,6 +128,8 @@ enum Unit {
     Bytes,
     /// When the page was last edited.
     Time,
+    /// The URL of the page the row is about, as it is.
+    Url,
 }
 
 /// A report the site offers a page for.
@@ -219,6 +222,11 @@ pub const REPORTS: &[Report] = &[
         mediawiki_name: None,
         pages: false,
         ..report("ListProperties", "", Unit::None)
+    },
+    Report {
+        mediawiki_name: None,
+        pages: false,
+        ..report("SitelinkConflicts", "", Unit::Url)
     },
 ];
 
@@ -441,6 +449,7 @@ fn row_model(m: &Messages, report: &Report, row: &ReportRow) -> ReportRowModel {
     let value = (!row.value.is_empty())
         .then(|| match report.unit {
             Unit::None => None,
+            Unit::Url => Some(row.value.clone()),
             Unit::Time => Some(format!("{}, {}", clock(&row.value), date(m, &row.value))),
             unit => Some(m.with(unit_key(unit)?, &[&row.value])),
         })
@@ -463,7 +472,7 @@ fn row_model(m: &Messages, report: &Report, row: &ReportRow) -> ReportRowModel {
 /// The message a value is shown in.
 fn unit_key(unit: Unit) -> Option<&'static str> {
     match unit {
-        Unit::None | Unit::Time => None,
+        Unit::None | Unit::Time | Unit::Url => None,
         Unit::Links => Some("ts-report-links"),
         Unit::Members => Some("ts-report-members"),
         Unit::Categories => Some("ts-report-categories"),

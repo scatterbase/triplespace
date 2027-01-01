@@ -1819,6 +1819,15 @@ report = { backing = "index", reads = "view.link (status held)", graphs = "local
 adr = "0004 §10, 0047 §6"
 
 [[page]]
+name = "SitelinkConflicts"
+origin = "triplespace"
+status = "served"
+scope = "tenant"
+group = "identity"
+report = { backing = "index", reads = "view.sitelink, view.entity", graphs = "local" }
+adr = "0026 §4, 0047 §6"
+
+[[page]]
 name = "Corrections"
 origin = "triplespace"
 status = "served"

@@ -556,6 +556,7 @@ mod tests {
             ("view.activity", p("activity"), "hide", "moderation"),
             ("view.page", p("pages"), "hide", "moderation"),
             ("view.entity", p("entities"), "hide", "moderation"),
+            ("view.sitelink", p("entities"), "hide", "sitelinks"),
             ("view.entity_ref", p("refs"), "erase", "entities"),
             ("view.entity_ref_delta", p("refs"), "erase", "entities"),
             ("view.entity_ref_count", p("refs"), "erase", "entities"),

@@ -23,7 +23,7 @@
 //! cluster's `cluster_id` and `canonical_id`; resolving one member resolves the others, and
 //! a link record resolves every entity it reaches. There is no fan-out to referrers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use scatter_log::header::Header;
@@ -561,16 +561,7 @@ impl EntityProjection {
     }
 
     async fn delete_rows(&self, cx: &PgCx, tenant: &str, id: &EntityId) -> Result<u64, String> {
-        let mut n = 0;
-        for statement in [
-            "DELETE FROM view.term WHERE tenant = $1 AND entity_id = $2",
-            "DELETE FROM view.identifier WHERE tenant = $1 AND entity_id = $2",
-        ] {
-            n += cx
-                .execute(statement, &[&tenant, &id.as_str()])
-                .await
-                .map_err(|e| sql(&e))?;
-        }
+        let mut n = Self::delete_index_rows(cx, tenant, id.as_str()).await?;
         n += write_sitelinks(cx, tenant, &[id.as_str()], &[]).await?;
         n += crate::refs::write(cx, tenant, &[id.as_str()], &[]).await?;
         crate::rdf_work::queue(cx, tenant, &[id.as_str()]).await?;
@@ -588,10 +579,84 @@ impl EntityProjection {
         Ok(n)
     }
 
+    /// Whether an entity the tenant asserts nothing about and has in no cluster, whose
+    /// resolved state is `json`, is as the shared view has it: the tenant then needs no row of
+    /// its own (03 §7). What made one needed is gone: a statement projected onto the entity
+    /// (06 §7.4), or a link of the tenant's to a page the entity links to (06 §4.5). One the
+    /// tenant has deleted keeps its row, which holds the flag.
+    async fn as_shared(
+        &self,
+        cx: &PgCx,
+        tenant: &str,
+        id: &EntityId,
+        json: &str,
+    ) -> Result<bool, String> {
+        let stands: bool = cx
+            .query_one(
+                "SELECT EXISTS (SELECT 1 FROM view.entity WHERE tenant = '' AND id = $2)
+                    AND NOT EXISTS (SELECT 1 FROM view.entity
+                                     WHERE tenant = $1 AND id = $2 AND deleted)",
+                &[&tenant, &id.as_str()],
+            )
+            .await
+            .map_err(|e| sql(&e))?
+            .get(0);
+        if !stands {
+            return Ok(false);
+        }
+        let shared = crate::read::current(cx, self, "", id).await?;
+        Ok(shared.is_some_and(|s| s.cluster.is_none() && s.resolved.canonical_json() == json))
+    }
+
+    /// Takes a tenant's row of an entity it reads as the shared view has it, with the rows
+    /// that go with it ([`Self::as_shared`]). The entity is still there: nothing it declares
+    /// or projects goes.
+    async fn delete_overlay(
+        &self,
+        cx: &PgCx,
+        tenant: &str,
+        entity: &Entity,
+    ) -> Result<u64, String> {
+        let id = entity.id.as_str();
+        let n = cx
+            .execute(
+                "DELETE FROM view.entity WHERE tenant = $1 AND id = $2",
+                &[&tenant, &id],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+        if n == 0 {
+            return Ok(0);
+        }
+        let mut n = n + Self::delete_index_rows(cx, tenant, id).await?;
+        n += write_sitelinks(cx, tenant, &[id], &[]).await?;
+        n += crate::refs::write(cx, tenant, &[id], &[]).await?;
+        crate::rdf_work::queue(cx, tenant, &[id]).await?;
+        if entity.entity_type.name() == "property" {
+            crate::inverse::property_composed(self, cx, tenant).await?;
+        }
+        Ok(n)
+    }
+
+    /// Deletes an entity's terms and identifiers.
+    async fn delete_index_rows(cx: &PgCx, tenant: &str, id: &str) -> Result<u64, String> {
+        let mut n = 0;
+        for statement in [
+            "DELETE FROM view.term WHERE tenant = $1 AND entity_id = $2",
+            "DELETE FROM view.identifier WHERE tenant = $1 AND entity_id = $2",
+        ] {
+            n += cx
+                .execute(statement, &[&tenant, &id])
+                .await
+                .map_err(|e| sql(&e))?;
+        }
+        Ok(n)
+    }
+
     /// Composes `id` on `tenant` as it stands: the tenant's row of the entity with its
     /// terms, identifiers and references, and those of the other members of its cluster
-    /// there, each of which holds the fused body. What the worker's fan-out does for a
-    /// queued key, and what an erasure does in its own unit of work (03 §9.10).
+    /// there, each of which holds the fused body. What an erasure does in its own unit of
+    /// work (03 §9.10), and the worker's fan-out for a queued key.
     ///
     /// # Errors
     ///
@@ -614,13 +679,17 @@ impl EntityProjection {
         id: &EntityId,
         current: Option<&Record>,
     ) -> Result<u64, String> {
-        self.resolve_subject_at(cx, tenant, id, current).await
+        self.resolve_subject_at(cx, tenant, id, current, false)
+            .await
     }
 
     /// [`Self::resolve_subject`]: the rows are the subject's state as it stands, with a new
     /// `resolved_version` drawn from `view.resolved_version_seq`, once however many records
     /// of a block it folds (03 §9.3). The block and shared upserts below draw the same way:
     /// implements 0119 §5 (A2).
+    ///
+    /// `queued` is a composition another entity asked for, the worker's: it takes a tenant's
+    /// row that the entity needs no longer ([`Self::as_shared`]).
     #[allow(clippy::too_many_lines)]
     async fn resolve_subject_at(
         &self,
@@ -628,6 +697,7 @@ impl EntityProjection {
         tenant: &str,
         id: &EntityId,
         current: Option<&Record>,
+        queued: bool,
     ) -> Result<u64, String> {
         let own = self.parts(cx, tenant, id, current).await?;
         let Fused {
@@ -659,6 +729,30 @@ impl EntityProjection {
             .await?;
         // The fused body under the member's own ID.
         resolved.entity.id = id.clone();
+        // A member of a cluster is indexed by what its own graphs say: a search finds it by
+        // its own label and collapses it into its cluster, and a reference is counted once,
+        // by the member that makes it (0004 A27).
+        let own_resolved = if membership.is_some() {
+            resolve_with(&own_contributions, &own_corrections, &canon)
+        } else {
+            None
+        };
+        // Its sitelinks are indexed as its graphs have them, and the one whose page another
+        // entity has is left out of what it shows (06 §4.5).
+        let links = crate::sitelinks::rows(
+            &own_resolved.as_ref().unwrap_or(&resolved).entity,
+            &own_contributions,
+        );
+        let alone = [id.as_str().to_string()];
+        crate::sitelinks::drop_lost(
+            cx,
+            self,
+            tenant,
+            &mut resolved.entity,
+            &contributions,
+            membership.as_ref().map_or(&alone[..], |m| &m.members[..]),
+        )
+        .await?;
         let page_id = headers
             .iter()
             .filter_map(|h| h.page_id)
@@ -668,6 +762,14 @@ impl EntityProjection {
         // The resolved JSON is needed either way (the stored copy, or the size), so it is
         // built once and the comparison reuses it; the cheap conditions go first.
         let json = resolved.canonical_json();
+        if queued
+            && !tenant.is_empty()
+            && membership.is_none()
+            && sources.iter().all(|s| s.tenant.is_empty())
+            && self.as_shared(cx, tenant, id, &json).await?
+        {
+            return self.delete_overlay(cx, tenant, &resolved.entity).await;
+        }
         let single_source = contributions.len() == 1
             && own_contributions.len() == 1
             && (mirror_states == 1 || local.single_whole)
@@ -749,18 +851,8 @@ impl EntityProjection {
             .await
             .map_err(|e| sql(&e))
         };
-        // A member of a cluster is indexed by what its own graphs say: a search finds it by
-        // its own label and collapses it into its cluster, and a reference is counted once,
-        // by the member that makes it (0004 A27).
-        let own_resolved;
-        let indexed = if membership.is_some() {
-            own_resolved = resolve_with(&own_contributions, &own_corrections, &canon);
-            own_resolved.as_ref().unwrap_or(&resolved)
-        } else {
-            &resolved
-        };
+        let indexed = own_resolved.as_ref().unwrap_or(&resolved);
         let targets = crate::refs::rows(&indexed.entity);
-        let links = crate::sitelinks::rows(&indexed.entity, &own_contributions);
         let links = sitelinks_under([(id_text, &links)]);
         let subject = [id_text];
         let written = total(
@@ -970,7 +1062,9 @@ impl EntityProjection {
         match (group.last(), whole) {
             (Some(last), true) if group.len() > 1 => {
                 if let Some(id) = operation(last)?.as_deref().and_then(entity_subject) {
-                    n += self.resolve_subject_at(cx, tenant, &id, Some(last)).await?;
+                    n += self
+                        .resolve_subject_at(cx, tenant, &id, Some(last), false)
+                        .await?;
                     n += self.resolve_members(cx, tenant, &id, Some(last)).await?;
                 }
             }
@@ -1490,7 +1584,8 @@ fn sitelinks_under<'a>(
 }
 
 /// Replaces the `view.sitelink` rows of `entities` in `tenant` with `rows`, each under the entity it is of:
-/// one delete, one insert. An entity with no row in `rows` is left with none.
+/// one delete, one insert. An entity with no row in `rows` is left with none. Where a URL came
+/// or went, the other entities that hold it are composed again ([`crate::sitelinks::contested`]).
 async fn write_sitelinks(
     cx: &PgCx,
     tenant: &str,
@@ -1501,13 +1596,30 @@ async fn write_sitelinks(
         return Ok(0);
     }
     let entities: Vec<&str> = entities.to_vec();
-    let mut n = cx
-        .execute(
-            "DELETE FROM view.sitelink WHERE tenant = $1 AND entity_id = ANY($2)",
+    let was: BTreeSet<crate::sitelinks::Held> = cx
+        .query(
+            "DELETE FROM view.sitelink WHERE tenant = $1 AND entity_id = ANY($2)
+             RETURNING entity_id, url_key, graph",
             &[&tenant, &entities],
         )
         .await
-        .map_err(|e| sql(&e))?;
+        .map_err(|e| sql(&e))?
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .collect();
+    let now: BTreeSet<crate::sitelinks::Held> = rows
+        .iter()
+        .map(|(e, r)| {
+            (
+                (*e).to_string(),
+                r.key.as_str().to_string(),
+                r.graph.clone(),
+            )
+        })
+        .collect();
+    let changed: Vec<_> = was.symmetric_difference(&now).cloned().collect();
+    crate::sitelinks::contested(cx, tenant, &changed, false).await?;
+    let mut n = u64::try_from(was.len()).unwrap_or(u64::MAX);
     if rows.is_empty() {
         return Ok(n);
     }
@@ -1932,7 +2044,8 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntityProjection {
             // A4) names its entity after a prefix.
             let id = EntityId::parse(crate::erasure::queued_entity(key).unwrap_or(key))
                 .map_err(|e| e.to_string())?;
-            let n = self.compose(cx, tenant, &id).await?;
+            let n = self.resolve_subject_at(cx, tenant, &id, None, true).await?
+                + self.resolve_members(cx, tenant, &id, None).await?;
             Ok(usize::try_from(n).unwrap_or(0))
         })
     }
