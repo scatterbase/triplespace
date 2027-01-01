@@ -117,6 +117,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0018 A41](0018-tenants.md#a41-viewpartition-joins-the-registry-to-the-view-tables) | 2026-12-05 | `view.partition` joins the registry to the `view` tables |
+| [0018 A46](0018-tenants.md#a46-an-owners-password-that-could-not-be-set-refuses-the-creation-first) | 2027-01-01 | An owner's password that could not be set refuses the creation first |
 | [0019 A31](0019-discussions.md#a31-a-threads-actions-from-the-page-the-calls-made-building-them) | 2026-11-05 | A thread's actions from the page: the calls made building them |
 | [0019 A32](0019-discussions.md#a32-what-a-listing-is-tested-against-before-the-talk-page-exists-and-for-an-actor) | 2026-12-06 | What a listing is tested against before the talk page exists, and for an actor |
 | [0019 A33](0019-discussions.md#a33-the-sites-diff-of-a-talk-page-is-its-wikitext-in-one-view) | 2026-12-06 | The site's diff of a talk page is its wikitext, in one view |

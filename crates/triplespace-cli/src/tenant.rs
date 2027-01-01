@@ -606,16 +606,27 @@ pub async fn project(database: &str, farm: &Farm, client: Client, first: &[u64])
     Ok(())
 }
 
-/// The owner's password from a file or `TRIPLESPACE_OWNER_PASSWORD`, if either is given.
-/// Read before anything is written, so that an unreadable file refuses the creation
-/// rather than leaving the owner without a password.
+/// The owner's password from a file or `TRIPLESPACE_OWNER_PASSWORD`, if either is given; the
+/// variable set to nothing, as a `.env` file may leave it, gives none. Read before anything
+/// is written, so that an unreadable file refuses the creation rather than leaving the
+/// owner without a password.
 pub fn owner_password_text(file: Option<&std::path::Path>) -> Result<Option<String>> {
     Ok(match file {
         Some(f) => Some(crate::accounts::secret_from(
             Some(f),
             "TRIPLESPACE_OWNER_PASSWORD",
         )?),
-        None => std::env::var("TRIPLESPACE_OWNER_PASSWORD").ok(),
+        None => std::env::var("TRIPLESPACE_OWNER_PASSWORD")
+            .ok()
+            .filter(|p| !p.is_empty()),
+    })
+}
+
+/// Refuses an owner's password that could not be set, before anything is written: the
+/// password is set last, once what it belongs to is committed.
+pub fn check_owner_password(password: Option<&str>) -> Result<()> {
+    password.map_or(Ok(()), |p| {
+        triplespace_accounts::password::acceptable(p).context("the owner's password")
     })
 }
 
@@ -804,7 +815,20 @@ async fn run_create(args: Create) -> Result<()> {
 /// it out at once, in this process, then sets the owner's password if one is given: at the
 /// server's terminal, a password is not typed into a form. This implements 0111 §6.
 pub async fn create_with(args: Create, password: Option<&str>) -> Result<()> {
+    check_owner_password(password)?;
     let client = connect(&args.database).await?;
+    // 0101 §1: no login is made from a password then, and a new owner has none yet unless
+    // it is given another account's.
+    if password.is_some()
+        && args.owner_login_of.is_none()
+        && triplespace_accounts::logins::external_required(&client).await?
+    {
+        bail!(
+            "the owner's password: this instance creates a login only from an external identity \
+             (login.external_required), so the new owner can be given none. Create the tenant \
+             without one, or name an account whose login the owner takes with --owner-login-of"
+        );
+    }
     let farm = farm_of(&client).await?;
     // The checks the provisioner makes, made first so that a mistake is reported before a
     // request is filed; the provisioner makes them again (0111 §4).

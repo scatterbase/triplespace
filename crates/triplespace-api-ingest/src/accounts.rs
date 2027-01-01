@@ -322,12 +322,8 @@ async fn create_named(
     comment: &str,
     now: u64,
 ) -> Result<String, CreateError> {
-    if let Credential::Password(p) = credential
-        && p.chars().count() < 8
-    {
-        return Err(CreateError::BadPassword(
-            "a password has at least 8 characters".into(),
-        ));
+    if let Credential::Password(p) = credential {
+        password::acceptable(p).map_err(|e| CreateError::BadPassword(e.to_string()))?;
     }
     // The tenant's issuer code, which its actor keys carry (0079 §1).
     let issuer = triplespace_projections::tenants::issuer_of(cx.conn(), tenant)

@@ -225,13 +225,18 @@ pub fn ask_tenant(p: &mut dyn Prompt, taken: &Taken, primary: bool) -> Result<Te
     })
 }
 
-/// The owner's password, typed twice; `None` when left empty.
+/// The owner's password, typed twice, and asked again when it is one the command refuses;
+/// `None` when left empty.
 fn ask_password(p: &mut dyn Prompt) -> Result<Option<String>> {
     loop {
         let first = p.secret("The owner's password (leave empty to set it later)")?;
         if first.is_empty() {
             p.say("The owner will have no password until `triplespace password set` gives one.");
             return Ok(None);
+        }
+        if let Err(e) = triplespace_accounts::password::acceptable(&first) {
+            p.warn(&e.to_string());
+            continue;
         }
         if p.secret("The password again")? == first {
             return Ok(Some(first));
@@ -992,6 +997,7 @@ mod tests {
             "Example Wiki",
             "alice",
             "Alice",
+            "short",
             "secret-one",
             "secret-two",
             "secret-one",
@@ -1007,14 +1013,15 @@ mod tests {
         assert_eq!(a.spec.owner, None);
         assert_eq!(a.password.as_deref(), Some("secret-one"));
         let w = p.warnings();
-        assert_eq!(w.len(), 7, "{w:?}");
+        assert_eq!(w.len(), 8, "{w:?}");
         assert!(w[0].contains("not a slug"));
         assert!(w[1].contains("registered"), "{}", w[1]);
         assert!(w[2].contains("already taken"));
         assert!(w[3].contains("has a path"));
         assert!(w[4].contains("the host of `other`"));
         assert!(w[5].contains("not capitalized"));
-        assert!(w[6].contains("differ"));
+        assert!(w[6].contains("at least 8 characters"), "{}", w[6]);
+        assert!(w[7].contains("differ"));
     }
 
     #[test]
