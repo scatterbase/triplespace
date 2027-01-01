@@ -4,11 +4,12 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use scatter_log::conformance::draft;
+use scatter_log::registry::{Export, GraphRegistry};
 use scatter_log::store::LogStore;
 use scatter_log::tree::Segments;
 use scatter_log_postgres::{Migration, PartitionInfo, PgLog};
 use tokio_postgres::{Client, Config, NoTls};
-use triplespace_db::grants::{grant_partition, role};
+use triplespace_db::grants::{CREATE_RECORD_TABLE, grant_partition, role};
 use triplespace_db::migrate::MigrateError;
 use triplespace_db::routing::{Lsn, Route, current_lsn, replay_lsn, route};
 use triplespace_db::{Migrator, migrator, private, projection_state};
@@ -359,82 +360,161 @@ async fn the_public_role_cannot_read_private() {
     assert!(as_role(role::VERIFY, "INSERT INTO log.partition (partition, name, graph_iri, history, integrity, export, segment_k, hash) VALUES (99, 'x', '', 'full', 'logged', 'public', 1, 'sha-256') RETURNING partition").await.is_err());
 }
 
-/// 0013 §4, A98; 03 §1.2: the accounts partition is hidden from the public role however it
-/// is read. Postgres checks privileges only on the table a query names, so revoking the
-/// child table is not enough while the public role may read the parent `log.record`: the
-/// parent's row-level security excludes the accounts partition's rows, for reads and for
-/// writes.
+/// A partition of each graph of the registry, those with a slug in their name included, made
+/// as the command line makes one and holding one record, with whether it is private.
+async fn every_graph(client: &Client) -> Vec<(u64, String, bool)> {
+    let registry = GraphRegistry::embedded();
+    let mut made = Vec::new();
+    for (partition, graph) in (0x100..).zip(registry.graphs()) {
+        let name = graph.instantiate(&format!("probe{partition:x}"));
+        let info = PartitionInfo {
+            name: name.clone(),
+            export: graph.export,
+            ..PartitionInfo::unnamed(partition)
+        };
+        scatter_log_postgres::log::create_partition_via(
+            client,
+            partition,
+            Segments::new(4).unwrap(),
+            &info,
+            CREATE_RECORD_TABLE,
+        )
+        .await
+        .unwrap();
+        made.push((partition, name, graph.export == Export::Private));
+    }
+    let private: Vec<&str> = made
+        .iter()
+        .filter(|(_, _, private)| *private)
+        .map(|(_, name, _)| name.as_str())
+        .collect();
+    assert!(
+        private.contains(&"accounts") && private.contains(&"logins"),
+        "{private:?}"
+    );
+    made
+}
+
+/// What `role` gets of `sql`, a count.
+async fn count_as(client: &Client, role: &str, sql: &str) -> Result<i64, tokio_postgres::Error> {
+    client
+        .batch_execute(&format!("SET ROLE {role}"))
+        .await
+        .unwrap();
+    let n = client.query_one(sql, &[]).await.map(|row| row.get(0));
+    client.batch_execute("RESET ROLE").await.unwrap();
+    n
+}
+
+/// Checks that every partition is read by the roles it should be and by no other, through
+/// `log.record` and through the partition's own table.
+async fn private_ones_are_hidden(client: &Client, partitions: &[(u64, String, bool)]) {
+    for (partition, name, private) in partitions {
+        let parent = format!("SELECT count(*) FROM log.record WHERE partition = {partition}");
+        let child = format!(
+            "SELECT count(*) FROM {}",
+            scatter_log_postgres::ids::record_table(*partition)
+        );
+        for r in [role::SERVER, role::NOTIFY, role::FEDERATION, role::VERIFY] {
+            let seen = count_as(client, r, &parent).await.unwrap();
+            assert_eq!(
+                seen,
+                i64::from(!private),
+                "{r} reads `{name}` by log.record"
+            );
+            let own = count_as(client, r, &child).await;
+            assert_eq!(own.is_ok(), !private, "{r} reads the table of `{name}`");
+        }
+        for sql in [&parent, &child] {
+            let seen = count_as(client, role::ACCOUNTS, sql).await.unwrap();
+            assert_eq!(seen, 1, "the accounts role reads `{name}`");
+        }
+    }
+}
+
+/// 0013 §4, A98, A139; 03 §1.2: a private partition is hidden from the public roles however
+/// it is read: the tenants' accounts, the instance's logins, and whatever graph the registry
+/// makes private later. Postgres checks privileges only on the table a query names, so
+/// revoking the child table is not enough while a public role may read the parent
+/// `log.record`: the parent's row-level security excludes the private partitions' rows, for
+/// reads and for writes.
 #[tokio::test]
-async fn the_public_role_cannot_read_accounts_through_the_parent() {
+async fn the_public_roles_cannot_read_a_private_partition() {
     if skipped() {
         return;
     }
     let mut client = fresh().await;
     migrator().apply(&mut client).await.unwrap();
+    let partitions = every_graph(&client).await;
     let mut log = PgLog::new(client);
-    log.create_partition(7, Segments::new(4).unwrap())
-        .await
-        .unwrap();
-    create_accounts(log.client(), 8).await;
-    log.append(7, draft(0)).await.unwrap();
-    log.append(8, draft(1)).await.unwrap();
-    let client = log.into_inner();
-    grant_partition(&client, 7, false).await.unwrap();
-    grant_partition(&client, 8, true).await.unwrap();
-
-    let count_as = |r: &'static str, partition: i64| {
-        let c = &client;
-        async move {
-            c.batch_execute(&format!("SET ROLE {r}")).await.unwrap();
-            let n = c
-                .query_one(
-                    "SELECT count(*) FROM log.record WHERE partition = $1",
-                    &[&partition],
-                )
-                .await
-                .map(|row| row.get::<_, i64>(0));
-            c.batch_execute("RESET ROLE").await.unwrap();
-            n
-        }
-    };
-    for r in [role::SERVER, role::NOTIFY, role::FEDERATION, role::VERIFY] {
-        assert_eq!(
-            count_as(r, 7).await.unwrap(),
-            1,
-            "{r} reads a public partition"
-        );
-        assert!(
-            !matches!(count_as(r, 8).await, Ok(n) if n > 0),
-            "{r} read the accounts partition through log.record"
-        );
+    for (partition, _, _) in &partitions {
+        log.append(*partition, draft(0)).await.unwrap();
     }
-    assert_eq!(count_as(role::ACCOUNTS, 8).await.unwrap(), 1);
-    assert_eq!(count_as(role::ACCOUNTS, 7).await.unwrap(), 1);
+    let client = log.into_inner();
+    private_ones_are_hidden(&client, &partitions).await;
 
     // Nor may the public role write there through the parent; it may elsewhere.
-    let insert_as = |r: &'static str, partition: i64| {
-        let c = &client;
-        async move {
-            c.batch_execute(&format!("SET ROLE {r}")).await.unwrap();
-            let out = c
-                .execute(
+    for (partition, name, private) in &partitions {
+        client.batch_execute("SET ROLE ts_server").await.unwrap();
+        let out = client
+            .execute(
+                &format!(
                     "INSERT INTO log.record (partition, \"offset\", appended_at, payload_type, \
-                     commitment, header, leaf, body) VALUES ($1, 99, 0, 'test', '', '', '', '')",
-                    &[&partition],
-                )
-                .await;
-            c.batch_execute("RESET ROLE").await.unwrap();
-            out
+                     commitment, header, leaf, body) \
+                     VALUES ({partition}, 99, 0, 'test', '', '', '', '')"
+                ),
+                &[],
+            )
+            .await;
+        client.batch_execute("RESET ROLE").await.unwrap();
+        if *private {
+            let refused = out.unwrap_err();
+            assert!(
+                refused
+                    .as_db_error()
+                    .is_some_and(|e| e.message().contains("row-level security")),
+                "`{name}`: {refused:?}"
+            );
+        } else {
+            assert_eq!(out.unwrap(), 1, "`{name}`");
         }
-    };
-    let refused = insert_as(role::SERVER, 8).await.unwrap_err();
-    assert!(
-        refused
-            .as_db_error()
-            .is_some_and(|e| e.message().contains("row-level security")),
-        "{refused:?}"
+    }
+}
+
+/// 0013 A139: a database from before the logins were hidden hides them once it is migrated:
+/// the policy is replaced, and the grants on the tables that exist are taken back.
+#[tokio::test]
+async fn an_upgrade_hides_the_logins() {
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    let before = triplespace_db::MIGRATIONS
+        .iter()
+        .position(|m| m.name == "0105_private_partitions")
+        .unwrap();
+    Migrator::new()
+        .with("scatter-log-postgres", scatter_log_postgres::MIGRATIONS)
+        .with(triplespace_db::CRATE, &triplespace_db::MIGRATIONS[..before])
+        .apply(&mut client)
+        .await
+        .unwrap();
+    let partitions = every_graph(&client).await;
+    let mut log = PgLog::new(client);
+    for (partition, _, _) in &partitions {
+        log.append(*partition, draft(0)).await.unwrap();
+    }
+    let mut client = log.into_inner();
+    let (logins, _, _) = partitions.iter().find(|p| p.1 == "logins").unwrap();
+    let logins = format!("SELECT count(*) FROM log.record WHERE partition = {logins}");
+    assert_eq!(
+        count_as(&client, role::SERVER, &logins).await.unwrap(),
+        1,
+        "as it was"
     );
-    assert_eq!(insert_as(role::SERVER, 7).await.unwrap(), 1);
+
+    migrator().apply(&mut client).await.unwrap();
+    private_ones_are_hidden(&client, &partitions).await;
 }
 
 /// 03 §9.10; 0126 A66: an erasure once gave the record of a setting, a link, a binding, a
@@ -597,6 +677,7 @@ async fn the_public_role_resolves_callers_without_reading_private() {
 async fn create_accounts(client: &Client, partition: u64) {
     let info = PartitionInfo {
         name: "accounts".into(),
+        export: Export::Private,
         ..PartitionInfo::unnamed(partition)
     };
     scatter_log_postgres::log::create_partition(
@@ -700,7 +781,7 @@ async fn ensure_restores_what_migrations_granted() {
     assert_eq!(
         granted.iter().filter(|g| g.0 == "policy").count(),
         2,
-        "log.record's two policies (A98)"
+        "log.record's two policies (A98, A139)"
     );
 
     // What `--no-privileges` leaves: no grant to any of the roles; and what a restore onto
@@ -715,7 +796,7 @@ async fn ensure_restores_what_migrations_granted() {
              ALTER DEFAULT PRIVILEGES IN SCHEMA log, view, ops, private REVOKE ALL ON SEQUENCES FROM {roles};
              REVOKE ALL ON ALL FUNCTIONS IN SCHEMA ops, log FROM {roles};
              DROP POLICY ts_accounts_reads_all ON log.record;
-             DROP POLICY ts_public_skips_accounts ON log.record;"
+             DROP POLICY ts_public_skips_private ON log.record;"
         ))
         .await
         .unwrap();

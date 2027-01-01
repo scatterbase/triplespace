@@ -457,6 +457,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0104_sitelink_tenants",
         sql: include_str!("../migrations/0104_sitelink_tenants.sql"),
     },
+    Migration {
+        name: "0105_private_partitions",
+        sql: include_str!("../migrations/0105_private_partitions.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

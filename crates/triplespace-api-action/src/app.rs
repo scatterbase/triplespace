@@ -325,8 +325,8 @@ impl App {
         &self.inner.stats
     }
 
-    /// The public API's pool, `ts_server` (0013 §4): it cannot read `private`, nor the
-    /// accounts partition through `log.record`.
+    /// The public API's pool, `ts_server` (0013 §4): it cannot read `private`, nor a
+    /// private partition, the accounts' or the logins', through `log.record`.
     #[must_use]
     pub fn pool(&self) -> &Pool {
         &self.inner.pools.server
@@ -334,7 +334,7 @@ impl App {
 
     /// The accounts service's pool, `ts_accounts`: what reads or writes `private` on an
     /// account's behalf (credentials, sessions, preferences, the watch set), and writes to
-    /// the accounts partition.
+    /// the private partitions.
     #[must_use]
     pub fn accounts_pool(&self) -> &Pool {
         &self.inner.pools.accounts
@@ -359,7 +359,8 @@ impl App {
     }
 
     /// The write store over the accounts service's pool (0013 §4, A99): what appends to an
-    /// accounts partition, which the public API's role may not write (0013 A98).
+    /// accounts partition or to the instance's logins, which the public API's role may not
+    /// write (0013 A98, A139).
     #[must_use]
     pub fn accounts_store(&self) -> &PgIngest {
         &self.inner.accounts_store
@@ -462,9 +463,10 @@ impl App {
         let client = crate::lease::get(self.pool())
             .await
             .map_err(|e| e.to_string())?;
-        // The accounts partition is composed by the role that writes it (0013 A99).
-        triplespace_api_ingest::composition::compose_behind(&client, |name| {
-            if name == "accounts" {
+        // A private partition, a tenant's accounts or the instance's logins, is composed by
+        // the one role that reads and writes it (0013 A99, A139).
+        triplespace_api_ingest::composition::compose_behind(&client, |partition| {
+            if partition.export == triplespace_db::grants::PRIVATE_EXPORT {
                 self.accounts_store()
             } else {
                 self.store()
