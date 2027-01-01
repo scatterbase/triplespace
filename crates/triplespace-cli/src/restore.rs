@@ -98,7 +98,7 @@ pub struct Restore {
 /// What a restore did with the files a backup's records name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Files {
-    /// The backup lists none.
+    /// The backup lists none, or its list is not its own ([`Restored::files_gone`]).
     #[default]
     None,
     /// The backup lists this many references and carries no bytes.
@@ -660,11 +660,17 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
         }
         _ => None,
     };
-    // The bytes are copied last of all, so a store is asked for now.
+    // The bytes are copied last of all, so what there is to copy, and where to, is settled
+    // now. Nothing is, by a list that is not the backup's own (0103 A24).
+    let files_gone = backup::files(&bundle, &args.bundle)?;
+    let files = match bundle.file(crate::blobs::LIST) {
+        Some(_) => Files::None,
+        None => restore_files(&args.bundle, None).await?,
+    };
     let blob_dir = args.blob_dir.as_deref().filter(|_| !args.without_blobs);
     if blob_dir.is_none()
         && !args.without_blobs
-        && let Files::Carried(n @ 1..) = restore_files(&args.bundle, None).await?
+        && let Files::Carried(n @ 1..) = files
     {
         bail!(
             "the backup carries the bytes of {n} file references: give the blob store's \
@@ -686,7 +692,6 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
             "An earlier backup may still hold them. To restore this one without them, pass \
              --accept-lost",
         )?;
-    let files_gone = backup::files(&bundle, &args.bundle)?;
 
     let mut client = connect_to_log(&args.database).await?;
     // Empty means never migrated: a restore that stopped part-way has made schemas, and
@@ -901,9 +906,12 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
     restored.passed_over = views.passed_over;
     // The files' bytes, last: the database is whole without them, and the step can be
     // run again alone.
-    restored.files = restore_files(&args.bundle, blob_dir)
-        .await
-        .context("the files' bytes")?;
+    restored.files = match files {
+        Files::Carried(_) => restore_files(&args.bundle, blob_dir)
+            .await
+            .context("the files' bytes")?,
+        files => files,
+    };
     Ok(restored)
 }
 
