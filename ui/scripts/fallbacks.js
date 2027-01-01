@@ -53,19 +53,20 @@ export function layerCss( name, layer ) {
 			// eslint-disable-next-line security/detect-non-literal-fs-filename
 			const css = readFileSync( file, 'utf8' );
 			for ( const subset of font.subsets ) {
-				const marker = `/* ${ pkg }-${ subset }-${ weight }-normal */`;
-				const at = css.indexOf( marker );
+				// Found by its file's name: Fontsource 6 no longer writes a comment over each rule.
+				const face = `${ pkg }-${ subset }-${ weight }-normal`;
+				const at = css.indexOf( `url(./files/${ face }.woff2)` );
 				if ( at < 0 ) {
 					throw new Error( `${ font.family } ${ weight }: no subset ${ subset } in @fontsource/${ pkg }` );
 				}
-				const start = css.indexOf( '@font-face', at );
+				const start = css.lastIndexOf( '@font-face', at );
 				const rule = css.slice( start, css.indexOf( '}', start ) + 1 )
 					.replace( /,\s*url\([^)]*\.woff\) format\('woff'\)/, '' )
 					.replace( /url\(\.\/files\//g, `url(../../node_modules/@fontsource/${ pkg }/files/` );
 				if ( !rule.includes( `font-family: '${ font.family }';` ) || rule.includes( '.woff)' ) ) {
 					throw new Error( `${ font.family } ${ weight } ${ subset }: unexpected rule` );
 				}
-				out.push( marker, rule, '' );
+				out.push( `/* ${ face } */`, rule, '' );
 			}
 		}
 	}
