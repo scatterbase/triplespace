@@ -103,12 +103,16 @@ Every write module returns `permissiondenied` with the missing permission or gra
 
 ### 1.7 Requests from other sites
 
-*Sources: [0012](../decisions/0012-api-requirements.md) §4, A109.*
+*Sources: [0012](../decisions/0012-api-requirements.md) §4, A109, A111.*
 
-A page of another site may call the Action API from a reader's browser as MediaWiki lets it (CORS), by naming itself in `origin`. Not built yet.
+A page of another site may call the Action API from a reader's browser as MediaWiki lets it (CORS), by naming its site in `origin`. The parameter is in the URL, since a browser asks first (the preflight) without the body.
 
-- **`origin=*` is anonymous.** Any site may send it. The request is answered as one with no account, whatever cookie came with it.
-- **A logged-in request needs its site on the farm's list.** `origin` names the site, has to equal the request's `Origin` header, and has to be one the instance allows. The list is one instance setting, written by whoever runs the farm and shared by every wiki on it, and it starts empty: a listed site can act as any reader who visits it while logged in, so a wiki's own administrators do not extend it.
+- **`origin=*` is anonymous.** Any site may send it. The request is answered as one with no account, whatever cookie or `Authorization` came with it, and its rate limit is its address's. It is given no token (`meta=tokens` warns `tokens-origin`), `action=login` answers `Aborted`, and no cookie is set. `MediaWiki-Login-Suppressed: true` says so.
+- **A logged-in request needs its site on the farm's list.** `origin` names the site, has to equal the request's `Origin` header (else `403`), and has to be on `api.cors_origins` ([23](23-configuration-and-registry.md) §3.3). That is one instance setting, written by an owner of the farm and shared by every wiki on it, and it starts empty: a listed site can act as any reader who visits it while logged in, so a wiki's own administrators do not extend it. Each entry is one origin exactly, never a pattern, and over `https` unless it is the reader's own machine.
+- **A site not on the list is told no by its browser.** Its request is answered without the headers that let a page read the answer, and with `MediaWiki-CORS-Rejection: Origin mismatch`, as MediaWiki answers it. A write is still refused for want of a token, which the page could not read either.
+- **A refusal can be read too.** The headers are on every answer of `api.php`, a `429` and a `503` included. An answer that names a site varies on `Origin`.
+
+**What makes a listed site's request logged in.** The session cookie is `SameSite=Lax` ([09](09-security-and-moderation.md) §1.4), and a browser sends such a cookie from a page of the wiki's own site only: `https://tools.example.org` to a wiki at `example.org` or `wiki.example.org`. A listed page of any other site sends a key in `Authorization`, since the browser leaves the cookie out.
 
 ## 2. The Action API
 

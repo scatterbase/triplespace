@@ -30,6 +30,7 @@ pub mod app;
 pub mod auth;
 pub mod batch;
 pub mod blob_worker;
+pub mod cors;
 pub mod dump_worker;
 pub mod edit;
 pub mod entity_cache;
@@ -237,6 +238,10 @@ pub fn router_with(app: App, extra: Router<App>) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             app.clone(),
             rebuilding::layer,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            cors::layer,
         ))
         .layer(axum::middleware::from_fn(lease_scope))
         .with_state(app)

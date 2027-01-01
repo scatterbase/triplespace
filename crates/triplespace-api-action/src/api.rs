@@ -319,6 +319,12 @@ pub async fn handle(
         Ok(read) => read,
         Err((e, form)) => return ApiResponse::refused(e, &form),
     };
+    // 18 §1.7: anonymous, wherever the request says it.
+    let mut headers = headers;
+    let suppressed = params.from_anyone();
+    if suppressed {
+        crate::cors::drop_credentials(&mut headers);
+    }
     let caller = match Caller::resolve(&**client, &tenant.slug, &headers).await {
         Ok(c) => c,
         Err(e) => return ApiResponse::refused(e, &form),
@@ -361,6 +367,9 @@ pub async fn handle(
     with_write_notes(&ctx, &mut response);
     if response.set_cookie.is_none() {
         response.set_cookie = ctx.set_cookie.take();
+    }
+    if suppressed {
+        response.set_cookie = None;
     }
     let form = said_in(&mut ctx, form, &response).await;
     let credentialed = ctx.caller.has_session() || crate::auth::bearer(&headers).is_some();
