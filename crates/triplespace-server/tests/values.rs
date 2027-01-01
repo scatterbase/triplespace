@@ -345,7 +345,12 @@ fn comparable(mut v: Value) -> Value {
             Value::Number(n) => *v = json!(n.as_f64()),
             // A number in a message is wikitext there, and so is an entity's name.
             Value::String(s) => {
-                if let Some(n) = s
+                // A language tag is the same in either case; MediaWiki writes `en-GB`.
+                if let Some(rest) = s.strip_prefix("<span lang=\"")
+                    && let Some((tag, rest)) = rest.split_once('"')
+                {
+                    *s = format!("<span lang=\"{}\"{rest}", tag.to_ascii_lowercase());
+                } else if let Some(n) = s
                     .strip_prefix("{{formatnum:")
                     .and_then(|r| r.strip_suffix("|LOSSLESS}}"))
                 {
@@ -408,7 +413,6 @@ async fn the_answers_are_wikidatas() {
             || of("datavalue").contains("P31")
             || of("property") == "Q42"
             || (format && of("options").contains("lang"))
-            || (format && of("datavalue").contains("monolingual") && of("generate") != "text/plain")
         {
             continue;
         }
@@ -667,6 +671,7 @@ async fn a_value_is_about_this_wikis_entities() {
     let metres = json!({"type": "quantity", "value": {"amount": "+12.5",
         "unit": "http://www.wikidata.org/entity/Q11573"}});
     let text = json!({"type": "monolingualtext", "value": {"text": "a <b>", "language": "de"}});
+    let unnamed = json!({"type": "monolingualtext", "value": {"text": "a", "language": "x<y"}});
     let viaf = json!({"type": "string", "value": "113230702"});
     for (value, generate, more, want) in [
         (&entity, "text/plain", "", "Tea & <biscuits>".to_string()),
@@ -698,7 +703,25 @@ async fn a_value_is_about_this_wikis_entities() {
             "text/html",
             "",
             "<span lang=\"de\" class=\"wb-monolingualtext-value\">a &lt;b&gt;</span> \
-             <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(de)</span>"
+             <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(German)</span>"
+                .into(),
+        ),
+        // A language's name is English whatever the language asked for, and its code where it
+        // has none (0012 A114).
+        (
+            &text,
+            "text/html",
+            "&uselang=de",
+            "<span lang=\"de\" class=\"wb-monolingualtext-value\">a &lt;b&gt;</span> \
+             <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(German)</span>"
+                .into(),
+        ),
+        (
+            &unnamed,
+            "text/html",
+            "",
+            "<span lang=\"x&lt;y\" class=\"wb-monolingualtext-value\">a</span> \
+             <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(x&lt;y)</span>"
                 .into(),
         ),
         // An identifier is linked through its property, and is its text without one.

@@ -138,6 +138,7 @@ QTY = lambda a, unit="1", **b: {"type": "quantity", "value": {"amount": a, "unit
 GEO = lambda lat, lon, p, globe=EARTH: {"type": "globecoordinate", "value": {
     "latitude": lat, "longitude": lon, "precision": p, "globe": globe}}
 STR = lambda s: {"type": "string", "value": s}
+MONO = lambda code: {"type": "monolingualtext", "value": {"text": "x", "language": code}}
 ENT = lambda t, i: {"type": "wikibase-entityid", "value": {"entity-type": t, "id": i}}
 PLAIN, HTML, VERBOSE, WIKI = ("text/plain", "text/html", "text/html; disposition=verbose", "text/x-wiki")
 
@@ -200,6 +201,8 @@ FORMAT = [
     (GEO(45.51234, -122.61234, None), {}, [PLAIN]),
     (GEO(0, 0, 1), {}, [PLAIN]),
     ({"type": "monolingualtext", "value": {"text": "Hallo <i>", "language": "de"}}, {}, [PLAIN, HTML, VERBOSE, WIKI]),
+    *((MONO(code), {}, [HTML]) for code in ("en-gb", "mul", "zxx", "mis", "und", "tpv", "xx-nope")),
+    (MONO("de"), {"options": '{"lang":"de"}'}, [HTML]),
     ({"type": "string", "value": 5}, {}, [PLAIN]),
     ({"type": "nonsense", "value": "x"}, {}, [PLAIN]),
     ({"value": "x"}, {}, [PLAIN]),
@@ -271,7 +274,9 @@ def main():
             print(f"{i + 1}/{len(todo)}", file=sys.stderr)
             time.sleep(PAUSE)
         kept.append(known[key])
-        out.write_text(json.dumps(kept, indent=1, ensure_ascii=False) + "\n")
+        # What is held and not reached yet stays in the file, so a run that stops loses none.
+        later = [known[k] for p in todo[i + 1:] if (k := json.dumps(p, sort_keys=True)) in known]
+        out.write_text(json.dumps(kept + later, indent=1, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

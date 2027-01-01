@@ -5426,6 +5426,87 @@
  {
   "request": {
    "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"x\", \"language\": \"en-gb\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "<span lang=\"en-GB\" class=\"wb-monolingualtext-value\">x</span> <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(British English)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"x\", \"language\": \"mul\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "<span lang=\"mul\" class=\"wb-monolingualtext-value\">x</span> <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(multiple languages)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"x\", \"language\": \"zxx\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "<span lang=\"zxx\" class=\"wb-monolingualtext-value\">x</span> <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(no linguistic content)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"x\", \"language\": \"mis\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "<span lang=\"mis\" class=\"wb-monolingualtext-value\">x</span> <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(unsupported language)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"x\", \"language\": \"und\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "<span lang=\"und\" class=\"wb-monolingualtext-value\">x</span> <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(undetermined language)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"x\", \"language\": \"tpv\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "<span lang=\"tpv\" class=\"wb-monolingualtext-value\">x</span> <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(Tanapag)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"x\", \"language\": \"xx-nope\"}}",
+   "generate": "text/html"
+  },
+  "response": {
+   "result": "<span lang=\"xx-Nope\" class=\"wb-monolingualtext-value\">x</span> <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(xx-nope)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
+   "datavalue": "{\"type\": \"monolingualtext\", \"value\": {\"text\": \"x\", \"language\": \"de\"}}",
+   "generate": "text/html",
+   "options": "{\"lang\":\"de\"}"
+  },
+  "response": {
+   "result": "<span lang=\"de\" class=\"wb-monolingualtext-value\">x</span> <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">(Deutsch)</span>"
+  }
+ },
+ {
+  "request": {
+   "action": "wbformatvalue",
    "datavalue": "{\"type\": \"string\", \"value\": 5}",
    "generate": "text/plain"
   },

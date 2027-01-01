@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use crate::api::Ctx;
 use crate::entity_json::{canonical_in, is_source_id, title_of, value_iris};
 use crate::http_cache::Subject;
-use crate::languages::TERM_LANGUAGES;
+use crate::languages::{TERM_LANGUAGES, TEXT_LANGUAGES, language_name};
 use crate::modules::entities::{check_form, entity_json_tagged, parse_id, too_many};
 use crate::modules::search::language_chain;
 use crate::response::{ApiError, ApiResponse};
@@ -69,10 +69,6 @@ pub(super) const FORMATS: &[&str] = &[
 
 /// The schemes a URL value may have, which are Wikibase's own.
 const URL_SCHEMES: [&str; 5] = ["ftp", "http", "https", "irc", "mailto"];
-
-/// The codes a monolingual text may have beside a term's: uncoded, undetermined, and no
-/// linguistic content.
-const TEXT_LANGUAGES: [&str; 3] = ["mis", "und", "zxx"];
 
 /// The languages that write numbers as English does, `1,234.5`, by their first subtag.
 const ENGLISH_NUMBERS: [&str; 9] = ["en", "mul", "cy", "ga", "he", "ja", "ko", "th", "zh"];
@@ -508,8 +504,8 @@ fn problems(
             file_problem(s).into_iter().collect()
         }
         (_, DataValue::MonolingualText(t)) => {
-            let known = TERM_LANGUAGES.contains(&t.language)
-                || TEXT_LANGUAGES.contains(&t.language.as_str());
+            let known =
+                TERM_LANGUAGES.contains(&t.language) || TEXT_LANGUAGES.contains(&t.language);
             let unknown = || {
                 Problem::new(
                     "not-a-language",
@@ -999,11 +995,14 @@ pub async fn wbformatvalue(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             match form {
                 Form::Plain => text,
                 Form::Wiki => format!("<span lang=\"{lang}\">{text}</span>"),
-                // The language by its code: the API has no table of languages' names.
-                Form::Html => format!(
-                    "<span lang=\"{lang}\" class=\"wb-monolingualtext-value\">{text}</span> \
-                     <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">({lang})</span>"
-                ),
+                Form::Html => {
+                    let name = language_name(&t.language).unwrap_or(&t.language);
+                    format!(
+                        "<span lang=\"{lang}\" class=\"wb-monolingualtext-value\">{text}</span> \
+                         <span class=\"wb-monolingualtext-language-name\" dir=\"auto\">({})</span>",
+                        escape_html(name)
+                    )
+                }
             }
         }
         DataValue::Quantity(q) => {
