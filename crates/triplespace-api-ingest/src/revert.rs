@@ -955,7 +955,7 @@ async fn inverse_of<C: GenericClient + Partitions>(
             }
             // As an edit that gave the entity the link would be refused (06 §4.2). The job's
             // record keeps the reason, so it names neither the page nor the item.
-            if crate::sitelinks::taken(cx, tenant, registry, &key, &ops)
+            if scatter_ingest::sitelinks::taken(store, cx, tenant, registry, &ops)
                 .await?
                 .is_some()
             {

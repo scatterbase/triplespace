@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
-use scatter_ingest::{Cursor, IngestError, IngestStore, Sequence};
+use scatter_ingest::{Cursor, IngestError, IngestStore, PageHolder, Sequence};
 use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::header::Header;
 use scatter_log::record::Record;
@@ -14,13 +14,19 @@ use scatter_log_postgres::{log, reads, sequences};
 use scatter_projection::{
     Backend, Budget, Pipeline, ProjectionError, QueueLag, Queued, Stored, Work,
 };
+use scatter_providers::Registry;
 use scatter_wikibase_changeset::{MatchKey, Operation};
 use scatter_wikibase_fusion::key::value_key;
+use scatter_wikibase_model::entity::Sitelink;
 use scatter_wikibase_model::id::EntityId;
+use scatter_wikibase_model::sites::SiteRegistry;
 use scatter_wikibase_model::value::{DataType, DataValue};
+use triplespace_projections::acl_read::Hidden;
 use triplespace_projections::common::Partitions;
+use triplespace_projections::entities::EntityProjection;
 use triplespace_projections::queries::entities::SourceCursor;
 use triplespace_projections::queries::{self, entities};
+use triplespace_projections::sitelinks::holders;
 use triplespace_projections::{PgBackend, PgCx};
 
 /// The store: the projections' backend plus the ingest reads.
@@ -1027,6 +1033,48 @@ impl IngestStore for PgIngest {
                 Ok(held.then(|| id.clone()))
             }
         }
+    }
+
+    async fn sitelink_holders(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        registry: &Registry,
+        links: &[Sitelink],
+    ) -> Result<Vec<Vec<PageHolder>>, IngestError> {
+        let sites = SiteRegistry::default_registry();
+        let keys: Vec<_> = links.iter().map(|l| sites.sitelink_key(l)).collect();
+        let asked: Vec<_> = keys.iter().flatten().cloned().collect();
+        let order = EntityProjection::new(&[], registry);
+        let held = holders(cx, &order, tenant, &Hidden::NONE, &asked)
+            .await
+            .map_err(IngestError::Store)?;
+        Ok(keys
+            .iter()
+            .map(|key| {
+                let held = key.as_ref().and_then(|k| held.get(k));
+                held.into_iter()
+                    .flatten()
+                    .map(|h| PageHolder {
+                        entity: h.entity_id.clone(),
+                        local: h.local,
+                    })
+                    .collect()
+            })
+            .collect())
+    }
+
+    async fn cluster_of(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        entity: &str,
+    ) -> Result<Vec<String>, IngestError> {
+        let cluster = cx
+            .membership(tenant, entity)
+            .await
+            .map_err(IngestError::Store)?;
+        Ok(cluster.map(|m| m.members).unwrap_or_default())
     }
 
     async fn surrogate(

@@ -18,6 +18,8 @@
 //! - [`import`]: the general import job of 0008 §9: pages from any MediaWiki's XML
 //!   export under the tenant's own IDs, merged by timestamp onto titles that exist,
 //!   with the template census that comes first.
+//! - [`sitelinks`]: the check that a page is on one item, for a bulk job's operations and
+//!   for what a surface puts back (06 §4.2).
 //!
 //! Everything runs against an [`IngestStore`], the projection backend extended with
 //! appending, sequences and the lookups a job needs; [`memory::MemoryIngest`] is the
@@ -33,6 +35,7 @@ pub mod follow;
 pub mod import;
 pub mod job;
 pub mod memory;
+pub mod sitelinks;
 pub mod store;
 pub mod sync;
 pub mod write;
@@ -49,7 +52,7 @@ pub use import::{
     run_import,
 };
 pub use job::{Counts, Job, Reject};
-pub use store::{Cursor, IngestStore, Sequence, WrittenHead};
+pub use store::{Cursor, IngestStore, PageHolder, Sequence, WrittenHead};
 pub use sync::{BeforeCommit, SyncItem, SyncOutcome, run_sync};
 pub use write::{
     Attestation, BlockEntry, BlockPayload, ClientSignature, MintedValue, RawRecord, Request,
@@ -99,6 +102,10 @@ pub enum IngestError {
     /// nothing writes it until it is released.
     #[error("`{0}` is held: an operator took it down, and it is not written until released")]
     Held(String),
+    /// A bulk job's operation gives an entity a page that another item has (06 §4.2). The
+    /// job's record keeps the reason, so it names neither the page nor the item.
+    #[error("the page it links to on `{0}` is another item's already (sitelink-conflict)")]
+    PageTaken(String),
     /// An operation names a provider the registry does not know.
     #[error("no provider for `{0}`")]
     UnknownProvider(String),

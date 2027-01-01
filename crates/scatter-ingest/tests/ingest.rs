@@ -7,8 +7,9 @@ use scatter_ingest::adopt::{
 };
 use scatter_ingest::memory::{MemoryCx, MemoryIngest};
 use scatter_ingest::{
-    Attestation, BlockEntry, BlockPayload, IngestError, IngestStore, RawRecord, Request, Sequence,
-    SyncItem, run_batch, run_batch_in, run_sync, write_many, write_operation, write_raw,
+    Attestation, BlockEntry, BlockPayload, IngestError, IngestStore, PageHolder, RawRecord,
+    Request, Sequence, SyncItem, run_batch, run_batch_in, run_sync, write_many, write_operation,
+    write_raw,
 };
 use scatter_log::body::Body;
 use scatter_log::cbor::Value;
@@ -827,6 +828,151 @@ fn a_batch_in_blocks_leaves_what_one_operation_at_a_time_leaves() {
         let (outcome, records, _) = run(200, true, Some("Q7")).await;
         assert!(outcome.unwrap_err().contains("trips the wire"));
         assert_eq!(records.len(), 1);
+    });
+}
+
+/// 06 §4.2 (0026 A15): a batch gives no item a page that another has. What the view says is
+/// read with what the batch has done since, which the view does not show yet: a page given
+/// on one line is taken on the next, one let go of is free, and one whose line was rejected
+/// was never given. A mirror's item has its pages, an item that is the same thing shares
+/// them, and the name of a site and its alias are one site. In blocks or one at a time, the
+/// outcome is the same.
+#[allow(clippy::too_many_lines)]
+#[test]
+fn a_batch_gives_no_item_another_items_page() {
+    let new = |r: &str, site: &str, title: &str| {
+        let sitelinks = json!({site: {"site": site, "title": title, "badges": []}});
+        json!({"op": "create", "ref": r, "entity": {"type": "item", "id": r, "labels": {},
+            "descriptions": {}, "aliases": {}, "claims": {}, "sitelinks": sitelinks}})
+    };
+    let add = |id: &str, site: &str, title: &str| json!({"op": "add", "id": id, "sitelinks": {site: {"title": title}}});
+    let lines = [
+        json!({"job": {"source": "links", "graph": "local"}}),
+        // 2: a mirror's item has it.
+        new("$a", "enwiki", "Mirrored"),
+        // 3, 4: free, then taken by the line before, under the host's other name.
+        new("$b", "enwiki", "New"),
+        new("$c", "en.wikipedia.org", "/wiki/New"),
+        // 5, 6: Q5 lets its page go, and another has it.
+        json!({"op": "remove", "id": "Q5", "sitelinks": ["en.wikipedia.org"]}),
+        new("$d", "enwiki", "Known"),
+        // 7, 8: an item moves to another page of the host, and its old one is free.
+        add("$d", "en.wikipedia.org", "/wiki/Elsewhere"),
+        new("$e", "enwiki", "Known"),
+        // 9, 10: the line that would have given `Spare` is rejected for its other link.
+        json!({"op": "add", "id": "Q5", "sitelinks":
+            {"dewiki": {"title": "Spare"}, "enwiki": {"title": "New"}}}),
+        new("$f", "dewiki", "Spare"),
+        // 11, 12: the same thing as the mirror's item, said after the link is given.
+        new("$g", "enwiki", "Mirrored"),
+        json!({"op": "same-as", "ids": ["$g", "WDQ1"]}),
+        // 13: two links to one host.
+        json!({"op": "add", "id": "Q5", "sitelinks":
+            {"frwiki": {"title": "Un"}, "fr.wikipedia.org": {"title": "/wiki/Deux"}}}),
+        // 14: Q5's cluster has it already.
+        add("Q5", "frwiki", "Partner"),
+        // 15: what a local record takes away is not the mirror's link.
+        json!({"op": "remove", "id": "WDQ1", "sitelinks": ["enwiki"]}),
+        // 16: still WDQ1's, and now $g's.
+        new("$h", "enwiki", "Mirrored"),
+    ];
+    let text = |skip: &[usize], atomic: bool| {
+        let mut out = String::new();
+        for (i, l) in lines.iter().enumerate() {
+            let mut l = l.clone();
+            if i == 0 && atomic {
+                l["job"]["atomic"] = json!(true);
+            }
+            if !skip.contains(&(i + 1)) {
+                out.push_str(&l.to_string());
+                out.push('\n');
+            }
+        }
+        out
+    };
+    let run = |block: usize, text: String| async move {
+        let (store, pipeline) = setup();
+        seed_known(&store, &pipeline).await;
+        {
+            let mut state = store.state();
+            let mut holds = |site: &str, title: &str, entity: &str, local: bool| {
+                state.sitelinks.insert(
+                    (TENANT.into(), site.into(), title.into()),
+                    vec![PageHolder {
+                        entity: entity.into(),
+                        local,
+                    }],
+                );
+            };
+            holds("enwiki", "Mirrored", "WDQ1", false);
+            holds("enwiki", "Known", "Q5", true);
+            holds("frwiki", "Partner", "WDQ5", false);
+            state
+                .clusters
+                .push((TENANT.into(), vec!["Q5".into(), "WDQ5".into()]));
+        }
+        let before = store.records(LOCAL).len();
+        let out = run_batch_in(
+            &store,
+            &pipeline,
+            TENANT,
+            Attestation::by("librarybase:2"),
+            &text,
+            &ProviderOrder::default(),
+            registry(),
+            NOW,
+            block,
+        )
+        .await
+        .map_err(|e| e.to_string());
+        (out, store.operations(LOCAL).split_off(before))
+    };
+    pollster::block_on(async {
+        let mut outcomes = Vec::new();
+        for block in [1, 3, 200] {
+            let (out, ops) = run(block, text(&[], false)).await;
+            let out = out.unwrap();
+            let rejects: Vec<_> = out
+                .rejects
+                .iter()
+                .map(|r| (r.line, r.reason.clone()))
+                .collect();
+            assert_eq!(
+                rejects.iter().map(|(l, _)| *l).collect::<Vec<_>>(),
+                [2, 4, 9, 13, 16],
+                "blocks of {block}: {rejects:?}"
+            );
+            // The reason is kept in the job's record: it names no item and no page.
+            assert!(rejects[0].1.contains("sitelink-conflict"), "{rejects:?}");
+            assert!(
+                !rejects[0].1.contains("WDQ1") && !rejects[0].1.contains("Mirrored"),
+                "{rejects:?}"
+            );
+            assert!(rejects[3].1.contains("fr.wikipedia.org"), "{rejects:?}");
+            // A host's name is written as its alias.
+            assert!(
+                ops.iter()
+                    .any(|o| matches!(o, Operation::Add { sitelinks, .. }
+                    if sitelinks.get("enwiki").is_some_and(|l| l.title == "Elsewhere"))),
+                "{ops:?}"
+            );
+            outcomes.push((rejects, ops.len()));
+        }
+        assert!(outcomes.iter().all(|o| *o == outcomes[0]), "{outcomes:?}");
+
+        for block in [1, 3, 200] {
+            // An atomic batch fails with the first line that is refused, and lands nothing.
+            let (out, ops) = run(block, text(&[2], true)).await;
+            let e = out.unwrap_err();
+            assert!(
+                e.contains("line 3") && e.contains("sitelink-conflict"),
+                "blocks of {block}: {e}"
+            );
+            assert!(ops.is_empty());
+            let (out, ops) = run(block, text(&[2, 4, 9, 13, 16], true)).await;
+            assert_eq!(out.unwrap().counts.rejected, 0);
+            assert_eq!(ops.len(), 10);
+        }
     });
 }
 

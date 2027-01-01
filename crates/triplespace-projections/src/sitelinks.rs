@@ -97,6 +97,8 @@ pub struct Holder {
     /// What the viewer is told holds it: the canonical member of the entity's cluster, or
     /// the entity where the viewer may not read that; `None` where they may read neither.
     pub shown: Option<String>,
+    /// Whether the link is the tenant's own, not a mirror's or a source's.
+    pub local: bool,
 }
 
 /// The entities that hold each of `keys` as a sitelink in the tenant's resolved view, the
@@ -158,6 +160,7 @@ pub async fn holders<C: Partitions>(
             shown: r
                 .get::<_, Option<String>>(3)
                 .filter(|_| !hidden.every_entity()),
+            local: r.get::<_, &str>(2) == "local",
         };
         found.entry(key).or_default().push((r.get(2), holder));
     }

@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use scatter_ingest::sitelinks::Taken;
 use scatter_normalize::url::DEFAULT_SCHEMES;
 use scatter_normalize::{UrlError, ValueKey};
 use scatter_wikibase_changeset::Operation;
@@ -16,7 +17,6 @@ use scatter_wikibase_model::entity::{Entity, EntityType, Sitelink};
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::sites::{Site, SiteRegistry};
 use serde_json::{Map, Value, json};
-use triplespace_api_ingest::sitelinks::Taken;
 use triplespace_projections::common::Partitions as _;
 use triplespace_projections::sitelinks::{Holder, MAX_KEY, holders};
 

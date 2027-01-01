@@ -154,6 +154,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0026 A12](0026-sitelinks.md#a12-a-link-in-the-log-keeps-a-url-its-site-and-title-do-not-give) | 2026-12-31 | A link in the log keeps a URL its site and title do not give |
 | [0026 A13](0026-sitelinks.md#a13-a-mirrors-sitelink-can-be-replaced-and-removing-it-is-refused) | 2026-12-31 | A mirror's sitelink can be replaced, and removing it is refused |
 | [0026 A14](0026-sitelinks.md#a14-a-rollback-and-a-jobs-revert-ask-who-has-the-page) | 2026-12-31 | A rollback and a job's revert ask who has the page |
+| [0026 A15](0026-sitelinks.md#a15-a-bulk-job-asks-who-has-the-page-of-its-own-lines-too) | 2027-01-01 | A bulk job asks who has the page, of its own lines too |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
 | [0029 A13](0029-resolver-namespaces.md#a13-a-sitelinks-url-is-not-unique-in-the-table-the-lookup-gives-it-to-one-entity) | 2026-12-31 | A sitelink's URL is not unique in the table; the lookup gives it to one entity |

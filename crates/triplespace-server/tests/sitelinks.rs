@@ -1075,3 +1075,88 @@ async fn a_rollback_takes_no_page_from_another_item() {
     );
     common::rebuilds_alike(&w.database, TENANT).await;
 }
+
+// 06 §4.2; 05 §3.5 (0026 A15): a bulk job asks who has a page as an edit does, of the
+// resolved view, a mirror's items included, and of what the job itself has written, which
+// is not composed while it runs.
+#[tokio::test]
+async fn a_bulk_job_takes_no_page_from_another_item() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let o = &mut w.owner;
+    let held = o
+        .new_item(&json!({"sitelinks": {"frwiki": link("frwiki", "Lune")}}))
+        .await;
+    sync_dump(
+        &w.database,
+        &[mirrored(
+            "Q405",
+            &json!({"enwiki": link("enwiki", "Bulk Moon")}),
+        )],
+        "2026-12-30",
+    )
+    .await;
+    let new = |handle: &str, site: &str, title: &str| {
+        json!({"op": "create", "ref": handle, "entity": {"type": "item", "id": handle,
+            "labels": {}, "descriptions": {}, "aliases": {}, "claims": {},
+            "sitelinks": {site: link(site, title)}}})
+    };
+    let lines = [
+        json!({"job": {"source": "bulk-links", "graph": "local"}}),
+        new("$a", "frwiki", "Lune"),
+        new("$b", "enwiki", "Bulk Moon"),
+        new("$c", "museum.example", "/moon"),
+        new("$d", "museum.example", "/moon"),
+        json!({"op": "remove", "id": held, "sitelinks": ["frwiki"]}),
+        new("$e", "frwiki", "Lune"),
+        new("$f", "enwiki", "Bulk Moon"),
+        json!({"op": "same-as", "ids": ["$f", "WDQ405"]}),
+    ];
+    let text = lines.map(|l| l.to_string()).join("\n");
+    let farm = triplespace_cli::common::farm_of(&w.db).await.unwrap();
+    let owner: String =
+        w.db.query_one(
+            "SELECT actor_key FROM view.membership WHERE \"group\" = 'owner' LIMIT 1",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let (store, pipeline) = triplespace_cli::common::store(&w.database, &farm).unwrap();
+    let out = scatter_ingest::run_batch(
+        &store,
+        &pipeline,
+        TENANT,
+        scatter_ingest::Attestation::by(&owner),
+        &text,
+        &scatter_wikibase_changeset::ProviderOrder::default(),
+        scatter_providers::Registry::default_registry(),
+        triplespace_cli::common::now(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out.rejects.iter().map(|r| r.line).collect::<Vec<_>>(),
+        [2, 3, 5],
+        "{:?}",
+        out.rejects
+    );
+    assert!(
+        out.rejects
+            .iter()
+            .all(|r| r.reason.contains("sitelink-conflict") && !r.reason.contains(&held)),
+        "{:?}",
+        out.rejects
+    );
+    let o = &mut w.owner;
+    for (site, title, handle) in [
+        ("frwiki", "Lune", "$e"),
+        ("museum.example", "/moon", "$c"),
+        ("enwiki", "Bulk Moon", "$f"),
+    ] {
+        assert_eq!(
+            o.item_at(site, title).await.as_deref(),
+            Some(out.ids[handle].as_str()),
+            "{site}:{title}"
+        );
+    }
+}

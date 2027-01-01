@@ -13,15 +13,17 @@ use scatter_log::record::Record;
 use scatter_log::store::{Appended, Draft};
 use scatter_projection::memory::WorkQueue;
 use scatter_projection::{Backend, ProjectionError, QueueLag, Queued, Work};
+use scatter_providers::Registry;
 use scatter_wikibase_changeset::{MatchKey, Operation};
 use scatter_wikibase_ids::IdForm;
+use scatter_wikibase_model::entity::Sitelink;
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::statement::SnakKind;
 use scatter_wikibase_model::value::{DataType, DataValue};
 
 use crate::IngestError;
 use crate::job::PAYLOAD_LOGEVENT;
-use crate::store::{Cursor, IngestStore, Sequence};
+use crate::store::{Cursor, IngestStore, PageHolder, Sequence};
 use crate::write::{PAYLOAD_CHANGESET, PAYLOAD_KEYED_SURROGATE};
 use scatter_wikibase_ids::TriplespaceId as _;
 
@@ -71,6 +73,11 @@ pub struct State {
     pub keyed_owners: BTreeMap<(String, String), EntityId>,
     /// `(tenant, property, value)` → entity, for identifier match keys.
     pub identifiers: BTreeMap<(String, String, String), EntityId>,
+    /// `(tenant, link's site, title)` → the entities that hold it, as the resolved view has
+    /// them.
+    pub sitelinks: BTreeMap<(String, String, String), Vec<PageHolder>>,
+    /// The clusters, by tenant.
+    pub clusters: Vec<(String, Vec<String>)>,
     /// `(tenant, property)` → data type.
     pub datatypes: BTreeMap<(String, String), DataType>,
     /// `(tenant, source)` of adoption jobs started.
@@ -825,6 +832,35 @@ impl IngestStore for MemoryIngest {
             .surrogates
             .get(&(keyed_type.to_string(), key.to_string()))
             .copied())
+    }
+
+    async fn sitelink_holders(
+        &self,
+        cx: &mut MemoryCx,
+        tenant: &str,
+        _registry: &Registry,
+        links: &[Sitelink],
+    ) -> Result<Vec<Vec<PageHolder>>, IngestError> {
+        Ok(links
+            .iter()
+            .map(|l| {
+                let key = (tenant.to_string(), l.site.clone(), l.title.clone());
+                cx.state.sitelinks.get(&key).cloned().unwrap_or_default()
+            })
+            .collect())
+    }
+
+    async fn cluster_of(
+        &self,
+        cx: &mut MemoryCx,
+        tenant: &str,
+        entity: &str,
+    ) -> Result<Vec<String>, IngestError> {
+        let of = |(t, members): &&(String, Vec<String>)| {
+            t == tenant && members.iter().any(|m| m == entity)
+        };
+        let cluster = cx.state.clusters.iter().find(of);
+        Ok(cluster.map(|(_, m)| m.clone()).unwrap_or_default())
     }
 
     async fn datatype(

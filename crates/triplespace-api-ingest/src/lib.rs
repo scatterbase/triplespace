@@ -53,7 +53,6 @@ pub mod rollback;
 pub mod settings;
 pub mod shallow;
 pub mod signing_keys;
-pub mod sitelinks;
 pub mod sources;
 pub mod store;
 pub mod subsidiaries;

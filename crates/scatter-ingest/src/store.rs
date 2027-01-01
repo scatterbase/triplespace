@@ -15,7 +15,9 @@ use scatter_log::record::Record;
 use scatter_log::store::{Appended, Draft};
 use scatter_log::tree::Frontier;
 use scatter_projection::Backend;
+use scatter_providers::Registry;
 use scatter_wikibase_changeset::MatchKey;
+use scatter_wikibase_model::entity::Sitelink;
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::value::DataType;
 
@@ -49,6 +51,15 @@ impl WrittenHead {
         }
         m
     }
+}
+
+/// An entity that holds a page as a sitelink ([`IngestStore::sitelink_holders`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageHolder {
+    /// The entity.
+    pub entity: String,
+    /// Whether the link is the tenant's own, not a mirror's or a source's.
+    pub local: bool,
 }
 
 /// A per-tenant sequence (0013 §6). The instance's own sequences are under the tenant `""`.
@@ -595,6 +606,26 @@ pub trait IngestStore: Backend {
         keyed_type: &str,
         key: &str,
     ) -> impl Future<Output = Result<Option<u64>, IngestError>> + Send;
+
+    /// Per link of `links`, the entities that hold its page as a sitelink in the tenant's
+    /// resolved view, a mirror's included, the one that has the page first (06 §4.5), and
+    /// whoever may read them.
+    fn sitelink_holders(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        registry: &Registry,
+        links: &[Sitelink],
+    ) -> impl Future<Output = Result<Vec<Vec<PageHolder>>, IngestError>> + Send;
+
+    /// The members of the cluster an entity is in on a tenant, itself included; none where
+    /// it is in none.
+    fn cluster_of(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        entity: &str,
+    ) -> impl Future<Output = Result<Vec<String>, IngestError>> + Send;
 
     /// A property's data type, from the resolved view.
     fn datatype(
