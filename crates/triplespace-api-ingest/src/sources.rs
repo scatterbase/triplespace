@@ -108,6 +108,9 @@ pub enum SourceWriteError {
     /// There is no current record to retire.
     #[error("source `{0}` is not declared, or is retired already")]
     NothingToRetire(String),
+    /// The log has no tenant under the slug, or its last one is erased.
+    #[error("no tenant `{0}`")]
+    NoTenant(String),
     /// The store failed.
     #[error("store: {0}")]
     Store(String),
@@ -118,8 +121,7 @@ fn store_err(e: impl std::fmt::Display) -> SourceWriteError {
 }
 
 /// Writes (`Some`) or retires (`None`) a tenant's source, and returns the record as
-/// written, number assigned. `base` is the tenant's base URI, for the partition's graph
-/// IRI (0015 §5).
+/// written, number assigned.
 ///
 /// # Errors
 ///
@@ -130,7 +132,6 @@ pub async fn write(
     pipeline: &Pipeline<PgIngest>,
     cx: &mut PgCx,
     tenant: &str,
-    base: &str,
     actor: &str,
     who: &Effective,
     name: &str,
@@ -202,7 +203,7 @@ pub async fn write(
         source.check_binding(earlier)?;
     }
 
-    open_partition(store, pipeline, cx, tenant, base, name, actor, reason, now).await?;
+    open_partition(store, pipeline, cx, tenant, name, actor, reason, now).await?;
 
     let content = Value::from_json(&serde_json::to_value(&source).map_err(store_err)?);
     append_record(
@@ -290,14 +291,16 @@ async fn next_number(cx: &mut PgCx, tenant: &str) -> Result<u32, SourceWriteErro
     EntitySource::next_number(taken).ok_or_else(|| SourceWriteError::NoNumber(tenant.to_string()))
 }
 
-/// Opens `source/{name}` on the first record (0078 §4), with its `graph:` record.
+/// Opens `source/{name}` on the first record (0078 §4), with its `graph:` record. Its graph
+/// IRI (0015 §5) and its origin (01 §4.2; 0006 A84) are fixed here for good, so the base and
+/// the use of its host they are made from are the log's, and not the registry's, which may
+/// still have the erased tenant that had the slug ([`crate::address::holder`]).
 #[allow(clippy::too_many_arguments)]
 async fn open_partition(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     cx: &mut PgCx,
     tenant: &str,
-    base: &str,
     name: &str,
     actor: &str,
     reason: &str,
@@ -315,7 +318,11 @@ async fn open_partition(
             .lookup(&graph_name)
             .ok_or_else(|| store_err("`source/{name}` is not a registered graph"))?;
         let partition = random_partition()?;
-        let base = base.trim_end_matches('/');
+        let holder = crate::address::holder(cx.conn(), tenant)
+            .await
+            .map_err(store_err)?
+            .ok_or_else(|| SourceWriteError::NoTenant(tenant.to_string()))?;
+        let base = holder.base.trim_end_matches('/');
         log::create_partition(
             cx.conn(),
             partition,
@@ -331,7 +338,7 @@ async fn open_partition(
                 // Fixed here, under the tenant's host at creation (01 §4.2; 0006 A29).
                 origin: Some(scatter_log_postgres::partition::origin_under(
                     base,
-                    Some(tenant),
+                    Some(holder.number),
                     &graph_name,
                 )),
             },

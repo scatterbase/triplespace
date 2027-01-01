@@ -531,7 +531,7 @@ async fn shared_deltas_reach_a_tenant_until_it_overlays_the_entity() {
     app.work_until_idle(100_000).await.unwrap();
     let after = epochs(&client).await;
     for ((tenant, was, _), (_, is, filled)) in before.iter().zip(&after) {
-        assert_eq!(*is, was + 1, "a new epoch for `{tenant}`");
+        assert!(is > was, "a new epoch for `{tenant}`");
         assert!(filled, "`{tenant}` is filled");
     }
     let stored: i64 = client

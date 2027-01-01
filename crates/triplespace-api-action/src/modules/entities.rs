@@ -5,6 +5,7 @@
 //! (0026 §7), a page no item has being `missing` under a negative key.
 
 use scatter_keyed::keyed::KeyedRegistry;
+use scatter_wikibase_changeset::{NO_ENTITYS_ID, Problem, can_name_an_entity};
 use scatter_wikibase_fusion::badges::BadgeRegistry;
 use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_model::id::EntityId;
@@ -65,6 +66,46 @@ fn invalid_id(text: &str, why: &str) -> ApiError {
     )
 }
 
+/// Refuses a write to an ID that no entity can have, before anything is read or written for it
+/// (04 §2.1; 18 §1.5; 0009 A20): what every route and module that writes to the entity an ID
+/// names asks first. `registry` is the tenant's.
+///
+/// # Errors
+///
+/// `invalid-entity-id`, as Wikibase answers for a text that is no ID.
+pub fn check_written(
+    id: &EntityId,
+    registry: &scatter_providers::Registry,
+) -> Result<(), ApiError> {
+    can_name_an_entity(id, registry)
+        .map_err(|p| not_an_entity(&p).unwrap_or_else(|| invalid_id(id.as_str(), &format!("{p}."))))
+}
+
+/// The answer to a problem that is an ID no entity can have: for a resolver's title, what the
+/// resolver is for and where to look the entity up. `None` for any other problem.
+pub(crate) fn not_an_entity(problem: &Problem) -> Option<ApiError> {
+    Some(match problem {
+        Problem::NotAnEntity(id) => invalid_id(id.as_str(), &format!("{NO_ENTITYS_ID}.")),
+        Problem::ResolverTitle { id, resolver } => {
+            let key = id.keyed_parts().map_or("", |(_, key)| key);
+            let (message, title) = if resolver.binding == "sitelink" {
+                ("ts-apierror-entity-id-resolver-sitelink", String::new())
+            } else {
+                (
+                    "ts-apierror-entity-id-resolver",
+                    format!("{}:{key}", resolver.namespace),
+                )
+            };
+            ApiError::says(
+                "invalid-entity-id",
+                message,
+                &[&id.as_str(), &resolver.name, &title],
+            )
+        }
+        _ => return None,
+    })
+}
+
 /// Whether a client may read an entity of this form: a local one, a foreign one of a
 /// registered provider, a keyed one.
 pub(crate) fn check_form(
@@ -73,15 +114,8 @@ pub(crate) fn check_form(
 ) -> Result<(), ApiError> {
     // A colon prefix is a keyed type or one of the tenant's sources (0078 §3); nothing
     // else is an ID.
-    if id.form() == IdForm::Keyed
-        && let Some((prefix, _)) = id.keyed_parts()
-        && KeyedRegistry::default_registry().by_name(prefix).is_none()
-        && registry.parse_foreign_id(id.as_str()).is_err()
-    {
-        return Err(invalid_id(
-            id.as_str(),
-            "it names no keyed type or entity source.",
-        ));
+    if can_name_an_entity(id, registry).is_err() {
+        return Err(invalid_id(id.as_str(), &format!("{NO_ENTITYS_ID}.")));
     }
     if id.form() == IdForm::Foreign && registry.parse_foreign_id(id.as_str()).is_err() {
         return Err(invalid_id(id.as_str(), "it names no registered provider."));

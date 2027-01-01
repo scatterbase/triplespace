@@ -4,10 +4,15 @@
 //! the erasure lands while the adoption runs. What was not erased is brought all the same:
 //! the later revisions of an entity that lost one, and the talk pages of a wiki where the
 //! thread that was erased was no adoption's. And the wiki's own writes go on beside it.
+//!
+//! Nor does it write over what is here, or beside it (A20): a dump with an ID that this wiki
+//! has given out since is refused before anything is written, and a revision that is here
+//! with something other in it is rejected and named.
 
 use super::erasure::{drain, erase, rebuilds_alike_once_worked};
 use super::imported_again::{LIBEL, erase_page, erase_surrogate, surrogates, threads, told};
-use super::moves::{ask, history};
+use super::moves::{ask, history, save};
+use super::reserved_titles::reserved;
 use super::waits::{again, waiting, waits};
 use super::*;
 
@@ -89,6 +94,9 @@ fn item_page(id: u64, item: &str, revisions: &[(u64, &str, &str)]) -> String {
     )
 }
 
+/// Numbers the runs of [`adopted`], so that two at once each read a dump of their own.
+static RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Runs the adoption of `pages` as an operator does, by the command.
 async fn adopted(database: &str, pages: &[String], current_only: bool) -> anyhow::Result<()> {
     adopted_with(database, pages, current_only, false).await
@@ -102,7 +110,11 @@ async fn adopted_with(
     skip_talk: bool,
 ) -> anyhow::Result<()> {
     let name = database.rsplit('/').next().unwrap_or_default();
-    let dump = std::env::temp_dir().join(format!("ts-adopted-{name}-{}.xml", std::process::id()));
+    let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dump = std::env::temp_dir().join(format!(
+        "ts-adopted-{name}-{}-{run}.xml",
+        std::process::id()
+    ));
     std::fs::write(&dump, export_of(pages)).unwrap();
     let r = adopt::run(adopt::Adopt {
         job_id: None,
@@ -301,9 +313,9 @@ async fn an_adoption_run_again_brings_nothing_back_that_was_erased() {
         assert_eq!(told(&database).await, 0, "erased text is written again");
         if current {
             // The current state alone: which of the source's revisions an item's erased
-            // change set was went with its content, so the item is left as it is, and the
-            // page that stands was adopted already.
-            assert_eq!(came_to(&database).await, (0, 5, 3, 0));
+            // change set was went with its content, so the item is left as it is; and the
+            // page that stands has another text there now, which is told (A20).
+            assert_eq!(came_to(&database).await, (0, 4, 3, 1));
             assert_eq!(records(&database).await, before);
         } else {
             assert_eq!(came_to(&database).await, (2, 11, 7, 0));
@@ -856,8 +868,17 @@ async fn an_adoption_holds_no_page_while_it_waits_for_the_log() {
         lock_partition(&client, partition).await.unwrap();
         client
     };
-    // Has the job, which `first` stops at its first unit of revisions with its start record
-    // written, go on until it waits for the `log`.
+    // What stops a job at its first unit of revisions, with its start record written: that
+    // is the first to read what is here of them.
+    let before_revisions = async || {
+        let client = direct(&database).await;
+        client
+            .batch_execute("BEGIN; LOCK TABLE view.entity_revision IN ACCESS EXCLUSIVE MODE")
+            .await
+            .unwrap();
+        client
+    };
+    // Has the job, which `first` stops there, go on until it waits for the `log`.
     let at_its_end = async |first: tokio_postgres::Client| {
         waited_for(&first).await;
         let holder = holding(log).await;
@@ -866,7 +887,7 @@ async fn an_adoption_holds_no_page_while_it_waits_for_the_log() {
         holder
     };
     // The one that has the `log` takes the partitions of the job's revisions.
-    let first = holding(pages).await;
+    let first = before_revisions().await;
     let (done, ()) = tokio::join!(adopted(&database, &dump[..3], false), async {
         let holder = at_its_end(first).await;
         for partition in [pages, local] {
@@ -881,7 +902,7 @@ async fn an_adoption_holds_no_page_while_it_waits_for_the_log() {
     assert_eq!(threads(&database).await.len(), 1);
 
     // The process dies where it waits for the `log`.
-    let first = holding(pages).await;
+    let first = before_revisions().await;
     tokio::select! {
         done = adopted(&database, &dump, false) => panic!("it waits for the log: {done:?}"),
         holder = at_its_end(first) => holder.batch_execute("ROLLBACK").await.unwrap(),
@@ -980,6 +1001,7 @@ async fn an_erasure_that_lands_while_the_adoption_runs_stands() {
                     revision: 1000,
                     ..Floors::default()
                 },
+                ids: scatter_ingest::SourceIds::default(),
                 accounts: Vec::new(),
                 property_types: std::collections::BTreeMap::new(),
                 job_id: None,
@@ -1087,4 +1109,793 @@ async fn an_erasure_that_lands_while_the_adoption_runs_stands() {
     }
     drain(&database).await;
     rebuilds_alike_once_worked(&database).await;
+}
+
+/// What an adoption would change: how many records each of the tenant's partitions has, how
+/// many jobs it has, and where its sequences are.
+async fn all_of(database: &str) -> Vec<(String, i64)> {
+    direct(database)
+        .await
+        .query(
+            "SELECT p.name, count(r.partition) FROM log.partition p
+               LEFT JOIN log.record r USING (partition) WHERE p.tenant = $1 GROUP BY 1
+             UNION ALL SELECT 'jobs', count(*) FROM view.job WHERE tenant = $1
+             UNION ALL SELECT sequencename::text, last_value FROM pg_sequences
+                        WHERE schemaname = 'log' ORDER BY 1",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get::<_, Option<i64>>(1).unwrap_or_default()))
+        .collect()
+}
+
+/// The refusal of an adoption of `pages`, which wrote nothing.
+async fn refused(database: &str, pages: &[String], current_only: bool) -> String {
+    let before = all_of(database).await;
+    let refused = adopted(database, pages, current_only)
+        .await
+        .expect_err("refused");
+    assert_eq!(all_of(database).await, before, "something was written");
+    format!("{refused:#}")
+}
+
+/// The ID in a page sequence's answer, one page of the wiki's own by its title.
+async fn id_of(database: &str, title: &str) -> u64 {
+    let id: i64 = direct(database)
+        .await
+        .query_one(
+            "SELECT page_id FROM view.page WHERE tenant = $1 AND title = $2 AND NOT deleted",
+            &[&TENANT, &title],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    u64::try_from(id).unwrap()
+}
+
+/// Starts a discussion on Alice's talk page, and gives its page ID.
+async fn discussed(c: &mut Client, database: &str, token: &str) -> u64 {
+    let key: String = direct(database)
+        .await
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = 'Alice'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let body = json!({"target": {"kind": "actor", "id": key}, "subject": "A test",
+        "text": "Only a test.", "token": token});
+    let r = c.rest("POST", "/thread", Some(body)).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    r.body["thread"].as_u64().unwrap()
+}
+
+/// 0035 §4 (A20): the wiki was adopted, and lived on: a discussion, a page, one an import
+/// brought, a title reserved, one that is so no more, the redirect a move left, a restriction
+/// set, an account, an item to come and one that was made each took the next number of their
+/// sequence. An adoption of a later
+/// dump that has one of those numbers is refused, whichever it is and with the current state
+/// alone as well, says what has the number and how many there are, and writes nothing. One
+/// that has none of them goes through, and what was made here is as it was.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn an_adoption_is_refused_over_a_number_this_wiki_gave_out() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token) = adopting("adoptclash").await;
+    let dump = vec![
+        item_page(20, "Q6", &[(101, "Someone", "Six")]),
+        document(30, 4, "Project:One", &[(110, "Someone", "One.")]),
+    ];
+    adopted(&database, &dump, false).await.expect("adopted");
+
+    let thread = discussed(&mut alice, &database, &token).await;
+    assert_eq!(thread, 31, "the first number above the floor");
+    let revision = save(&mut alice, &token, "Project:Here", "Here.").await;
+    let page = id_of(&database, "Here").await;
+    let brought = document(700, 4, "Project:Brought", &[(900, "Someone", "Brought.")]);
+    imported(&database, &[brought]).await.expect("imported");
+    let import = id_of(&database, "Brought").await;
+    let title = reserved(&mut alice, &token, "Project:Reserved", "create=sysop").await;
+    let freed = reserved(&mut alice, &token, "Project:Freed", "create=sysop").await;
+    for request in [
+        "title=Project:Freed&protections=create%3Dall",
+        // An ACL of an adopted page names its ID in the `log` as well.
+        "title=Project:One&protections=edit%3Dsysop",
+    ] {
+        let r = alice
+            .api_post(&format!("action=protect&{request}&token={}", enc(&token)))
+            .await;
+        assert!(r["protect"].is_object(), "{r}");
+    }
+    let r = alice
+        .api_post(&format!(
+            "action=move&from=Project:Here&to=Project:There&token={}",
+            enc(&token)
+        ))
+        .await;
+    assert!(r["move"]["to"].is_string(), "{r}");
+    let redirect = id_of(&database, "Here").await;
+    let r = alice
+        .rest(
+            "POST",
+            "/acl/set",
+            Some(
+                json!({"name": "Papers", "restrictions": {"edit": {"group": "sysop"}},
+                "members": [{"kind": "page", "id": page}], "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let set = r.body["id"].as_u64().unwrap();
+    account(&alice.router, "Bob", "bob-secret-12345").await;
+    drain(&database).await;
+
+    let with = |pages: &[String]| [&dump[..], pages].concat();
+    let theirs = |id: u64, revid: u64| {
+        let title = format!("Project:Theirs {id}");
+        document(id, 4, &title, &[(revid, "Someone", "Theirs.")])
+    };
+    let held = [
+        (thread, "a discussion"),
+        (page, "a page"),
+        (import, "a page"),
+        (title, "a reserved title"),
+        (freed, "a reserved title"),
+        (redirect, "a page"),
+        (set, "a restriction set"),
+    ];
+    for (id, what) in held {
+        for current_only in [false, true] {
+            let said = refused(&database, &with(&[theirs(id, 5000)]), current_only).await;
+            assert!(
+                said.contains(&format!("page {id} is {what} here")),
+                "{said}"
+            );
+            assert!(said.contains("1 of the dump's IDs"), "{said}");
+        }
+    }
+    let said = refused(&database, &with(&[theirs(6000, revision)]), false).await;
+    let clash = format!("revision {revision} is of a page here");
+    assert!(said.contains(&clash), "{said}");
+    // An item's page takes its number from the same sequence.
+    let nine = item_page(thread, "Q9", &[(5000, "Someone", "Nine")]);
+    let said = refused(&database, &with(&[nine]), false).await;
+    assert!(said.contains("is a discussion here"), "{said}");
+    let r = alice
+        .rest(
+            "POST",
+            "/entities/reserve",
+            Some(json!({"type": "item", "count": 1, "token": token})),
+        )
+        .await;
+    let kept = r.body["ids"][0].as_str().unwrap();
+    let to_come = item_page(6000, kept, &[(5000, "Someone", "Seven")]);
+    let said = refused(&database, &with(&[to_come]), false).await;
+    let clash = format!("`{kept}` is reserved here for an entity to come");
+    assert!(said.contains(&clash), "{said}");
+    // The account made here is the first above the source's user 8.
+    let elsewhere = theirs(6000, 5000)
+        .replace("<id>8</id>", "<id>9</id>")
+        .replace("Someone", "Elsewhere");
+    let said = refused(&database, &with(&[elsewhere]), false).await;
+    assert!(said.contains("the tenant has it as `Bob`"), "{said}");
+    // All at once, and then some.
+    let all: Vec<String> = held
+        .iter()
+        .zip(5000..)
+        .map(|((id, _), revid)| theirs(*id, revid))
+        .collect();
+    let said = refused(&database, &with(&all), false).await;
+    assert!(said.contains("7 of the dump's IDs"), "{said}");
+
+    adopted(&database, &with(&[theirs(6000, 5000)]), false)
+        .await
+        .expect("it has none of them");
+    assert_eq!(came_to(&database).await, (1, 2, 0, 0));
+    assert_eq!(id_of(&database, "There").await, page);
+    assert_eq!(threads(&database).await.len(), 1);
+
+    let data = enc(r#"{"labels":{"en":{"language":"en","value":"Made here"}}}"#);
+    let r = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={}",
+            enc(&token)
+        ))
+        .await;
+    let made = r["entity"]["id"].as_str().unwrap_or_else(|| panic!("{r}"));
+    let theirs = item_page(7000, made, &[(7000, "Someone", "Theirs")]);
+    let said = refused(&database, &with(&[theirs]), true).await;
+    assert!(said.contains(&format!("`{made}` was made here")), "{said}");
+    drain(&database).await;
+    rebuilds_alike_once_worked(&database).await;
+}
+
+/// 0035 §4 (A20); 03 §9.10: a page that is being made while the adoption starts has drawn
+/// its ID and is not in the log yet. The adoption waits for it, and then finds the number.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adoption_finds_a_number_that_was_drawn_while_it_started() {
+    use scatter_ingest::write::{Attestation, RawRecord, Request, write_raw};
+    use scatter_projection::Backend as _;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, _alice, _token) = adopting("adoptdrawn").await;
+    let one = document(30, 4, "Project:One", &[(110, "Someone", "One.")]);
+    adopted(&database, std::slice::from_ref(&one), false)
+        .await
+        .expect("adopted");
+    let (store, pipeline) = (app.store(), app.pipeline());
+    let request = Request::new(
+        TENANT,
+        Attestation::by("local:7"),
+        triplespace_api_action::edit::now_micros(),
+    );
+    let page = RawRecord {
+        graph: "pages".into(),
+        payload_type: "scatter:v0/page".into(),
+        key: None,
+        page_id: None,
+        content: scatter_log::cbor::Value::from_json(
+            &json!({"op": "create", "ns": 4, "title": "Here", "model": "wikitext"}),
+        ),
+        extra: vec![scatter_log::cbor::Value::text("Here.")],
+    };
+    let mut cx = store.begin().await.unwrap();
+    let written = write_raw(store, pipeline, &mut cx, &request, page)
+        .await
+        .unwrap();
+    assert_eq!(written.record.header().page_id, Some(31));
+    let dump = [
+        one,
+        document(31, 4, "Project:Two", &[(5000, "Someone", "Two.")]),
+    ];
+    let watch = direct(&database).await;
+    let (done, ()) = tokio::join!(adopted(&database, &dump, false), async {
+        waiting(&watch, 1).await;
+        store.commit(cx).await.unwrap();
+    });
+    let said = format!("{:#}", done.expect_err("refused"));
+    assert!(said.contains("page 31 is a page here"), "{said}");
+    assert_eq!(jobs(&database).await, ["finished"]);
+}
+
+/// 0035 §4 (A20): a redirect's page ID, a reserved title's and a set's, and a user ID are
+/// drawn under the lock that an adoption holds from its look at what was given out until it
+/// has raised the floors: what waited for it takes a number above them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_number_is_drawn_under_the_lock_an_adoption_raises_the_floors_under() {
+    use scatter_log_postgres::sequences::{Sequence, floor};
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token) = adopting("adoptlocks").await;
+    let watch = direct(&database).await;
+    save(&mut alice, &token, "Project:Here", "Here.").await;
+    let token = enc(&token);
+    let requests = [
+        (
+            "pages",
+            Sequence::Page,
+            format!("action=move&from=Project:Here&to=Project:There&token={token}"),
+        ),
+        (
+            "log",
+            Sequence::Page,
+            format!("action=protect&title=Project:Kept&protections=create%3Dsysop&token={token}"),
+        ),
+    ];
+    for ((partition, sequence, request), raised) in requests.into_iter().zip([10_000, 20_000]) {
+        let holder = holding(&database, partition).await;
+        let (answer, ()) = tokio::join!(alice.api_post(&request), async {
+            waiting(&watch, 1).await;
+            floor(&holder, TENANT, &sequence, raised).await.unwrap();
+            holder.batch_execute("COMMIT").await.unwrap();
+        });
+        assert!(answer.get("error").is_none(), "{answer}");
+        let title = if partition == "pages" { "Here" } else { "Kept" };
+        assert_eq!(id_of(&database, title).await, raised + 1, "{answer}");
+    }
+
+    let holder = holding(&database, "actors").await;
+    let body = json!({"name": "A helper", "token": alice.csrf().await});
+    let (made, ()) = tokio::join!(
+        alice.rest("POST", "/account/subsidiaries", Some(body)),
+        async {
+            waiting(&watch, 1).await;
+            floor(&holder, TENANT, &Sequence::User, 30_000)
+                .await
+                .unwrap();
+            holder.batch_execute("COMMIT").await.unwrap();
+        }
+    );
+    assert!(made.status.is_success(), "{}", made.body);
+    assert!(made.body.to_string().contains(":30001"), "{}", made.body);
+}
+
+/// Begins a unit of work that holds the lock of the tenant's partition `name`.
+async fn holding(database: &str, name: &str) -> tokio_postgres::Client {
+    let holder = direct(database).await;
+    let id: i64 = holder
+        .query_one(
+            "SELECT partition FROM log.partition WHERE tenant = $1 AND name = $2",
+            &[&TENANT, &name],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    holder.batch_execute("BEGIN").await.unwrap();
+    let id = scatter_log_postgres::ids::partition_from_db(id);
+    scatter_log_postgres::log::lock_partition(&holder, id)
+        .await
+        .unwrap();
+    holder
+}
+
+/// 0035 §4 (A20): an item that is being made while an adoption starts has drawn its ID with no
+/// lock held, and waits for the one the adoption holds. The adoption cannot see the number, and
+/// raises the floors past it: the item is refused as a conflict, and the source's entity of
+/// that ID is brought. What is reserved meanwhile is drawn once the floors are raised.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_drawn_while_an_adoption_starts_gives_way_to_the_sources() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, alice, token) = adopting("adoptitem").await;
+    let six = item_page(20, "Q6", &[(101, "Someone", "Six")]);
+    adopted(&database, std::slice::from_ref(&six), false)
+        .await
+        .expect("adopted");
+    // The floor is 100, so the next item made here is Q101.
+    let dump = [
+        six,
+        item_page(
+            500,
+            "Q101",
+            &[(900, "Someone", "Theirs"), (901, "Someone", "Theirs still")],
+        ),
+        item_page(501, "Q102", &[(902, "Someone", "Theirs too")]),
+    ];
+    let watch = direct(&database).await;
+    let holder = holding(&database, "pages").await;
+    let create = || {
+        let (mut c, token) = (again(&alice), enc(&token));
+        let data = enc(r#"{"labels":{"en":{"language":"en","value":"Made here"}}}"#);
+        async move {
+            let form = format!("action=wbeditentity&new=item&data={data}&token={token}");
+            c.api_post(&form).await
+        }
+    };
+    let reserve = {
+        let (mut c, token) = (again(&alice), token.clone());
+        async move {
+            let body = json!({"type": "item", "count": 1, "token": token});
+            c.rest("POST", "/entities/reserve", Some(body)).await.body
+        }
+    };
+    let (done, (made, kept)) = tokio::join!(adopted(&database, &dump, false), async {
+        // The adoption has the `local`, and waits for the `pages`.
+        waiting(&watch, 1).await;
+        let made = tokio::spawn(create());
+        waiting(&watch, 2).await;
+        let kept = tokio::spawn(reserve);
+        waiting(&watch, 3).await;
+        holder.batch_execute("COMMIT").await.unwrap();
+        (made.await.unwrap(), kept.await.unwrap())
+    });
+    done.expect("adopted");
+    assert_eq!(made["error"]["code"], "editconflict", "{made}");
+    assert_eq!(kept["ids"], json!(["Q103"]), "{kept}");
+    assert_eq!(came_to(&database).await, (3, 1, 0, 0));
+    let mut alice = again(&alice);
+    let r = alice.api("action=wbgetentities&ids=Q101|Q102").await;
+    for (id, label) in [("Q101", "Theirs still"), ("Q102", "Theirs too")] {
+        assert_eq!(r["entities"][id]["labels"]["en"]["value"], label, "{r}");
+    }
+    let r = create().await;
+    assert_eq!(r["entity"]["id"], "Q104", "{r}");
+    drain(&database).await;
+    rebuilds_alike_once_worked(&database).await;
+}
+
+/// 03 §9.10; 0035 §4 (A21): a load of an entity source begins and ends its job in the tenant's
+/// `log` with the source's partition held. An adoption's start takes the source's first as
+/// well, so it waits for the load with nothing held that the load still asks for.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adoption_starts_behind_a_load_of_a_source_that_ends() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, _alice, _token) = adopting("adoptload").await;
+    super::new_partitions::add_source(&database, "lb").await;
+    let one = document(30, 4, "Project:One", &[(110, "Someone", "One.")]);
+    let log: i64 = direct(&database)
+        .await
+        .query_one(
+            "SELECT partition FROM log.partition WHERE tenant = $1 AND name = 'log'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let log = scatter_log_postgres::ids::partition_from_db(log);
+    let watch = direct(&database).await;
+    let load = holding(&database, "source/lb").await;
+    let (done, ()) = tokio::join!(
+        adopted(&database, std::slice::from_ref(&one), false),
+        async {
+            waiting(&watch, 1).await;
+            scatter_log_postgres::log::lock_partition(&load, log)
+                .await
+                .expect("the load ends");
+            load.batch_execute("COMMIT").await.unwrap();
+        }
+    );
+    done.expect("adopted");
+    assert_eq!(came_to(&database).await, (1, 0, 0, 0));
+}
+
+/// 0035 §4 (A21): two adoptions of one dump that start together both find that none has run
+/// yet. The second waits for the first one's start and then looks again, so that it takes what
+/// the first writes for the source's and not for this wiki's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_adoptions_that_start_together_take_nothing_for_this_wikis_own() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, _alice, _token) = adopting("adopttwo").await;
+    let mut dump: Vec<String> = (30..36)
+        .map(|id| {
+            let title = format!("Project:Page {id}");
+            document(id, 4, &title, &[(80 + id, "Someone", "Text.")])
+        })
+        .collect();
+    dump.push(item_page(50, "Q7", &[(150, "Someone", "An item")]));
+    let watch = direct(&database).await;
+    let holder = holding(&database, "actors").await;
+    let (first, second, ()) = tokio::join!(
+        adopted(&database, &dump, true),
+        adopted(&database, &dump, true),
+        async {
+            waiting(&watch, 2).await;
+            holder.batch_execute("COMMIT").await.unwrap();
+        }
+    );
+    first.expect("the first");
+    second.expect("the second");
+    let rows = watch
+        .query(
+            "SELECT counts->>'adopted', counts->>'unchanged', counts->>'rejected' FROM view.job
+              WHERE tenant = $1 AND mode = 'adopt' ORDER BY job_id",
+            &[&TENANT],
+        )
+        .await
+        .unwrap();
+    let n = |r: &tokio_postgres::Row, i: usize| {
+        r.get::<_, Option<String>>(i)
+            .map_or(0, |v| v.parse::<u64>().unwrap())
+    };
+    assert_eq!(rows.len(), 2);
+    for r in &rows {
+        assert_eq!((n(r, 0) + n(r, 1), n(r, 2)), (7, 0), "none rejected");
+    }
+    assert_eq!(rows.iter().map(|r| n(r, 0)).sum::<u64>(), 7, "each once");
+}
+
+/// 0035 §5 (A16, A20): the names of the dump's accounts are compared under the lock that an
+/// account is made under, and the accounts are written before it is let go. One registered
+/// while the adoption waits for the lock has its name, and the adoption is refused with nothing
+/// written; one that waits for the adoption finds the name taken. Either way the adoption can
+/// be run again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_registered_while_an_adoption_starts_has_its_name_or_finds_it_taken() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, alice, _token) = adopting("adoptnames").await;
+    let one = document(30, 4, "Project:One", &[(110, "Someone", "One.")]);
+    adopted(&database, std::slice::from_ref(&one), false)
+        .await
+        .expect("adopted");
+    // A page by another account of the source's.
+    let by = |user: u64, name: &str| {
+        let title = format!("Project:By {name}");
+        document(30 + user, 4, &title, &[(200 + user, "Someone", "More.")])
+            .replace("<id>8</id>", &format!("<id>{user}</id>"))
+            .replace("Someone", name)
+    };
+    let register = |name: &'static str| {
+        let router = alice.router.clone();
+        async move { registration(&router, name, "a-secret-12345").await.1 }
+    };
+    let key_of = async |name: &str| -> Option<String> {
+        direct(&database)
+            .await
+            .query_opt(
+                "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = $2",
+                &[&TENANT, &name],
+            )
+            .await
+            .unwrap()
+            .map(|r| r.get(0))
+    };
+    let watch = direct(&database).await;
+
+    let dump = [one.clone(), by(20, "Zoe"), by(21, "Adam")];
+    let holder = holding(&database, "actors").await;
+    let registering = tokio::spawn(register("Zoe"));
+    waiting(&watch, 1).await;
+    let (done, answer) = tokio::join!(adopted(&database, &dump, false), async {
+        waiting(&watch, 2).await;
+        holder.batch_execute("COMMIT").await.unwrap();
+        registering.await.unwrap()
+    });
+    assert_eq!(answer["createaccount"]["status"], "PASS", "{answer}");
+    let said = format!("{:#}", done.expect_err("refused"));
+    let here = key_of("Zoe").await.expect("registered");
+    let issuer = here.rsplit_once(':').unwrap().0;
+    let clash = format!("`Zoe` is {issuer}:20 in the dump, but the tenant's {here} has");
+    assert!(said.contains(&clash), "{said}");
+    assert_eq!(jobs(&database).await, ["finished"], "nothing was written");
+    assert_eq!(key_of("Adam").await, None);
+    // The same refusal again, and it writes nothing; without that account it goes through.
+    assert_eq!(refused(&database, &dump, false).await, said);
+
+    let dump = [one, by(21, "Adam"), by(22, "Yara")];
+    let holder = holding(&database, "pages").await;
+    let (done, answer) = tokio::join!(adopted(&database, &dump, false), async {
+        // The adoption has the `actors`, and waits for the `pages`.
+        waiting(&watch, 1).await;
+        let registering = tokio::spawn(register("Yara"));
+        waiting(&watch, 2).await;
+        holder.batch_execute("COMMIT").await.unwrap();
+        registering.await.unwrap()
+    });
+    done.expect("adopted");
+    assert_ne!(answer["createaccount"]["status"], "PASS", "{answer}");
+    for (user, name) in [(21, "Adam"), (22, "Yara")] {
+        assert_eq!(key_of(name).await, Some(format!("{issuer}:{user}")));
+    }
+    assert_eq!(came_to(&database).await, (2, 1, 0, 0));
+    adopted(&database, &dump, false).await.expect("again");
+    assert_eq!(came_to(&database).await, (0, 3, 0, 0));
+    drop(app);
+    drain(&database).await;
+    rebuilds_alike_once_worked(&database).await;
+}
+
+/// 0035 §4 (A17, A20): a record whose author was erased no longer says whether an adoption
+/// wrote it, and goes by the floors in force when it was written. A page made here, and an
+/// edit here of an adopted one, stay this wiki's once a later adoption has raised the floors
+/// past their numbers; an adopted page stays the source's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_that_lost_its_author_goes_by_the_floors_of_its_time() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token) = adopting("adopttime").await;
+    let page = |id: u64, title: &str, revisions: &[(u64, &str, &str)]| {
+        document(id, 4, &format!("Project:{title}"), revisions)
+    };
+    let one = [(110, "Someone", "One.")];
+    let two = [(120, "Someone", "Two.")];
+    let dump = vec![page(30, "One", &one), page(31, "Two", &two)];
+    adopted(&database, &dump, false).await.expect("adopted");
+    save(&mut alice, &token, "Project:Here", "Here.").await;
+    let here = id_of(&database, "Here").await;
+    assert_eq!(here, 32, "the first number above the floor");
+    save(&mut alice, &token, "Project:Two", "Edited here.").await;
+    for key in ["30", "31", "32"] {
+        let record = record_under(&database, key, None).await;
+        erase_parts(&mut alice, &token, record, &["attestation"]).await;
+    }
+    drain(&database).await;
+
+    // The source went on, past all that was made here.
+    let newer = [
+        dump,
+        vec![page(5000, "Later", &[(50_000, "Someone", "Later.")])],
+    ]
+    .concat();
+    adopted(&database, &newer, false).await.expect("newer");
+    assert_eq!(came_to(&database).await, (1, 2, 0, 0));
+    let theirs = page(here, "Theirs", &[(60_000, "Someone", "Theirs.")]);
+    let said = refused(&database, &[&newer[..], &[theirs]].concat(), false).await;
+    assert!(said.contains("1 of the dump's IDs"), "{said}");
+    let clash = format!("page {here} is a page here");
+    assert!(said.contains(&clash), "{said}");
+
+    let more = [
+        page(30, "One", &[one[0], (70_011, "Someone", "One, later.")]),
+        page(31, "Two", &[two[0], (70_012, "Someone", "Two, later.")]),
+    ];
+    adopted(&database, &more, false).await.expect("went on");
+    assert_eq!(came_to(&database).await, (1, 2, 0, 1));
+    for (title, text) in [("One", "One, later."), ("Two", "Edited here.")] {
+        let h = history(&mut alice, &format!("Project:{title}")).await;
+        let newest = &h.last().unwrap()["slots"]["main"]["content"];
+        assert_eq!(newest, text, "{title}");
+    }
+}
+
+/// 0035 §3 (A20); 0090 §8: a talk page is converted once, and is not looked at again: what was
+/// said on the source since is not brought, and the job says of how many pages that is so.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adoption_run_again_says_which_talk_pages_went_on() {
+    use scatter_ingest::IngestStore as _;
+    use scatter_projection::Backend as _;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice, token) = adopting("adoptwenton").await;
+    let said = |n: u64| {
+        format!("== {n} ==\nHello {n}. [[User:Someone|Someone]] 14:0{n}, 2 January 2005 (UTC)\n")
+    };
+    let of = |n: u64, revisions: &[(u64, &str, &str)]| {
+        let title = format!("Subject {n}");
+        [
+            document(
+                40 + n,
+                4,
+                &format!("Project:{title}"),
+                &[(900 + n, "Someone", "It.")],
+            ),
+            document(50 + n, 5, &format!("Project talk:{title}"), revisions),
+        ]
+    };
+    let first = [said(0), said(1), said(2)];
+    let was: Vec<String> = (0..3)
+        .zip(&first)
+        .flat_map(|(n, text)| of(n, &[(910 + n, "Someone", text)]))
+        .collect();
+    // What the finish record of the last adoption says of them: how many it converted, how
+    // many were here, and how many of these went on.
+    let told = async || -> (u64, u64, u64) {
+        let store = app.store();
+        let mut cx = store.begin().await.unwrap();
+        let log = store.partition(&mut cx, TENANT, "log").await.unwrap();
+        let size = store.partition_size(&mut cx, log.unwrap()).await.unwrap();
+        let record = store.read(&mut cx, log.unwrap(), size - 1).await.unwrap();
+        let content = record.unwrap().body().content().value().unwrap();
+        let said = content.unwrap().to_json().unwrap();
+        assert_eq!(said["action"], "finish", "{said}");
+        let n = |k: &str| said["params"]["talk"][k].as_u64();
+        (
+            n("pages").unwrap(),
+            n("present").unwrap(),
+            n("went_on").unwrap_or(0),
+        )
+    };
+    adopted(&database, &was, false).await.expect("adopted");
+    assert_eq!(told().await, (3, 0, 0));
+    adopted(&database, &was, false).await.expect("again");
+    assert_eq!(told().await, (0, 3, 0));
+
+    // Two went on: one of them has a comment here as well, which is no matter.
+    let thread = threads(&database).await[0].0;
+    let body = json!({"text": "Said here.", "token": token});
+    let r = alice
+        .rest("POST", &format!("/thread/{thread}/post"), Some(body))
+        .await;
+    assert!(r.status.is_success(), "{}", r.body);
+    drain(&database).await;
+    let before = records(&database).await;
+    let now: Vec<String> = (0..3)
+        .zip(&first)
+        .flat_map(|(n, text)| {
+            let more = format!("{text}{}", said(n + 5));
+            let revisions = [(910 + n, "Someone", &**text), (950 + n, "Someone", &*more)];
+            of(n, if n == 2 { &revisions[..1] } else { &revisions })
+        })
+        .collect();
+    adopted(&database, &now, false).await.expect("newer");
+    assert_eq!(told().await, (0, 3, 2));
+    assert_eq!(records(&database).await, before, "nothing was brought");
+}
+
+/// 0035 §3 (A20): a dump that has another text, another comment or other content under a
+/// revision that is here is told of each, be the revision the newest or not, and nothing is
+/// written over. The same dump is told of none, with the current state alone as well, though
+/// the wiki has since edited a page, hidden a text of another and erased one.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn an_adoption_run_again_tells_what_changed_on_the_source() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let commented = |comment: &str| {
+        let rev = |id: u64, comment: &str| -> String {
+            page_of(
+                32,
+                4,
+                "Project:Said",
+                "wikitext",
+                &[Rev {
+                    id,
+                    by: "Someone",
+                    comment,
+                    text: format!("Said {id}."),
+                }],
+            )
+        };
+        rev(130, comment)
+    };
+    let dump = |six: &str, one: &str, comment: &str| {
+        vec![
+            item_page(
+                20,
+                "Q6",
+                &[(101, "Someone", six), (102, "Someone", "Six, mended")],
+            ),
+            document(
+                30,
+                4,
+                "Project:One",
+                &[(110, "Someone", one), (111, "Someone", "One, mended.")],
+            ),
+            document(
+                31,
+                4,
+                "Project:Two",
+                &[(120, "Someone", "Two."), (121, "Someone", "Two, mended.")],
+            ),
+            commented(comment),
+        ]
+    };
+    let was = dump("Six", "One.", "as it was");
+    for current in [false, true] {
+        let name = if current { "adopttoldcur" } else { "adopttold" };
+        let (database, _app, mut alice, token) = adopting(name).await;
+        adopted(&database, &was, current).await.expect("adopted");
+        let n = if current { 4 } else { 7 };
+        assert_eq!(came_to(&database).await, (n, 0, 0, 0));
+        // An edit here on top of each, and of the other a text hidden and one erased.
+        save(&mut alice, &token, "Project:One", "Edited here.").await;
+        if !current {
+            super::moves::text_of_revision(&mut alice, &token, "hide", 120).await;
+        }
+        let newest = record_under(&database, "31", None).await;
+        save(&mut alice, &token, "Project:Two", "Edited here too.").await;
+        erase_parts(&mut alice, &token, newest, &["text"]).await;
+        drain(&database).await;
+        let before = records(&database).await;
+        for current in [current, true] {
+            adopted(&database, &was, current).await.expect("again");
+            let n = if current { 4 } else { 7 };
+            assert_eq!(came_to(&database).await, (0, n, 0, 0), "{current}");
+        }
+
+        let now = dump("Six, as it is now", "One, as it is now.", "as it is now");
+        adopted(&database, &now, current).await.expect("another");
+        // Of the older revisions the current state has none, and it has no comments.
+        let expected = if current { (0, 4, 0, 0) } else { (0, 4, 0, 3) };
+        assert_eq!(came_to(&database).await, expected);
+        // A page and an item whose newest revision is another.
+        let now = [
+            item_page(20, "Q6", &[(102, "Someone", "Six, as it is now")]),
+            document(30, 4, "Project:One", &[(111, "Someone", "As it is now.")]),
+            document(31, 4, "Project:Two", &[(121, "Someone", "As it is now.")]),
+        ];
+        adopted(&database, &now, current).await.expect("another");
+        assert_eq!(came_to(&database).await, (0, 1, 0, 2), "{current}");
+        assert_eq!(records(&database).await, before, "nothing was written over");
+        assert_eq!(
+            history(&mut alice, "Project:One").await.last().unwrap()["slots"]["main"]["content"],
+            "Edited here."
+        );
+    }
 }

@@ -4,9 +4,10 @@
 //! unit of work never does, since it must read the rows it has just written.
 //!
 //! **What it holds**: the rows of `log.partition`, which are fixed at creation and so
-//! never go stale; the clusters entities are members of, as [`Partitions::membership`],
-//! [`Partitions::canonical_map`] and [`Partitions::exact_matches`] answer them; each
-//! tenant's table of names ([`crate::App::registry_for`]); and its ACLs and set members,
+//! never go stale; which partition a tenant's graph is, which changes only where a new
+//! tenant is given an erased one's slug (0111 A6); the clusters entities are members of, as
+//! [`Partitions::membership`], [`Partitions::canonical_map`] and
+//! [`Partitions::exact_matches`] answer them; each tenant's table of names ([`crate::App::registry_for`]); and its ACLs and set members,
 //! as [`Partitions::acls`] and [`Partitions::sets_of`] answer them, with the principals
 //! for whom nothing on it is hidden ([`crate::pages::hidden`]).
 //!
@@ -223,6 +224,7 @@ impl L0 {
     }
 
     fn drop_all(&self) {
+        self.inner.partition_of.invalidate_all();
         self.inner.membership.invalidate_all();
         self.inner.canonical.invalidate_all();
         self.inner.matches.invalidate_all();
@@ -231,8 +233,9 @@ impl L0 {
 
     /// Handles a notification: `cluster:{tenant}` drops the tenant's cluster entries, the
     /// shared view's (`cluster:`) every tenant's; `registry:{tenant}` drops the tenant's
-    /// table of names and, since its reconcile policy decides them, its cluster entries.
-    /// Anything else drops everything.
+    /// table of names, its partitions, since a new tenant with the slug has its own, and,
+    /// since its reconcile policy decides them, its cluster entries. Anything else drops
+    /// everything.
     pub fn changed(&self, payload: &str) {
         self.inner.changes.fetch_add(1, Ordering::AcqRel);
         // A rebuild: L1's keys move to the new epoch, and everything here goes, since a
@@ -255,6 +258,11 @@ impl L0 {
                         .inner
                         .registries
                         .invalidate_entries_if(move |k, _| *k == t);
+                    let t = tenant.to_string();
+                    let _ = self
+                        .inner
+                        .partition_of
+                        .invalidate_entries_if(move |k, _| k.0 == t);
                 }
             }
             "cluster" | "registry" => {
@@ -263,6 +271,7 @@ impl L0 {
                 self.inner.matches.invalidate_all();
                 if kind == "registry" {
                     self.inner.registries.invalidate_all();
+                    self.inner.partition_of.invalidate_all();
                 }
             }
             _ => self.drop_all(),
@@ -609,13 +618,19 @@ impl<C: Partitions> Partitions for Reader<'_, C> {
 
     /// Only a partition that exists is held, so one created later is still found.
     async fn partition_of(&self, tenant: &str, name: &str) -> Result<Option<u64>, String> {
+        if !self.l0.live() {
+            return self.client.partition_of(tenant, name).await;
+        }
         let cache = &self.l0.inner.partition_of;
         let key = (tenant.to_string(), name.to_string());
         if let Some(p) = cache.get(&key).await {
             return Ok(Some(p));
         }
+        let mark = self.l0.mark();
         let found = self.client.partition_of(tenant, name).await?;
-        if let Some(p) = found {
+        if let Some(p) = found
+            && self.l0.unchanged_since(mark)
+        {
             cache.insert(key, p).await;
         }
         Ok(found)
@@ -913,6 +928,28 @@ mod tests {
         l0.changed("cluster:");
         l0.settle().await;
         assert!(m.get(&("b".into(), "Q1".into())).await.is_none());
+    }
+
+    // 0111 A6: a new tenant with an erased one's slug has partitions of its own.
+    #[tokio::test]
+    async fn a_slug_given_to_a_new_tenant_drops_the_partitions_held_of_the_old() {
+        let l0 = L0::default();
+        l0.resume();
+        let p = &l0.inner.partition_of;
+        let of = |t: &str| (t.to_string(), "pages".to_string());
+        for t in ["a", "b"] {
+            p.insert(of(t), 7).await;
+        }
+        l0.changed("cluster:a");
+        l0.settle().await;
+        assert_eq!(p.get(&of("a")).await, Some(7));
+        l0.changed("registry:a");
+        l0.settle().await;
+        assert_eq!(p.get(&of("a")).await, None);
+        assert_eq!(p.get(&of("b")).await, Some(7));
+        l0.suspend();
+        l0.settle().await;
+        assert_eq!(p.get(&of("b")).await, None, "no notice could be heard");
     }
 
     #[tokio::test]

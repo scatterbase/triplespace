@@ -14,9 +14,10 @@ use clap::Args;
 use scatter_actors::actor::ActorRecord;
 use scatter_actors::key::ActorKey;
 use scatter_adapter_wikibase::adoption::{
-    AdoptedRevision, ENTITY_MODELS, Survey, adopt_history, adopt_page,
+    AdoptedRevision, ENTITY_MODELS, Survey, adopt_history, adopt_page, number_in_title,
 };
-use scatter_adapter_wikibase::xml_dump;
+use scatter_adapter_wikibase::xml_dump::{self, Page};
+use scatter_ingest::SourceIds;
 use scatter_ingest::adopt::{Adopted, AdoptedItem, Adoption, Floors, run_adoption_then};
 use scatter_ingest::write::Attestation;
 use scatter_providers::Registry;
@@ -125,9 +126,11 @@ pub async fn run(args: Adopt) -> Result<()> {
     // Pass 1: the survey.
     eprintln!("surveying {}", args.dump.display());
     let mut survey = Survey::default();
+    let mut ids = SourceIds::default();
     for page in xml_dump::open(&args.dump).context("open dump")? {
         let page = page.context("read dump")?;
         survey.observe(&page);
+        note_ids(&mut ids, &page, args.current_only);
         if survey.pages % 50_000 == 0 {
             eprintln!("  {} pages, {} entities", survey.pages, survey.entities);
         }
@@ -161,7 +164,9 @@ pub async fn run(args: Adopt) -> Result<()> {
         Some(text) => {
             for (t, n) in parse_pairs(text)? {
                 let n: u64 = n.parse().with_context(|| format!("counter `{t}`"))?;
-                floors.entity.insert(t, n);
+                // Never below an entity the dump has, which would be given out again.
+                let floor = floors.entity.entry(t).or_default();
+                *floor = n.max(*floor);
             }
         }
         None => eprintln!(
@@ -178,11 +183,15 @@ pub async fn run(args: Adopt) -> Result<()> {
         )
     })?;
     let farm = farm_of(&client).await?;
-    let owner: Option<String> =
-        triplespace_projections::queries::actors::owners(&client, &args.tenant)
-            .await?
-            .into_iter()
-            .next();
+    let owners = triplespace_projections::queries::actors::owners(&client, &args.tenant).await?;
+    ids.users.clone_from(&survey.accounts);
+    if args.no_accounts {
+        // With no accounts brought, the owner keeps the name it was made under, whoever has
+        // its number in the dump.
+        ids.users
+            .retain(|id, _| !owners.contains(&ActorKey::numeric(&issuer, *id).to_string()));
+    }
+    let owner: Option<String> = owners.into_iter().next();
     let actor = match (&args.subsidiary, owner) {
         (Some(s), _) => ActorKey::parse(s)
             .map_err(|e| anyhow::anyhow!("{e}"))?
@@ -190,22 +199,6 @@ pub async fn run(args: Adopt) -> Result<()> {
         (None, Some(o)) => o,
         (None, None) => bail!("no owner found for `{}`; pass --subsidiary", args.tenant),
     };
-    if !args.no_accounts {
-        let held: Vec<(String, String)> =
-            triplespace_projections::queries::actors::named_accounts(&client, &args.tenant).await?;
-        let adopted: Vec<(String, String)> = survey
-            .accounts()
-            .iter()
-            .map(|a| (ActorKey::numeric(&issuer, a.id).to_string(), a.name.clone()))
-            .collect();
-        let clashes = name_clashes(&held, &adopted);
-        if !clashes.is_empty() {
-            bail!(
-                "the dump's accounts disagree with accounts the tenant already has, so adoption would give two accounts one name or rename one (0035 §5):\n  {}\nThe owner must be created under the source's own user ID and name (`instance create --owner <user_id> --owner-name <name>`, 07 §2.5)",
-                clashes.join("\n  ")
-            );
-        }
-    }
     let t = now();
     let accounts = if args.no_accounts {
         Vec::new()
@@ -243,6 +236,7 @@ pub async fn run(args: Adopt) -> Result<()> {
         history: !args.current_only,
         current_state_dump: survey.current_state_dump(),
         floors,
+        ids,
         accounts,
         property_types: survey.property_types.clone(),
         job_id: args.job_id,
@@ -282,12 +276,7 @@ pub async fn run(args: Adopt) -> Result<()> {
                     return Vec::new();
                 }
             };
-            let entity_page = page
-                .revisions
-                .last()
-                .and_then(|r| r.model.as_deref())
-                .is_some_and(|m| ENTITY_MODELS.contains(&m));
-            if !entity_page {
+            if !is_entity_page(&page) {
                 // Talk pages are converted once their subjects and accounts are here,
                 // through the thread writer (0090 §10; `talk_import`).
                 if !args.skip_talk && talk_import::is_talk_page(&page) {
@@ -438,6 +427,12 @@ pub async fn run(args: Adopt) -> Result<()> {
         );
     }
     println!("  rejected   {}", outcome.counts.rejected);
+    if outcome.conflicts > 0 {
+        println!(
+            "  conflicts  {} of those rejected, which are here with something other in them (ts-adopt-conflict): nothing was written over",
+            outcome.conflicts
+        );
+    }
     println!("  accounts   {}", outcome.accounts);
     if read_errors > 0 {
         println!("  unreadable {read_errors} pages (see stderr)");
@@ -474,8 +469,15 @@ pub async fn run(args: Adopt) -> Result<()> {
     }
 
     if let Some(talk) = talk {
+        // What was said on the source of a page that is here is not looked at (0035 A21).
+        let went_on = match talk.went_on {
+            0 => String::new(),
+            n => format!(
+                ", {n} of which went on at the source since: a converted page is not looked at again, and the later comments are not here"
+            ),
+        };
         println!(
-            "  talk       {} pages converted into {} threads, {} posts; {} already present",
+            "  talk       {} pages converted into {} threads, {} posts; {} already present{went_on}",
             talk.pages, talk.threads, talk.posts, talk.present
         );
         let n: u64 = talk.deferred.values().sum();
@@ -494,6 +496,30 @@ pub async fn run(args: Adopt) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Notes the numbers of a dump page that the adoption writes: an entity's page, or a
+/// document page it brings. A talk page's are not: its threads take new ones (0090 §10).
+fn note_ids(ids: &mut SourceIds, page: &Page, current_only: bool) {
+    if is_entity_page(page) {
+        if let Some((t, n)) = number_in_title(page) {
+            ids.entities.entry(t).or_default().push(n);
+        }
+    } else if !crate::adopt_pages::is_brought(page) {
+        return;
+    }
+    ids.pages.push(page.header.id);
+    if !current_only {
+        ids.revisions.extend(page.revisions.iter().map(|r| r.id));
+    }
+}
+
+/// Whether a dump page is an entity's, by the model of its last revision.
+fn is_entity_page(page: &Page) -> bool {
+    page.revisions
+        .last()
+        .and_then(|r| r.model.as_deref())
+        .is_some_and(|m| ENTITY_MODELS.contains(&m))
 }
 
 /// The job's form of an adapted revision: under `--current-only` the job's own revision
@@ -515,62 +541,5 @@ fn adopted(a: AdoptedRevision, issuer: &str, current_only: bool) -> Adopted {
         withheld: a.withheld,
         comment: a.comment,
         author,
-    }
-}
-
-/// Where the source's accounts disagree with the tenant's (0035 §5, A16): a source account
-/// whose name another key already holds, or a key already held under another name. Account
-/// names are unique on a tenant, as on MediaWiki, and the adoption leaves an account it finds
-/// present as it is (07 §2.5), so either case would leave the tenant with two accounts of one
-/// name or the source's account under the wrong name. `held` and `adopted` are
-/// `(actor key, name)` pairs.
-fn name_clashes(held: &[(String, String)], adopted: &[(String, String)]) -> Vec<String> {
-    let mut out = Vec::new();
-    for (key, name) in adopted {
-        for (k, n) in held {
-            if n == name && k != key {
-                out.push(format!(
-                    "`{name}` is {key} in the dump, but the tenant's {k} has that name"
-                ));
-            } else if k == key && n != name {
-                out.push(format!(
-                    "{key} is `{name}` in the dump, but the tenant has it as `{n}`"
-                ));
-            }
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-mod name_clash_tests {
-    use super::name_clashes;
-
-    fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
-        v.iter()
-            .map(|(k, n)| ((*k).to_string(), (*n).to_string()))
-            .collect()
-    }
-
-    // 0035 §5, A16
-    #[test]
-    fn an_owner_under_another_id_with_a_source_name_is_refused() {
-        let held = pairs(&[("t:3", "Librarybase")]);
-        let adopted = pairs(&[("t:1", "Librarybase")]);
-        assert_eq!(name_clashes(&held, &adopted).len(), 1);
-    }
-
-    #[test]
-    fn an_owner_under_a_source_id_with_another_name_is_refused() {
-        let held = pairs(&[("t:3", "Harej")]);
-        let adopted = pairs(&[("t:3", "Librarybase")]);
-        assert_eq!(name_clashes(&held, &adopted).len(), 1);
-    }
-
-    #[test]
-    fn the_owner_as_the_source_has_it_and_a_rerun_pass() {
-        let held = pairs(&[("t:3", "Harej"), ("t:1", "Librarybase")]);
-        let adopted = pairs(&[("t:1", "Librarybase"), ("t:3", "Harej")]);
-        assert!(name_clashes(&held, &adopted).is_empty());
     }
 }

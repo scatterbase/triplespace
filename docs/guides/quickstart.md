@@ -204,6 +204,15 @@ Node 22 or later, and PostgreSQL (CI uses 18). A small instance needs Postgres a
    on Triplespace in between stays erased: its revisions are passed over, and the report says
    how many.
 
+   A later dump of a source that was not frozen after all brings what is new in it, as long as
+   no entity was edited here in between. What was added to a talk page since it was converted
+   to discussions is left out: such a page is not looked at again, and the command says how
+   many of them went on. If this wiki has given out an ID that the dump has too,
+   to a page or a discussion made here for instance, the command refuses to run, names the IDs,
+   and writes nothing. A revision that is here already but reads differently in the dump is
+   reported as a conflict (`ts-adopt-conflict`), and so is a new revision of a page that was
+   edited here since it was adopted. What is here stays as it is.
+
    A dump does not say what timezone the wiki signed its talk pages in. If it was not UTC, add
    `--timezone Europe/Berlin` (a tz database name), so that the times of converted comments are
    right; `--user-alias` and `--contributions-alias` name aliases its signatures link.

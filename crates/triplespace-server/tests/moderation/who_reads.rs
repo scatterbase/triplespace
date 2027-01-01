@@ -246,7 +246,7 @@ async fn told(app: &App, c: &mut Client, p: &Planted) -> BTreeSet<&'static str> 
 
 /// Every row `GET /activity/stream` sends `c` of what is in the feed already: it is asked
 /// to resume from before the first record.
-async fn streamed(c: &mut Client) -> Vec<Value> {
+pub(super) async fn streamed(c: &mut Client) -> Vec<Value> {
     let mut req = Request::builder()
         .uri(format!("{REST}/activity/stream?from=%7B%7D"))
         .header(header::HOST, HOST);
@@ -358,7 +358,7 @@ pub(super) async fn signed(database: &str) {
 }
 
 /// A blob store for the files of export jobs, in a directory of the test's own.
-fn keep_files(app: &App, database: &str) -> std::path::PathBuf {
+pub(super) fn keep_files(app: &App, database: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "tswho-{}-{}",
         database.rsplit('/').next().unwrap(),

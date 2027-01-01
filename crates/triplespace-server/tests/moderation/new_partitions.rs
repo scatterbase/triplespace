@@ -14,7 +14,7 @@ use triplespace_cli::source;
 const SOON: Duration = Duration::from_mins(1);
 
 /// Declares the source `name` on the tenant.
-async fn add_source(database: &str, name: &str) {
+pub(super) async fn add_source(database: &str, name: &str) {
     source::run(source::SourceCommand::Add(source::Add {
         which: source::Which {
             at: source::At {

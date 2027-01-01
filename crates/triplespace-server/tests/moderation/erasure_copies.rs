@@ -132,7 +132,7 @@ fn erased_in(slot: &Slot) -> Vec<usize> {
 }
 
 /// A bundle of the instance, or of its tenant for an export.
-async fn bundle(database: &str, scope: log_bundle::Scope, out: PathBuf) -> PathBuf {
+pub(super) async fn bundle(database: &str, scope: log_bundle::Scope, out: PathBuf) -> PathBuf {
     let tenant = (scope == log_bundle::Scope::Export).then(|| TENANT.to_string());
     log_bundle::export(&log_bundle::Export {
         database: database.to_string(),
@@ -151,14 +151,14 @@ async fn bundle(database: &str, scope: log_bundle::Scope, out: PathBuf) -> PathB
 /// What `triplespace verify` counts in a bundle, over its partitions, having found nothing
 /// wrong.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Counted {
-    erased: u64,
-    withheld: u64,
-    opaque: u64,
-    unaccounted: u64,
+pub(super) struct Counted {
+    pub(super) erased: u64,
+    pub(super) withheld: u64,
+    pub(super) opaque: u64,
+    pub(super) unaccounted: u64,
 }
 
-async fn verified(bundle: &Path) -> Counted {
+pub(super) async fn verified(bundle: &Path) -> Counted {
     counted(bundle, None).await
 }
 
@@ -215,7 +215,7 @@ fn files(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// The files under `dir` that hold `word`, by their paths in it.
-fn files_with(dir: &Path, word: &str) -> Vec<String> {
+pub(super) fn files_with(dir: &Path, word: &str) -> Vec<String> {
     let files = files(dir);
     assert!(files.len() > 3, "{}: {files:?}", dir.display());
     files
@@ -398,7 +398,7 @@ async fn a_backup_holds_why(
 }
 
 /// A directory of this test's own.
-fn directory_of(name: &str) -> PathBuf {
+pub(super) fn directory_of(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("ts-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

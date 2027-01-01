@@ -419,7 +419,7 @@ It has four parts, so that what was erased can be shown without why (0006 A80):
 | 0 | `content` | What was erased: `targets` and `parts` |
 | 1 | `comment` | The public reason, one text string, or `null` |
 | 2 | `attestation` | Who erased |
-| 3 | `basis` | Why, for holders of `ts-viewerasures` alone: `reason` and `authority` |
+| 3 | `basis` | Why, for holders of `ts-viewerasures` alone: `reason` and `authority`; and for nobody, where what was erased whole `stood` |
 
 The content, and the basis beside it:
 
@@ -435,6 +435,30 @@ The content, and the basis beside it:
 | `parts` | `content` | The parts erased: `content`, `comment`, `attestation`, and any a type adds that may be erased (`text`, `wikitext`, `html`); absent means all. It never names `basis`, which nothing erases |
 | `reason` | `basis` | `legal`, `privacy`, `upstream`, `operational`, or a class `site` configuration adds |
 | `authority` | `basis` | A reference, as text: a ticket, a notice, an upstream log ID, or for an instance act the authority record `{partition}:{offset}`. It should hold no personal data |
+| `stood` | `basis` | Where each thing stood that this erased whole, below; absent when it erased none |
+
+**`stood`** (09 §6.6; 0126 A83) is a list, with an entry for each page, thread or entity the
+record took whole, so that what hid it still hides its records:
+
+```json
+{"reason": "legal", "authority": "ticket:4412", "stood": [{"kind": "page", "id": 12, "namespaces": [4]}]}
+{"kind": "page", "id": 31, "namespaces": [5, 214], "home": 30, "pages": [9], "subjects": [8], "actors": ["local:1"]}
+{"kind": "entity", "id": "lb:Q5", "type": "item"}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind`, `id` | `page` and its page ID, a thread's too, or `entity` and its ID |
+| `type` | An entity's type |
+| `namespaces` | The number of a page's namespace; for a thread, its own and its home's |
+| `home` | The page ID of a thread's talk page or board |
+| `pages` | The pages it was a subpage of; for a thread, those its home was |
+| `subjects` | The pages whose talk page it was, or was under |
+| `actors` | The keys of the users whose page it was, or whose talk page it was on |
+| `encloses` | The pages that were its subpages. A restriction on its ID still encloses each, until a `move` of that page at a later offset than this record's |
+
+A field that would be empty is left out. An `erase` record written before this has no `stood`,
+and neither has a copy its basis was withheld from: a reader takes it as not said.
 
 **The form before** (0006 A80). An `erase` record written before the basis had a part has
 the three standard ones, with `reason` and `authority` in the content beside `targets` and
@@ -451,7 +475,7 @@ holds the basis where there is one, and the content does where there is not.
 in every export, dump bundle and `records` export and in the bytes of `GET /record`, whoever
 asks. So a record of the form before is read there with no content, and what it erased is
 known from the parts that are gone. `GET /record` as JSON gives that part to a holder of
-`ts-viewerasures`, with the state `hidden`. A reader that finds no basis reads the rest of
+`ts-viewerasures`, with the state `hidden` and without `stood`. A reader that finds no basis reads the rest of
 the record as it stands.
 
 ## 7. `scatter:v0/upstream-revision`
@@ -586,7 +610,9 @@ librarybase.org/log/local
 Under a hybrid instance key a second line follows, by the key's ML-DSA-44 half, under the
 same name and signed-note's unnumbered type `0xff` (0125 §3; chapter 01 §4.2; not built).
 
-The origin is `{tenant host}/log/{name}` for a tenant partition and
+The origin is `{tenant host}/log/{name}` for a tenant partition,
+`{tenant host}/use/{n}/log/{name}` for one of the `n`th tenant to have the host, from the
+second on (0006 A84), and
 `{farm host}/instance/log/{name}` for an instance partition. A segment manifest in a
 `hashed` partition is a checkpoint under `{origin}/segment/{n}` whose size is `2^k` and
 whose root is the segment's own tree head; since a compacted offset keeps its leaf (§10;

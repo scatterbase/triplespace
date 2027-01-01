@@ -124,6 +124,11 @@ async fn fill(
     if held.saturating_add(count) > MAX_HELD {
         return Err(ReservationError::TooMany(held));
     }
+    // Drawn under the lock that the adoption's start holds: it sees them, or they are above
+    // the floors it raised (0035 §4).
+    if let Some(local) = ingest.partition(cx, tenant, "local").await.map_err(store)? {
+        ingest.lock_partition(cx, local).await.map_err(store)?;
+    }
     let numbers = ingest
         .next_ids(cx, tenant, &Sequence::Entity(entity_type.to_owned()), count)
         .await
@@ -142,6 +147,29 @@ async fn fill(
         ids.push(id);
     }
     Ok(ids)
+}
+
+/// The IDs reserved in `tenant` that have not lapsed: what an adoption finds given out
+/// though no record has them (05 §7.4).
+///
+/// # Errors
+///
+/// The database's failure, or an ID that is none.
+pub async fn held<C: PgClient>(
+    db: &C,
+    tenant: &str,
+    now: SystemTime,
+) -> Result<Vec<EntityId>, ReservationError> {
+    db.query(
+        "SELECT entity_id FROM ops.entity_reservation
+         WHERE tenant = $1 AND expires > $2 ORDER BY entity_id",
+        &[&tenant, &now],
+    )
+    .await
+    .map_err(store)?
+    .iter()
+    .map(|r| EntityId::parse(r.get(0)).map_err(store))
+    .collect()
 }
 
 /// Whether `actor` holds an unlapsed reservation of `id`: what a create asks before it

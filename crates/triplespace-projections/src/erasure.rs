@@ -6,7 +6,8 @@
 //! reason class and the reference to the authority, is a part of its own, which only a
 //! holder of `ts-viewerasures` is given (09 §6.6). A record written before the basis had a
 //! part holds it in its content, and is read as it is; [`basis_part`] says which of the
-//! two a record is.
+//! two a record is. The basis of a record that took a thing whole says as well what the
+//! thing was under ([`crate::gone`]; 0126 A83), so that it stays hidden from whom it was.
 //!
 //! A rebuild needs nothing here: it replays each target already erased in the log, and
 //! the projections derive from an erased body what they derive on any replay (an erased
@@ -64,12 +65,14 @@ use scatter_log::record::Record;
 use scatter_log_postgres::PgClient;
 use scatter_projection::{BoxFuture, Step};
 use scatter_wikibase_model::id::EntityId;
+use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use triplespace_cache_control::{Subject, Tag, tags_of};
 use triplespace_db::stores::Part;
 
 use crate::backend::PgCx;
 use crate::common::{PAYLOAD_CHANGESET, PAYLOAD_LOGEVENT, content, to_jsonb};
+use crate::gone::Stood;
 
 /// The payload type of an `erase` record (payloads.md §6).
 pub const PAYLOAD: &str = "scatter:v0/erase";
@@ -114,6 +117,16 @@ pub fn basis_part(body: &Body) -> usize {
     }
 }
 
+/// A basis as a holder of `ts-viewerasures` is given it (09 §6.6): why, and not where the
+/// thing stood, which may name a page or a user that the holder may not read.
+#[must_use]
+pub fn shown_basis(mut basis: Json) -> Json {
+    if let Json::Object(fields) = &mut basis {
+        fields.remove("stood");
+    }
+    basis
+}
+
 /// What an `erase` record says (payloads.md §6): in its content what it erases, and in its
 /// basis why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +140,11 @@ pub struct Erase {
     pub reason: String,
     /// The reference to the authority for the erasure; empty likewise.
     pub authority: String,
+    /// What each thing it took whole was under, a thread's talk pages that went with it
+    /// included: read before it is taken, and the basis's too, since it says what was
+    /// hidden and by what. Empty for any other erasure, and where the record does not
+    /// say it, as one from before this does not.
+    pub stood: Vec<Stood>,
 }
 
 impl Erase {
@@ -199,11 +217,17 @@ impl Erase {
                 .unwrap_or_default()
                 .to_owned()
         };
+        let stood = match basis.get("stood") {
+            None | Some(Json::Null) => Vec::new(),
+            Some(stood) => Vec::<Stood>::deserialize(stood)
+                .map_err(|e| format!("an erase record's basis: where it stood: {e}"))?,
+        };
         Ok(Self {
             targets,
             parts,
             reason: text("reason"),
             authority: text("authority"),
+            stood,
         })
     }
 
@@ -221,9 +245,14 @@ impl Erase {
         j
     }
 
-    /// The basis as JSON, as it is written: the reason class and the authority.
+    /// The basis as JSON, as it is written: the reason class, the authority and, for an
+    /// erasure that took something whole, where that stood.
     fn basis_json(&self) -> Json {
-        json!({"reason": self.reason, "authority": self.authority})
+        let mut j = json!({"reason": self.reason, "authority": self.authority});
+        if !self.stood.is_empty() {
+            j["stood"] = json!(self.stood);
+        }
+        j
     }
 
     /// The body of the record that says this, with its comment and its attestation: four
@@ -1873,6 +1902,7 @@ pub(crate) mod tests {
             parts: Some(vec!["attestation".into()]),
             reason: "privacy".into(),
             authority: "ticket:4411".into(),
+            stood: Vec::new(),
         };
         assert_eq!(some.offsets(), [41, 42]);
         assert_eq!(some.part_names(), ["attestation"]);
@@ -1881,6 +1911,7 @@ pub(crate) mod tests {
             parts: None,
             reason: "privacy".into(),
             authority: "vanish".into(),
+            stood: Vec::new(),
         };
         assert!(every.offsets().is_empty());
         assert_eq!(every.part_names(), ["content", "comment", "attestation"]);
@@ -1915,6 +1946,65 @@ pub(crate) mod tests {
             let read = Erase::read(&record(PAYLOAD, body)).unwrap();
             assert_eq!(read.as_ref(), Some(erase));
         }
+    }
+
+    /// payloads.md §6; 09 §6.6 (0126 A83): the basis of an erasure that took something whole
+    /// says what that was under, by numbers and keys, and leaves out what there is none of;
+    /// it reads back as it was written, and a holder of the right is not given it.
+    #[test]
+    fn a_basis_says_where_a_thing_stood() {
+        use scatter_actors::acl::SetMember;
+        let bare = Stood {
+            what: SetMember::Page(12),
+            entity_type: None,
+            namespaces: [4].into(),
+            home: None,
+            pages: [].into(),
+            subjects: [].into(),
+            actors: [].into(),
+            encloses: [].into(),
+        };
+        let erase = Erase {
+            targets: Targets::Offsets(vec![3]),
+            parts: None,
+            reason: "legal".into(),
+            authority: "notice:7".into(),
+            stood: vec![
+                Stood {
+                    namespaces: [214, 5].into(),
+                    home: Some(30),
+                    pages: [9].into(),
+                    subjects: [8].into(),
+                    actors: ["local:1".to_string()].into(),
+                    encloses: [13].into(),
+                    ..bare.clone()
+                },
+                bare.clone(),
+                Stood {
+                    what: SetMember::Entity("lb:Q5".into()),
+                    entity_type: Some("item".into()),
+                    namespaces: [].into(),
+                    ..bare
+                },
+            ],
+        };
+        let body = erase.body(&Value::Null, &Value::Null).unwrap();
+        let basis = to_jsonb(&body.part(3).unwrap().value().unwrap().unwrap());
+        assert_eq!(
+            basis,
+            json!({"reason": "legal", "authority": "notice:7", "stood": [
+                {"kind": "page", "id": 12, "namespaces": [5, 214], "home": 30, "pages": [9],
+                 "subjects": [8], "actors": ["local:1"], "encloses": [13]},
+                {"kind": "page", "id": 12, "namespaces": [4]},
+                {"kind": "entity", "id": "lb:Q5", "type": "item"},
+            ]})
+        );
+        assert_eq!(
+            shown_basis(basis),
+            json!({"reason": "legal", "authority": "notice:7"})
+        );
+        let read = Erase::read(&record(PAYLOAD, body)).unwrap();
+        assert_eq!(read, Some(erase));
     }
 
     /// 0006 §7 (A80): a record from before the basis had a part reads as the same erasure,
@@ -1960,6 +2050,7 @@ pub(crate) mod tests {
             parts: None,
             reason: "legal".into(),
             authority: "notice:7".into(),
+            stood: Vec::new(),
         };
         let mut body = erase.body(&Value::Null, &Value::Null).unwrap();
         body.erase(3).unwrap();
@@ -1994,6 +2085,7 @@ pub(crate) mod tests {
             parts: None,
             reason: "legal".into(),
             authority: "notice:7".into(),
+            stood: Vec::new(),
         };
         let body = erase.body(&Value::Null, &Value::Null).unwrap();
         let without = |payload: &str, part: usize| {

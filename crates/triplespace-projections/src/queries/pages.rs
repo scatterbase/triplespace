@@ -789,6 +789,33 @@ pub async fn titles_taken<C: PgClient>(
         .collect())
 }
 
+/// The page IDs of the tenant's talk pages that are above `above` and at most `to`. No record
+/// has one of them in its header. An adoption's read of what was given out here (05 §7.4);
+/// it answers no principal.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn talk_pages<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    above: i64,
+    to: i64,
+) -> Result<Vec<i64>, Error> {
+    Ok(client
+        .query(
+            "SELECT page_id FROM view.page
+              WHERE tenant = $1 AND page_id > $2 AND page_id <= $3
+                AND content_model = 'triplespace-talk'
+              ORDER BY page_id",
+            &[&tenant, &above, &to],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect())
+}
+
 /// A page's namespace by its ID, a deleted page's included. A write's read of its target.
 ///
 /// # Errors

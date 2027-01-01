@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-31 (A19)
+- **Updated:** 2027-01-01 (A21)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0006](0006-log-integrity-and-erasure.md), [0008](0008-namespaces-and-document-pages.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -245,3 +245,17 @@ Replaced text: 05 §4.1 of this ADR; 05 §8.6 of this ADR; 22 §2.1, the row of 
 - **Summary:** A writer that meets a key without a surrogate takes the lock of the instance's `log`, asks again, and only then mints one. §7 had an advisory lock on the type and the key, which was never built: two writers that met a new key at once were kept apart by the unique index of `view.keyed_surrogate` alone, which failed the second. The partition's lock is the one its record needs anyway, and it lets a unit of work that appends other records first hold the numbers back before it does (0013 A137). It is wider: writers that meet different new keys wait for each other, as they did from their first append on. Chapter text: 04 §3.4.
 
 Replaced text: 04 §3.4.
+
+### A20. A write to an ID that no entity can have is refused
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, design discussion of 2027-01-01
+- **Change:** extends §3, §7
+- **Summary:** An ID whose prefix is neither a keyed type nor an entity source of the tenant's is no entity's, and a write to it is refused before it is numbered or appended, by the Action API, by REST and by a batch. Such a write had gone as far as the sequence of a keyed type that does not exist, and answered `failed-save` with the database's own error. A resolver's key, `doi:10.1000/xyz`, is the likeliest: the refusal says that a resolver finds entities and cannot itself be edited, and how to look the entity up. One function decides it for all of them. An ID of a keyed type with a malformed key keeps its answer. Chapter text: 04 §2.1; 06 §3.1; 18 §1.5.
+
+### A21. The refusal is `invalid-entity-id`, before any other
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building A20, 2027-01-01; unconfirmed
+- **Change:** extends §3 (A20)
+- **Summary:** Four calls are made here. (1) The code is the one a read of such an ID already has, and not `no-such-entity`, which would say that the entity might be made. (2) It comes before what a module would say of an entity that is not there, so some answers change their code: a statement's ID with such a prefix was `no-such-claim`, `wbsetlabel` could say `derived-label` and `wbsetsitelink` `not-item`; in REST, erasing such an ID was 404 `ts-erase-no-revisions` and writing its ACL 404 `ts-no-target`, and both are 400 now. (3) Erasing from a mirror keeps `ts-erase-not-mirrored`, which its contract gives every ID that is no mirrored entity's. (4) For `url:` the message names `sites` and `titles` of `wbgetentities`, since the resolver of sitelinks is not built. Only the entity a write is to is checked. A property or a value inside the statement that names such an ID is stored as before. Chapter text: 18 §1.5.

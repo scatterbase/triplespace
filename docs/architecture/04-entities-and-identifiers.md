@@ -16,7 +16,7 @@ A foreign entity can be referenced directly, without first being reified as a lo
 
 ### 2.1 The ID forms
 
-*Sources: [0017](../decisions/0017-entity-id-grammar.md) §1; [0066](../decisions/0066-lexemes.md) §4; [0044](../decisions/0044-tenant-relative-ids.md) §1; [0082](../decisions/0082-source-form-and-the-shared-view.md) §2.*
+*Sources: [0017](../decisions/0017-entity-id-grammar.md) §1; [0066](../decisions/0066-lexemes.md) §4; [0044](../decisions/0044-tenant-relative-ids.md) §1; [0082](../decisions/0082-source-form-and-the-shared-view.md) §2; [0009](../decisions/0009-keyed-entity-types-and-domain.md) A20.*
 
 Every entity ID has one of these forms, told apart by its first character, by the presence of a colon and, for a colon form, by the kind of its prefix in the tenant's table of names ([0078](../decisions/0078-entity-sources.md) §3, in [05](05-providers-and-ingest.md)):
 
@@ -37,6 +37,8 @@ The lexeme-part suffix is part of the ID wherever an ID is stored, compared or s
 **Titles are unchanged.** In an entity namespace the title is the namespace and the bare key or ID, as [0008](../decisions/0008-namespaces-and-document-pages.md) §1 and [0009](../decisions/0009-keyed-entity-types-and-domain.md) §11 say (both in [10](10-pages-and-content-models.md)): `Domain:en.wikipedia.org`, `Keyword:p53`, `Item:MBAb10bbbfc-…`. The namespace supplies what the colon supplies in an ID. `Special:EntityPage/{id}` takes the ID form.
 
 **Bare keys are not IDs.** `wbgetentities&ids=en.wikipedia.org` is an `invalid-entity-id`. The title resolver and `GET /resolve` ([0012](../decisions/0012-api-requirements.md) §5) still recognise a bare string that normalizes to a valid key of some keyed type and offer it as a suggestion, so the search box's "Go to" ([0010](../decisions/0010-site-ui.md) §3) keeps working for a pasted domain name.
+
+**A prefix that names nothing makes no ID** ([0009](../decisions/0009-keyed-entity-types-and-domain.md) A20). A text in the colon shape whose prefix is neither a keyed type nor one of the tenant's entity sources, or that is no ID its source can have, is the ID of no entity: `isbn:9780306406157` is none, and neither is `doi:10.1000/xyz`, since `doi` is a resolver, which finds the entity that holds a value ([06](06-statements-and-properties.md) §3.1). The Action API reads it as an `invalid-entity-id`, and the REST routes as an entity that nothing is said of. A write to it is refused by both before anything is numbered or appended, the same way for a client ([18](18-api.md) §1.5) and for a job: change-set validation has it as a problem of the operation, so a batch names the line and the reason. The refusal of a resolver's key says how to look the entity up.
 
 **Derived IDs.** `M` and digits, a local-form ID, names the statements of the File page with that page ID (WikibaseMediaInfo's contract). It is derived, not minted: never in `view.entity`, never in a cluster, never the value of an entity data type (§5.2). A foreign page's page ID is derived in the same sense (§5.3).
 

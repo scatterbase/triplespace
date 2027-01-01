@@ -1297,9 +1297,10 @@ pub async fn is_owner<C: PgClient>(client: &C, tenant: &str, key: &str) -> Resul
         .is_some())
 }
 
-/// The tenant's own registered accounts and bots that have a name, as `(key, name)`. An
-/// adoption's read of the accounts the tenant already holds. One that vanished (07 §3.2)
-/// shows a placeholder, which is no name of its own, and is not among them.
+/// The tenant's own accounts that have one of these keys or one of these names, as
+/// `(key, name)`. An adoption's read of what the tenant already holds of its accounts. One
+/// that vanished (07 §3.2) shows a placeholder, which is no name of its own: it is found by
+/// that, which no other can have, and not by its key.
 ///
 /// # Errors
 ///
@@ -1307,13 +1308,18 @@ pub async fn is_owner<C: PgClient>(client: &C, tenant: &str, key: &str) -> Resul
 pub async fn named_accounts<C: PgClient>(
     client: &C,
     tenant: &str,
+    keys: &[String],
+    names: &[String],
 ) -> Result<Vec<(String, String)>, Error> {
     Ok(client
         .query(
             "SELECT actor_key, name FROM view.actor
-             WHERE tenant = $1 AND local AND kind IN ('registered', 'bot') AND name IS NOT NULL
-               AND status <> 'vanished'",
-            &[&tenant],
+              WHERE tenant = $1 AND local AND name = ANY($3)
+             UNION
+             SELECT actor_key, name FROM view.actor
+              WHERE tenant = $1 AND local AND name IS NOT NULL AND actor_key = ANY($2)
+                AND status <> 'vanished'",
+            &[&tenant, &keys, &names],
         )
         .await?
         .iter()

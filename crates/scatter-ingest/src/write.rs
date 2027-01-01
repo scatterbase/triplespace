@@ -8,13 +8,17 @@
 //! mirror record the provider-ranged upstream revision (0015 §2). After the append, the
 //! synchronous projections run on the record inside the same unit of work.
 
+use std::collections::BTreeMap;
+
 use scatter_log::body::Body;
 use scatter_log::cbor::Value;
 use scatter_log::record::{Record, global_id};
 use scatter_log::store::Draft;
 use scatter_projection::{Budget, Inline, Pipeline};
 use scatter_providers::Registry;
-use scatter_wikibase_changeset::{Graph, Operation, Problem, deterministic_statement_id_for};
+use scatter_wikibase_changeset::{
+    Graph, Operation, Problem, can_name_an_entity, deterministic_statement_id_for,
+};
 use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_model::hash::Hasher;
 use scatter_wikibase_model::id::{EntityId, StatementId, Subject};
@@ -257,7 +261,9 @@ pub struct Request {
     /// The offset the editor last saw for the key (0006 §8); a newer record is a conflict.
     pub base_offset: Option<u64>,
     /// The key must have no record in the partition: what a base in a mirror's range
-    /// asserts of the local partition (0006 §8, A45). Checked in the unit of work.
+    /// asserts of the local partition (0006 §8, A45). Checked in the unit of work. On a
+    /// `create` it also says that the ID was kept for it (07 §5.4), and was not drawn for
+    /// this write.
     pub base_absent: bool,
     /// The writer's clock, µs since the epoch: the `appended_at` it asks for
     /// ([`IngestStore::time`]). What must equal the record's time is taken from the record.
@@ -372,17 +378,18 @@ pub async fn append_projected<S: IngestStore>(
 
 /// The type and key of an entity whose header key is a surrogate: a keyed one's (0009 §7). A
 /// source's entity is in the colon shape but needs no surrogate (0078 §2): its key is
-/// its ID, as `WDQ42`'s is; `registry` is the tenant's table of names that says so.
+/// its ID, as `WDQ42`'s is; `registry` is the tenant's table of names that says so. An ID
+/// whose prefix is no keyed type's and no source's has no numbers to be given one of, and is
+/// refused (0009 A20).
 fn numbered<'i>(
     id: &'i EntityId,
     registry: &Registry,
-) -> Result<Option<(&'i str, &'i str)>, IngestError> {
+) -> Result<Option<(&'i str, &'i str)>, Problem> {
     if id.form() != IdForm::Keyed || registry.parse_foreign_id(id.as_str()).is_ok() {
         return Ok(None);
     }
-    id.keyed_parts()
-        .map(Some)
-        .ok_or_else(|| IngestError::Store("a keyed ID has a type".into()))
+    can_name_an_entity(id, registry)?;
+    Ok(id.keyed_parts())
 }
 
 /// The instance's `log`, which holds the surrogate mapping.
@@ -399,7 +406,8 @@ async fn instance_log<S: IngestStore>(store: &S, cx: &mut S::Cx) -> Result<u64, 
 /// Keeps others from numbering a keyed entity until the unit of work ends, where one of
 /// `ids` has no surrogate yet. A unit of work that appends before it comes to the entity
 /// calls this first: its records are all dated by its first append (03 §2.1), and a number
-/// that another recorded in between would be later than what is written under it.
+/// that another recorded in between would be later than what is written under it. One that
+/// no entity can have is passed over: the write of it is what says so.
 ///
 /// # Errors
 ///
@@ -411,7 +419,7 @@ pub async fn hold_numbers<S: IngestStore>(
     registry: &Registry,
 ) -> Result<(), IngestError> {
     for id in ids {
-        if let Some((keyed_type, key)) = numbered(id, registry)?
+        if let Ok(Some((keyed_type, key))) = numbered(id, registry)
             && store.surrogate(cx, keyed_type, key).await?.is_none()
         {
             let log = instance_log(store, cx).await?;
@@ -433,7 +441,9 @@ pub async fn key_for<S: IngestStore>(
     now: u64,
     registry: &Registry,
 ) -> Result<String, IngestError> {
-    let Some((keyed_type, key)) = numbered(id, registry)? else {
+    let Some((keyed_type, key)) =
+        numbered(id, registry).map_err(|p| IngestError::Invalid(vec![p]))?
+    else {
         return Ok(id.as_str().to_string());
     };
     if let Some(n) = store.surrogate(cx, keyed_type, key).await? {
@@ -579,17 +589,29 @@ pub async fn write_to<S: IngestStore>(
         Some(ids) if ids.pages => ids.computed(&key).transpose()?,
         _ => None,
     };
-    let page_id = match ranged_page_id(graph, op, registry)? {
-        Some(p) => p,
-        None => match store.page_id_of(cx, &request.tenant, &key).await? {
-            Some(p) => p,
-            None => match (op, &offset_ids, offset) {
-                (Operation::Adopt { source_pageid, .. }, _, _) => *source_pageid,
-                (_, Some(_), _) if computed.is_some() => computed.unwrap_or_default(),
-                (_, Some(ids), Some(at)) if ids.pages => page_at_offset(ids.number, at)?,
-                _ => crate::store::fresh_page_id(store, cx, owner).await?,
-            },
-        },
+    let page_id = if let Some(p) = ranged_page_id(graph, op, registry)? {
+        p
+    } else {
+        let drawn = drawn_number(graph, op, request);
+        let (held, floor) = match &drawn {
+            Some((t, _)) => {
+                store
+                    .page_id_and_floor(cx, &request.tenant, &key, t)
+                    .await?
+            }
+            None => (store.page_id_of(cx, &request.tenant, &key).await?, 0),
+        };
+        let stale = drawn.is_some_and(|(_, n)| n <= floor);
+        if stale || held.is_some() && is_local_create(graph, op) {
+            return Err(number_taken(store, cx, partition, key).await?);
+        }
+        match (held, op, &offset_ids, offset) {
+            (Some(p), ..) => p,
+            (_, Operation::Adopt { source_pageid, .. }, _, _) => *source_pageid,
+            (_, _, Some(_), _) if computed.is_some() => computed.unwrap_or_default(),
+            (_, _, Some(ids), Some(at)) if ids.pages => page_at_offset(ids.number, at)?,
+            _ => crate::store::fresh_page_id(store, cx, owner).await?,
+        }
     };
     // The revision ID (0013 §6; 0015 §2).
     let revid = match graph {
@@ -688,6 +710,46 @@ async fn check_base<S: IngestStore>(
         }),
         _ => Ok(()),
     }
+}
+
+/// Whether an operation makes a local entity, whose number the caller drew before it took
+/// the partition's lock.
+fn is_local_create(graph: &Graph, op: &Operation) -> bool {
+    *graph == Graph::Local && matches!(op, Operation::Create { .. })
+}
+
+/// The type and the number of an entity that a local `create` makes, where the number was
+/// drawn for this write: it is the source's if an adoption has raised the floors past it
+/// since ([`IngestStore::entity_floor`]). One under an ID that was kept for it
+/// ([`Request::base_absent`]) is not among them: an adoption sees what is kept.
+fn drawn_number(graph: &Graph, op: &Operation, request: &Request) -> Option<(String, u64)> {
+    if !is_local_create(graph, op) || request.base_absent {
+        return None;
+    }
+    let Some(Subject::Entity(id)) = op.subject() else {
+        return None;
+    };
+    Some((id.implied_entity_type()?.to_owned(), id.numeric_id()?))
+}
+
+/// The refusal of a local `create` whose number is the source's: an adoption began between
+/// the drawing of the number and this write, and raised the sequence past it, whether or not
+/// it has written the source's entity yet (0035 §4, A20). The next one drawn is free.
+async fn number_taken<S: IngestStore>(
+    store: &S,
+    cx: &mut S::Cx,
+    partition: u64,
+    key: String,
+) -> Result<IngestError, IngestError> {
+    let latest = store
+        .latest_for_key(cx, partition, &key)
+        .await?
+        .map_or(0, |(latest, _)| latest);
+    Ok(IngestError::Conflict {
+        key,
+        base: 0,
+        latest,
+    })
 }
 
 /// The base an `overwrite` is checked with (0002 §8.2, A51): its `baserevid`, which it
@@ -1292,6 +1354,25 @@ async fn write_entries<S: IngestStore>(
     distinct.sort();
     distinct.dedup();
     let mut page_ids = store.page_ids_of(cx, tenant, &distinct).await?;
+    let mut floors: BTreeMap<String, u64> = BTreeMap::new();
+    for (entry, (_, key, _, _)) in entries.iter().zip(&keyed) {
+        let (BlockPayload::Operation(op), Some(key)) = (entry.payload, key) else {
+            continue;
+        };
+        let stale = match drawn_number(graph, op, entry.request) {
+            Some((t, n)) => {
+                if !floors.contains_key(&t) {
+                    let floor = store.entity_floor(cx, tenant, &t).await?;
+                    floors.insert(t.clone(), floor);
+                }
+                n <= floors[&t]
+            }
+            None => false,
+        };
+        if stale || is_local_create(graph, op) && page_ids.contains_key(key) {
+            return Err(number_taken(store, cx, partition, key.clone()).await?);
+        }
+    }
     // A provider without page or revision IDs takes each record's offset: the block is
     // appended from the partition's size, in order (0015 A66).
     let offset_ids = match (upstream, registry) {

@@ -18,7 +18,9 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use scatter_normalize::{Resolver, ResolverRegistry, ValueKey};
+use scatter_normalize::ValueKey;
+/// The resolvers, which [`Bound`] binds to properties.
+pub use scatter_normalize::{Resolver, ResolverRegistry};
 use sha2::Digest as _;
 
 use scatter_wikibase_model::id::EntityId;

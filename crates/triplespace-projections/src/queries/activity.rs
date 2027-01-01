@@ -172,7 +172,8 @@ pub async fn page_of_record<C: PgClient>(
     Ok(row.and_then(|r| r.get::<_, Option<String>>(0)?.parse::<u64>().ok()))
 }
 
-/// The page or the entity a record of the tenant was written to, as the subject its
+/// The page or the entity a record of the tenant was written to, or for the event of a
+/// revision deletion or of an erasure what its record was (`params.of`), as the subject its
 /// answers are about: an answer that shows the record carries that subject's tag beside
 /// the record's, so that what restricts the page or the entity reaches it (03 §10.5; 0127
 /// A14). `None` for a record that was written to neither.
@@ -189,9 +190,17 @@ pub async fn written_to<C: PgClient>(
     use triplespace_cache_control::Subject;
     let row = client
         .query_opt(
-            "SELECT target_kind, target_id FROM view.activity
+            "SELECT CASE WHEN target_kind = $4 THEN (params->'of'->>'kind')::smallint
+                         ELSE target_kind END,
+                    CASE WHEN target_kind = $4 THEN params->'of'->>'id' ELSE target_id END
+             FROM view.activity
              WHERE tenant = $1 AND partition = $2 AND \"offset\" = $3",
-            &[&tenant, &partition_to_db(partition), &db(offset)],
+            &[
+                &tenant,
+                &partition_to_db(partition),
+                &db(offset),
+                &target_kind::RECORD,
+            ],
         )
         .await?;
     Ok(row.and_then(|r| {

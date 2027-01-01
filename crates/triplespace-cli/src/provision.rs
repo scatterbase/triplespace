@@ -19,12 +19,13 @@
 //! `triplespace provision` runs it: a pass over the pending requests whenever a
 //! `NOTIFY ts_tenant_request` arrives, and at least once a minute, under an advisory lock so
 //! that two provisioners never work at once (0111 §3); `--once` makes one pass and exits.
-//! `tenant create` files a request and carries it out at once in the same process (0111 §6).
+//! `tenant create` files a request and carries it out at once in the same process (0111 §6),
+//! both under that lock ([`alone`]), so that the service does not take up the request the
+//! command is carrying out.
 //!
-//! This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions
-//! of `triplespace-db`'s `0041_provision` it implements 0111 §3 (A1); and it
-//! implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the
-//! invitation is `triplespace-api-rest`'s.
+//! This implements 0111 §1; it implements 0111 §2 (A6); with the role and the two functions
+//! of `triplespace-db`'s `0041_provision` it implements 0111 §3 (A7). Of 0111 §5 it builds
+//! the binding to a named login; the invitation is `triplespace-api-rest`'s.
 
 use std::time::Duration;
 
@@ -38,6 +39,7 @@ use scatter_log::header::CONFIG_PARTITION;
 use scatter_log_postgres::{log, sequences};
 use scatter_projection::Backend as _;
 use tokio_postgres::Client;
+use triplespace_api_ingest::address::Earlier;
 use triplespace_api_ingest::instance_act::{check_key, hold_key};
 use triplespace_api_ingest::tenant_requests;
 use triplespace_projections::Farm;
@@ -57,7 +59,41 @@ pub use triplespace_api_ingest::tenant_requests::{Ask, CHANNEL, RIGHT};
 
 /// The advisory lock a provisioner holds while it works (0111 §3): the first eight bytes of
 /// `ts_tenant_request` as a number.
-const LOCK: i64 = 0x7473_5f74_656e_616e;
+pub const LOCK: i64 = 0x7473_5f74_656e_616e;
+
+/// Runs `work` as the one provisioner at work: another, in this process or not, waits until
+/// it is done. What `work` waits for must not be another provisioner's to do.
+///
+/// A rebuild may have begun during the wait, or begin while `work` runs, and what `work`
+/// then makes of views that are empty is not its own fault: the refusal is the rebuild's,
+/// which [`past_rebuilds`] waits for (0013 A134).
+///
+/// # Errors
+///
+/// `work`'s, a rebuild's, or the database's.
+pub async fn alone<T>(client: &Client, work: impl Future<Output = Result<T>>) -> Result<T> {
+    // On the heap, as in [`transaction`].
+    let work = Box::pin(async {
+        views_whole(client).await?;
+        match work.await {
+            Err(e) => match triplespace_db::rebuild::standing(client).await {
+                Ok(Some(mark)) => Err(e.context(mark.why())),
+                _ => Err(e),
+            },
+            done => done,
+        }
+    });
+    client
+        .execute("SELECT pg_advisory_lock($1)", &[&LOCK])
+        .await?;
+    let done = work.await;
+    let released = client
+        .execute("SELECT pg_advisory_unlock($1)", &[&LOCK])
+        .await;
+    let done = done?;
+    released?;
+    Ok(done)
+}
 
 /// How long the provisioner waits for a notification before it looks anyway.
 const IDLE: Duration = Duration::from_mins(1);
@@ -80,6 +116,8 @@ pub enum Outcome {
     Created(Box<Created>),
     /// The request was refused now: the code, and why.
     Refused(String, String),
+    /// The request stays pending, and why: nothing was done (0111 A6).
+    Waits(String),
     /// It had been carried out or refused already.
     Done,
     /// Another act was carried out now: freeze, unfreeze, delete, undelete or
@@ -163,19 +201,12 @@ async fn done_for(client: &Client, request: &Request) -> Result<bool> {
 pub(crate) struct Refusal(pub(crate) &'static str, pub(crate) String);
 
 impl Provisioner {
-    /// Carries out every pending request, under the advisory lock; returns each request's
-    /// slug with what became of it. Does nothing if another provisioner holds the lock.
+    /// Carries out every pending request, [`alone`]; returns each request's slug with what
+    /// became of it.
     pub async fn pass(&self) -> Result<Vec<(String, Outcome)>> {
         let client = connect(&self.database).await?;
-        let locked: bool = client
-            .query_one("SELECT pg_try_advisory_lock($1)", &[&LOCK])
-            .await?
-            .get(0);
-        if !locked {
-            return Ok(Vec::new());
-        }
-        let mut out = Vec::new();
-        let result = async {
+        alone(&client, async {
+            let mut out = Vec::new();
             // A provisioner that outlived a rotation of the key stops before it does
             // anything, its requests still pending (0006 A70); each unit of work below
             // checks again under the lock.
@@ -193,17 +224,13 @@ impl Provisioner {
             for slug in self.erase_due(&client, &farm).await? {
                 out.push((slug, Outcome::Erased));
             }
-            Ok::<(), anyhow::Error>(())
-        }
-        .await;
-        client
-            .execute("SELECT pg_advisory_unlock($1)", &[&LOCK])
-            .await?;
-        result?;
-        Ok(out)
+            Ok(out)
+        })
+        .await
     }
 
-    /// Checks a request and carries it out, or refuses it (0111 §4).
+    /// Checks a request and carries it out, or refuses it (0111 §4). The caller is
+    /// [`alone`].
     pub async fn carry_out(&self, client: &Client, request: &Request) -> Result<Outcome> {
         if done_for(client, request).await? {
             return Ok(Outcome::Done);
@@ -213,24 +240,39 @@ impl Provisioner {
             return self.carry_out_act(client, &farm, request).await;
         }
         match self.check(client, &farm, request).await? {
-            Err(Refusal(code, why)) => {
-                self.refuse(client, &farm, request, code, &why).await?;
-                Ok(Outcome::Refused(code.into(), why))
-            }
-            Ok(spec) => {
+            Err(refusal) => self.refuse(client, &farm, request, refusal).await,
+            Ok((spec, earlier)) => {
+                if triplespace_projections::files::scope_waits(client, &spec.slug)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+                {
+                    return Ok(Outcome::Waits(format!(
+                        "the files of the erased wiki that had the slug `{}` are still being \
+                         deleted, which a running server does within minutes",
+                        spec.slug
+                    )));
+                }
+                if earlier.slug.is_some() {
+                    // Where the one before it was still being answered as it was erased.
+                    let accounts = connect(&self.accounts_database).await?;
+                    crate::lifecycle::delete_rows(&accounts, &["private"], &spec.slug, &[]).await?;
+                }
                 let t = now();
-                let created = transaction(
-                    client,
-                    create(
-                        client,
-                        &self.key,
-                        &farm,
-                        &spec,
-                        &Attester::Request(request.authority),
-                        t,
-                    ),
-                )
+                let created = transaction(client, async {
+                    hold_key(client, &self.key).await?;
+                    // As [`Self::refuse`] asks it again.
+                    if done_for(client, request).await? {
+                        return Ok(None);
+                    }
+                    let by = Attester::Request(request.authority);
+                    create(client, &self.key, &farm, &spec, &by, &earlier, t)
+                        .await
+                        .map(Some)
+                })
                 .await?;
+                let Some(created) = created else {
+                    return Ok(Outcome::Done);
+                };
                 // The request is carried out, and is not looked at again: where a rebuild
                 // has begun since, what is left of it waits for its end (0013 A134).
                 past_rebuilds("provisioner", &self.database, async || {
@@ -261,13 +303,14 @@ impl Provisioner {
         }
     }
 
-    /// The checks of 0111 §4, in order; the spec to create on success.
+    /// The checks of 0111 §4, in order; on success the spec to create, and who had its
+    /// address before.
     async fn check(
         &self,
         client: &Client,
         farm: &Farm,
         request: &Request,
-    ) -> Result<std::result::Result<Spec, Refusal>> {
+    ) -> Result<std::result::Result<(Spec, Earlier), Refusal>> {
         // 1. The operator holds `ts-createtenant` on the primary tenant.
         if !self.entitled(client, request.actor.as_deref()).await? {
             return Ok(Err(Refusal(
@@ -300,6 +343,14 @@ impl Provisioner {
         if let Err(e) = check_free(client, &spec, farm, auth_base).await {
             return Ok(Err(Refusal("ts-tenant-invalid", format!("{e:#}"))));
         }
+        // An address is used once, unless the request declares a new use of it after
+        // exactly the erasures that ended the last (08 §1.1). implements 0111 §4 (A7)
+        let earlier = Earlier::read(client, &spec.slug, &spec.base)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        if let Err((code, why)) = earlier.check(ask.new_use.as_deref()) {
+            return Ok(Err(Refusal(code, why)));
+        }
         // 3. The owner login source is an account with a login.
         if let Some(source) = &ask.owner_login_source
             && self.login_of_source(client, source).await?.is_none()
@@ -309,7 +360,7 @@ impl Provisioner {
                 format!("{source} is no account on this instance with a login"),
             )));
         }
-        Ok(Ok(spec))
+        Ok(Ok((spec, earlier)))
     }
 
     /// Whether `actor` holds the right on the tenant that is primary now. A request is
@@ -378,15 +429,14 @@ impl Provisioner {
     }
 
     /// Appends the refusal of `request`, attested by the instance with the request as
-    /// authority.
+    /// authority, unless the request turns out to be carried out.
     pub(crate) async fn refuse(
         &self,
         client: &Client,
         farm: &Farm,
         request: &Request,
-        code: &str,
-        why: &str,
-    ) -> Result<()> {
+        Refusal(code, why): Refusal,
+    ) -> Result<Outcome> {
         let t = now();
         let event = tenant_requests::refusal_event(
             &tenant_requests::Filed {
@@ -399,11 +449,18 @@ impl Provisioner {
         );
         transaction(client, async {
             hold_key(client, &self.key).await?;
+            // A refusal is for good, so it is asked again here, where nobody can be carrying
+            // the request out: that appends to the instance `config`, which this holds. What
+            // was found against it may be the tenant it made, for one carried out by a
+            // release whose `tenant create` was not alone.
+            if done_for(client, request).await? {
+                return Ok(Outcome::Done);
+            }
             let mut d = draft_attested(
                 PAYLOAD_LOGEVENT,
                 &tenant_requests::key(&request.ask.slug),
                 &event,
-                Some(why),
+                Some(&why),
                 t,
                 provision(&self.key, farm, &request.authority),
             )?;
@@ -417,7 +474,7 @@ impl Provisioner {
                 &*crate::common::rules(),
             )
             .await?;
-            Ok(())
+            Ok(Outcome::Refused(code.into(), why))
         })
         .await
     }
@@ -485,6 +542,7 @@ pub fn print_outcome(slug: &str, outcome: &Outcome) {
             c.entry.base, c.entry.issuer
         ),
         Outcome::Refused(code, why) => println!("refused   {slug}  {code}: {why}"),
+        Outcome::Waits(why) => println!("waits     {slug}  {why}"),
         Outcome::Done => println!("done      {slug}"),
         Outcome::Carried(act) => println!("{act:<9} {slug}"),
         Outcome::Erased => println!("erased    {slug}"),

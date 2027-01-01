@@ -46,7 +46,7 @@ use triplespace_api_action::auth::bearer;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Keep, TenantWide};
 use triplespace_api_action::lease::Conn;
-use triplespace_projections::erasure::added_parts;
+use triplespace_projections::erasure::{self, added_parts};
 use triplespace_projections::feed::iso8601;
 use triplespace_rdf::bundle::{
     Offsets, PartitionRef, PartitionRow, Reader, Shown, Withhold, published, redact,
@@ -210,7 +210,12 @@ fn record_json(partition: u64, record: &Record, withheld: &[usize], hidden: &[us
                 .ok()
                 .flatten()
                 .and_then(|v| v.to_json().ok())
-                .unwrap_or(Value::Null);
+                .map_or(Value::Null, |v| match h.payload_type.as_str() {
+                    erasure::PAYLOAD if i == erasure::basis_part(record.body()) => {
+                        erasure::shown_basis(v)
+                    }
+                    _ => v,
+                });
             json!({
                 "index": i,
                 "name": part_name(&h.payload_type, i),

@@ -100,6 +100,15 @@ pub async fn find<C: tokio_postgres::GenericClient>(
         .ok_or(SubsidiaryError::NotFound)
 }
 
+/// The tenant's `actors` partition.
+async fn actors_of(store: &PgIngest, cx: &mut PgCx, tenant: &str) -> Result<u64, CreateError> {
+    store
+        .partition(cx, tenant, "actors")
+        .await
+        .map_err(store_error)?
+        .ok_or_else(|| CreateError::Store(format!("`{tenant}` has no actors partition")))
+}
+
 /// Appends an actor record for the subsidiary with `name` and `status`, keeping its
 /// operator.
 #[allow(clippy::too_many_arguments)]
@@ -117,11 +126,7 @@ async fn append(
     record
         .validate(key)
         .map_err(|e| CreateError::Store(format!("actor record: {e}")))?;
-    let actors = store
-        .partition(cx, tenant, "actors")
-        .await
-        .map_err(store_error)?
-        .ok_or_else(|| CreateError::Store(format!("`{tenant}` has no actors partition")))?;
+    let actors = actors_of(store, cx, tenant).await?;
     let mut d = draft(
         payload::ACTOR,
         &key.to_string(),
@@ -177,6 +182,12 @@ pub async fn create(
         .await
         .map_err(store_error)?
         .ok_or_else(|| CreateError::Store(format!("tenant `{tenant}` is not registered")))?;
+    // The ID is drawn under the lock its record is written under (0035 §4, A20).
+    let actors = actors_of(store, cx, tenant).await?;
+    store
+        .lock_partition(cx, actors)
+        .await
+        .map_err(store_error)?;
     let id = store
         .next_id(cx, tenant, &Sequence::User)
         .await

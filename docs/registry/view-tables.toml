@@ -416,6 +416,12 @@ hide = "read-time"
 why = "Which upstream item of a key-mapped provider is which keyed entity, from the mirror's `put` records. A takedown is refused for a keyed entity (03 §9.10), so no erasure reaches a record that writes it yet; a later `put` of the key rewrites its rows (`sources`). It is read to rewrite a mirrored value, for an entity the viewer may see."
 
 [[table]]
+name = "gone"
+owner = "triplespace-projections::gone"
+holds = []
+why = "Where a page, a thread or an entity stood that an erasure took whole (0126 A83): the number of its namespace, the IDs of the pages that enclosed it, the keys of the users whose page it was, an entity's type and the graph it was taken from. It is the basis of an `erase` record, which no erasure takes, and never a title or a name. Read to hide what is left of the thing from whoever could not read it (`acl_read`, `feed`); no answer shows it."
+
+[[table]]
 name = "mirror_hold"
 owner = "triplespace-projections::sources"
 holds = ["content"]

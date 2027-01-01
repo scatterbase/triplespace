@@ -1109,3 +1109,37 @@ turn, in a log of 12 partitions and in one of 5,000.
 - **Measured on** a cloud sandbox of 4 cores with other work running, `fsync` off and the client on
   the same machine. The rounds of one variant differ by a factor of two to three, so a small
   difference between two medians means nothing.
+
+## 17. An adoption run again (2027-01-01)
+
+Since 0035 A20 a second run sets every revision of the dump against its record: its content, its
+text and its comment. Before, it compared the content of an entity's or a page's newest revision
+alone and looked at no other. What is here is now read for a unit of work at once (the records'
+places, then the records), where it was a few statements an entity or page.
+
+A synthetic full-history dump of 50,005 revisions, 102 MB: 2,010 items, 5 properties and 4,010
+pages, of 5 revisions each but for ten items and ten pages that have 1,000. Each command ran over
+the whole dump, its first pass included.
+
+| | Before | Now |
+|---|---|---|
+| The first run (one run each) | 35.8 s | 34.6 s |
+| Again, every revision here (four runs each, in turn) | 6.0–7.0 s | 5.7–6.2 s |
+| Again, with one page more, whose numbers are above the floors | | 6.3 s |
+
+- **Comparing every revision costs no time over the whole**: what the bulk reads save pays for it.
+  The command reads the dump twice and adapts each revision to its record's form, as before.
+- **A dump that goes past the floors** has each partition read through once for its numbers,
+  12 ms for the 30,000 records of `pages`.
+- **Very many accounts.** The start of the job holds the tenant's `log` and the partitions after it
+  while it writes the source's accounts (05 §7.4). With 50,001 accounts that was 370 s one record at
+  a time and is 23 to 32 s in blocks of a thousand (four runs). Only a first adoption has them to
+  write: one run again, with all of them here, held the `log` for 0.5 to 0.7 s, but for 52 to 60 s
+  when it ran before autovacuum had analysed the partitions that the first one filled, as the
+  planner then reads a whole partition for each key.
+- **A new item** compares its number with the floors, in the round trip that asks for its page ID.
+  The median of 300 `wbeditentity` creates was 47.8 ms before and 50.0 ms after where there are no
+  jobs, and 53.9 and 54.0 ms beside 100,000 jobs that are not adoptions; the fastest quarter was no
+  slower (41.9 and 41.8 ms).
+- **Measured on** a cloud sandbox of 4 cores with other work running, development builds, `fsync`
+  off and Postgres 18 on the same machine.

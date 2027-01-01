@@ -29,6 +29,7 @@ pub mod feed;
 pub mod fetch_queue;
 pub mod files;
 pub mod generation;
+pub mod gone;
 pub mod hiding;
 pub mod identity;
 pub mod inference;

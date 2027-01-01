@@ -157,8 +157,9 @@ impl Client {
     }
 }
 
-async fn app(database: &str) -> Client {
-    let app = App::new(
+/// A server over the database, whose workers run when they are asked to.
+async fn running(database: &str) -> App {
+    App::new(
         triplespace_db::scratch::pools(database, 4),
         Secret::derive(&[7u8; 32]),
         ServerConfig {
@@ -171,9 +172,12 @@ async fn app(database: &str) -> Client {
             version: None,
         },
     )
-    .unwrap();
+    .unwrap()
+}
+
+async fn app(database: &str) -> Client {
     Client {
-        router: router_with(app, triplespace_api_rest::routes()),
+        router: router_with(running(database).await, triplespace_api_rest::routes()),
         cookie: None,
     }
 }
@@ -837,7 +841,11 @@ async fn a_backup_restores_into_an_empty_database() {
 async fn lose(db: &tokio_postgres::Client, partition: u64, offsets: Option<&str>) {
     let id = scatter_log_postgres::ids::partition_to_db(partition);
     db.batch_execute(&match offsets {
-        None => format!("TRUNCATE log.record_{partition:016x}"),
+        None => format!(
+            "ALTER TABLE log.record_{partition:016x} DISABLE TRIGGER append_only_truncate;
+             TRUNCATE log.record_{partition:016x};
+             ALTER TABLE log.record_{partition:016x} ENABLE TRIGGER append_only_truncate"
+        ),
         Some(offsets) => format!(
             "ALTER TABLE log.record DISABLE TRIGGER append_only_delete;
              DELETE FROM log.record WHERE partition = {id} AND \"offset\" IN ({offsets});
@@ -1060,6 +1068,158 @@ async fn a_log_is_replayed_without_what_rested_on_a_lost_record() {
     assert!(e.contains("--accept-lost does not help"), "{e}");
     let made = "SELECT nspname::text FROM pg_namespace WHERE nspname IN ('log', 'ops')";
     assert!(rows(&args.database, made).await.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The epoch of the cache, and the next number of each sequence of `ops` and `private` whose
+/// numbers a column of theirs takes.
+async fn numbers(database: &str) -> Vec<(String, i64)> {
+    let c = triplespace_cli::common::connect(database).await.unwrap();
+    let mut out = vec![(
+        "ops.cache_epoch".to_string(),
+        triplespace_cache::epoch::read(&c).await.unwrap(),
+    )];
+    for table in [
+        "ops.purge",
+        "ops.delivery",
+        "ops.projection_work",
+        "private.inbox",
+    ] {
+        let sql = format!("SELECT nextval(pg_get_serial_sequence('{table}', 'id'))");
+        out.push((
+            table.to_string(),
+            c.query_one(&sql, &[]).await.unwrap().get(0),
+        ));
+    }
+    out
+}
+
+/// 0103 §1 (A25); 0032 §6 (A29); 0119 §6 (A18); 01 §8.2: what readers and caches remember of
+/// the instance a backup was taken of is nothing a restored one gives. A stream that was on is
+/// served again once a worker has run. A position in it from before is refused as an expired
+/// one is, and so is one in a stream that was first turned on after the backup, in both. The
+/// cache epoch, a purge's ID and a notification's are past any the other instance has given
+/// since.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_restored_instance_repeats_no_number_the_other_gave() {
+    use triplespace_cli::settings;
+    use triplespace_rdf::updates;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let original = fresh_database("tsrepeats_from").await;
+    let dir = made("tsrepeats", &original).await;
+    settings::run(settings::Settings::Set(settings::Set {
+        at: settings::Where {
+            database: original.clone(),
+            tenant: Some(TENANT.into()),
+            instance: false,
+            key_file: dir.join("triplespace.key"),
+        },
+        key: "updates.enabled".into(),
+        value: "true".into(),
+        default: false,
+        lock: false,
+        tenancy: false,
+        summary: None,
+    }))
+    .await
+    .unwrap();
+    let all = log_bundle::Scope::Backup;
+    let head = async |database: &str| {
+        let c = triplespace_cli::common::connect(database).await.unwrap();
+        updates::head(&c, TENANT).await.unwrap().map(|h| h.cursor)
+    };
+    // What a running server does every minute, and what its workers do.
+    let follow_the_setting = async |database: &str| {
+        let c = triplespace_cli::common::connect(database).await.unwrap();
+        updates::reconcile(&c).await.unwrap();
+    };
+    let work = async |database: &str| {
+        let app = running(database).await;
+        app.work_until_idle(1000).await.unwrap();
+    };
+    let restored = async |bundle: &std::path::Path, name: &str| {
+        let database = fresh_database(name).await;
+        restore::restore(&restore::Restore {
+            database: database.clone(),
+            bundle: bundle.to_path_buf(),
+            shares: vec![],
+            without_private: true,
+            blob_dir: None,
+            accept_lost: false,
+        })
+        .await
+        .unwrap();
+        database
+    };
+
+    // A restriction, whose purge the replay of its record queues again.
+    let mut owner = app(&original).await;
+    log_in(&mut owner).await;
+    let token = owner.csrf().await;
+    let r = owner
+        .rest(
+            "PUT",
+            "/acl/namespace/4",
+            Some(json!({"restrictions": {"read": {"group": "user"}}, "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // One backup before the stream is turned on, and one after; the instance then goes on,
+    // and is rebuilt.
+    let (off, on) = (dir.join("off"), dir.join("on"));
+    export(&original, all, None, &off).await.unwrap();
+    follow_the_setting(&original).await;
+    work(&original).await;
+    let position = head(&original).await.expect("the stream is on");
+    export(&original, all, None, &on).await.unwrap();
+    rebuilt(&original, false).await.unwrap();
+    let given = numbers(&original).await;
+    let stands = "SELECT tenant, epoch::text, filled::text, c.cache::text
+                    FROM ops.tenant_epoch, (SELECT epoch AS cache FROM ops.cache_epoch) c
+                   ORDER BY tenant";
+    let left = rows(&original, stands).await;
+
+    let was_on = restored(&on, "tsrepeats_on").await;
+    assert_eq!(head(&was_on).await, None, "nothing is filled yet");
+    let was_off = restored(&off, "tsrepeats_off").await;
+    follow_the_setting(&was_off).await;
+    let mut epochs = vec![position.epoch];
+    for database in [&was_on, &was_off] {
+        work(database).await;
+        let now = head(database).await.expect("the stream is served again");
+        assert!(!epochs.contains(&now.epoch), "{now} beside {epochs:?}");
+        epochs.push(now.epoch);
+        let mut reader = app(database).await;
+        let gone = reader
+            .rest("GET", &format!("/updates?from={position}"), None)
+            .await;
+        assert_eq!(gone.status, StatusCode::GONE, "{}", gone.body);
+        assert_eq!(gone.body["code"], "ts-updates-gone");
+        assert_eq!(gone.body["cursor"], now.to_string());
+        let on = reader
+            .rest("GET", &format!("/updates?from={now}"), None)
+            .await;
+        assert_eq!(on.status, StatusCode::OK, "{}", on.body);
+        for ((what, here), (_, there)) in numbers(database).await.iter().zip(&given) {
+            assert!(here > there, "{what}: {here} here, and {there} there");
+        }
+        // What reads the purges from the last it saw there reads here those of the replay.
+        let purges = "SELECT min(id)::text FROM ops.purge WHERE tag = 'ns:4'";
+        let first: i64 = rows(database, purges).await[0][0]
+            .as_deref()
+            .expect("the replay queued the restriction's purge")
+            .parse()
+            .unwrap();
+        let seen = given.iter().find(|(t, _)| t == "ops.purge").unwrap().1;
+        assert!(first > seen, "{first} here, and {seen} there");
+    }
+    // No restore reaches the instance the backup was taken of.
+    assert_eq!(rows(&original, stands).await, left);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

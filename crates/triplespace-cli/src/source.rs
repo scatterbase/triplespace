@@ -179,9 +179,6 @@ pub async fn run(cmd: SourceCommand) -> Result<()> {
 async fn write_source(which: &Which, source: Option<EntitySource>) -> Result<Option<EntitySource>> {
     let client = connect(&which.at.database).await?;
     let farm = farm_of(&client).await?;
-    let base = triplespace_projections::queries::registry::tenant_base(&client, &which.at.tenant)
-        .await?
-        .with_context(|| format!("no tenant `{}`", which.at.tenant))?;
     let (store, pipeline) = store(&which.at.database, &farm)?;
     let mut cx = store.begin().await?;
     open_instance_act(
@@ -205,7 +202,6 @@ async fn write_source(which: &Which, source: Option<EntitySource>) -> Result<Opt
         &pipeline,
         &mut cx,
         &which.at.tenant,
-        &base,
         &farm.operator().to_string(),
         &operator([]),
         &which.name,

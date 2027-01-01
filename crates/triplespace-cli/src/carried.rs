@@ -20,7 +20,8 @@
 //! manifest records the same; a backup from before A11 lacks the key.
 //!
 //! The sequences of `ops` and `private` are not carried: each numbers a column of a table the
-//! backup holds, and a restore sets it from that column.
+//! backup holds, and a restore sets it past that column and, but for the login IDs, which
+//! the log holds, to the restore's time in microseconds (0103 A25).
 
 use std::path::{Path, PathBuf};
 

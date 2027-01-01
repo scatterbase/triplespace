@@ -8,9 +8,10 @@
 use std::path::PathBuf;
 
 use scatter_integrity::checkpoint::SignedCheckpoint;
+use serde_json::{Value, json};
 use tokio_postgres::{Config, NoTls};
 use triplespace_cli::log_bundle::{Checkpoint, Export, Scope, checkpoint, export};
-use triplespace_cli::{instance, settings};
+use triplespace_cli::{common, instance, settings, tenant};
 
 const DB: &str = "tsorigin_test";
 const TENANT: &str = "wiki";
@@ -110,6 +111,38 @@ async fn grow(database: &str, key_file: &std::path::Path, value: &str) {
     }))
     .await
     .expect("settings set");
+}
+
+/// Appends the tenant's next `tenant:` record with `changes`, as the instance, and projects
+/// nothing.
+async fn record_tenant(database: &str, key_file: &std::path::Path, changes: &[(&str, Value)]) {
+    let client = common::connect(database).await.unwrap();
+    let farm = common::farm_of(&client).await.unwrap();
+    let key = tenant::current_key(&client, key_file).await.unwrap();
+    let founding = tenant::instance_founding(&client).await.unwrap();
+    let mut config = triplespace_projections::tenants::recorded(&client, TENANT)
+        .await
+        .unwrap()
+        .expect("the tenant's record");
+    for (k, v) in changes {
+        config[*k] = v.clone();
+    }
+    let draft = common::draft_attested(
+        scatter_log::registry::PAYLOAD_CONFIG,
+        &format!("tenant:{TENANT}"),
+        &config,
+        None,
+        common::now(),
+        tenant::provision(&key, &farm, &founding),
+    )
+    .unwrap();
+    tenant::transaction(&client, async {
+        let config = scatter_log::header::CONFIG_PARTITION;
+        scatter_log_postgres::log::append(&client, config, draft, &*common::rules()).await?;
+        Ok(())
+    })
+    .await
+    .unwrap();
 }
 
 /// Every signed note of the tenant's partitions, with the partition's name: checkpoints
@@ -281,16 +314,24 @@ async fn origin_is_fixed_at_creation_not_at_first_checkpoint() {
     );
 
     // 6. One never signed and never recorded can only be derived from the current host:
-    //    the pre-A29 behaviour, kept for such partitions alone.
+    //    the pre-A29 behaviour, kept for such partitions alone. Signing fixes it, so the host
+    //    is the one the log has; the registry has still to be told of it.
     execute(
         &database,
-        "ALTER TABLE log.checkpoint DISABLE TRIGGER append_only_delete;
-         DELETE FROM log.checkpoint WHERE partition IN
-           (SELECT partition FROM log.partition WHERE tenant = 'wiki' AND name = 'config');
-         ALTER TABLE log.checkpoint ENABLE TRIGGER append_only_delete",
+        &format!(
+            "UPDATE view.registry SET config = jsonb_set(config, '{{base}}', '\"https://{HOST}\"')
+             WHERE tenant = '' AND kind = 'tenant' AND code = '{TENANT}'"
+        ),
     )
     .await;
+    let unsign = "ALTER TABLE log.checkpoint DISABLE TRIGGER append_only_delete;
+         DELETE FROM log.checkpoint WHERE partition IN
+           (SELECT partition FROM log.partition WHERE tenant = 'wiki' AND name = 'config');
+         ALTER TABLE log.checkpoint ENABLE TRIGGER append_only_delete";
+    execute(&database, unsign).await;
     grow(&database, &key_file, "9").await;
+    let moved = json!(format!("https://{MOVED}"));
+    record_tenant(&database, &key_file, &[("base", moved)]).await;
     let done = checkpoint(&args).await.unwrap();
     assert!(done.checkpoints >= 1, "{done:?}");
     let config: Vec<_> = signed(&database)
@@ -303,5 +344,21 @@ async fn origin_is_fixed_at_creation_not_at_first_checkpoint() {
         config[0].1.checkpoint.origin,
         expected(MOVED, Some(TENANT), "config"),
         "derived from the current host, the best that can be done"
+    );
+
+    // 7. And from which use of the host the tenant is, as its record says (0006 A84).
+    execute(&database, unsign).await;
+    grow(&database, &key_file, "10").await;
+    record_tenant(&database, &key_file, &[("use", json!(2))]).await;
+    checkpoint(&args).await.unwrap();
+    let config: Vec<_> = signed(&database)
+        .await
+        .into_iter()
+        .filter(|(name, _)| name == "config")
+        .collect();
+    assert_eq!(config.len(), 1);
+    assert_eq!(
+        config[0].1.checkpoint.origin,
+        format!("{MOVED}/use/2/log/config")
     );
 }

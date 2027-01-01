@@ -284,7 +284,9 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   change of `log` but an append, an erasure and a compaction (03 §2.4), with SQLSTATE `LOGAO`,
   from the owner too. A test that plays a damaged disk runs `ALTER TABLE log.record DISABLE
   TRIGGER append_only_update` (or `append_only_delete`) first and enables it again after, as
-  the owner; and one that needs a partition of a given name or policy creates it so, with
+  the owner. To empty one partition it disables `append_only_truncate` on that partition's own
+  table, `log.record_{16 hex digits}`, which has a trigger of its own (0013 A140). A test that
+  needs a partition of a given name or policy creates it so, with
   `scatter_log_postgres::log::create_partition`, since its row cannot be changed later
   (2026-12-27).
 - **A large future awaited in the write path overflows a test thread's stack.** A debug
@@ -300,7 +302,8 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   the site calling the API in-process (`ServiceTransport`) on the test's own thread,
   `pages`'s `librarybase_pages_are_adopted_with_their_history` overflowed after a rebase
   onto `main` though each side passed alone. `run_action` now builds each module's future in
-  a function of its own, which leaves only a pointer in its frame (2026-12-28). To see which
+  a function of its own, which leaves only a pointer in its frame (2026-12-28), and so does
+  `modules::write::run`, whose `match` cost 309 kB (2027-01-01). To see which
   frames fill a stack, run the test binary under `lldb -b -o run -k …` and print each frame's
   stack pointer; `RUST_MIN_STACK=16777216` shows whether the stack is all that is wrong.
 - **A dump is named by the second its snapshot shows** (`YYYYMMDDTHHMMSSZ`), so a test that

@@ -235,7 +235,7 @@ async fn lookup(
             Row {
                 id: r.id,
                 shared: r.shared,
-                held: acl_read::Held::stored(r.entity_type, r.graphs),
+                held: acl_read::Held::stored(r.entity_type, r.graphs, r.former),
                 label,
             }
         })

@@ -297,15 +297,17 @@ pub async fn create_subsidiary(
     let issuer = triplespace_projections::tenants::issuer_of(cx.conn(), tenant)
         .await?
         .with_context(|| format!("tenant `{tenant}` is not registered"))?;
+    let actors = store
+        .partition(cx, tenant, "actors")
+        .await?
+        .with_context(|| format!("`{tenant}` has no actors partition"))?;
+    // The ID is drawn under the lock its record is written under (0035 §4, A20).
+    store.lock_partition(cx, actors).await?;
     let id = store.next_id(cx, tenant, &Sequence::User).await?;
     let key = ActorKey::numeric(&issuer, id);
     record
         .validate(&key)
         .map_err(|e| anyhow::anyhow!("subsidiary record: {e}"))?;
-    let actors = store
-        .partition(cx, tenant, "actors")
-        .await?
-        .with_context(|| format!("`{tenant}` has no actors partition"))?;
     let mut d = draft(
         payload::ACTOR,
         &key.to_string(),

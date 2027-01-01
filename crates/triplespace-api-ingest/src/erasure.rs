@@ -47,6 +47,7 @@ use triplespace_projections::erasure::{
     Above, Erase, Gone, PAYLOAD, REASONS, Rederived, Targets, current_page_revision, dispatch,
     part_index, reached, rederive_mirror,
 };
+use triplespace_projections::gone::Stood;
 use triplespace_projections::threads;
 
 use crate::PgIngest;
@@ -684,6 +685,7 @@ pub async fn erase_own_record(
         parts: None,
         reason: "privacy".into(),
         authority: authority.into(),
+        stood: Vec::new(),
     };
     let offset = append_erase(
         store,
@@ -809,6 +811,7 @@ pub async fn erase(
             parts: Some(with.parts.iter().map(|p| (*p).to_string()).collect()),
             reason: erase.reason.clone(),
             authority: erase.authority.clone(),
+            stood: Vec::new(),
         };
         let targets = [(with.offset, indices(&own)?)];
         let at = append_erase(
@@ -1218,11 +1221,26 @@ pub async fn erase_subject(
         Subject::Page(page) => Some(*page),
         Subject::Entity(_) => None,
     };
+    // Where it stands, before it is gone: what was hidden there stays hidden (0126 A83).
+    let stood = if indices.contains(&CONTENT) {
+        match subject {
+            Subject::Page(page) => Stood::of_page(&*cx, tenant, *page)
+                .await
+                .map(Vec::from_iter),
+            Subject::Entity(id) => Stood::of_entity(&*cx, tenant, id.as_str())
+                .await
+                .map(|s| vec![s]),
+        }
+        .map_err(EraseError::Store)?
+    } else {
+        Vec::new()
+    };
     let erase = Erase {
         targets: how,
         parts: Some(names.clone()),
         reason: asked.reason.clone(),
         authority: asked.authority.clone(),
+        stood,
     };
     let offset = append_erase(
         store,
@@ -1405,6 +1423,11 @@ pub async fn erase_mirror(
             parts: None,
             reason: asked.reason.clone(),
             authority: asked.authority.clone(),
+            stood: vec![
+                Stood::of_entity(&*cx, &owner, id.as_str())
+                    .await
+                    .map_err(EraseError::Store)?,
+            ],
         };
         let offset = append_erase(
             store,
@@ -1607,11 +1630,19 @@ async fn erase_thread(
         return Err(EraseError::NoSubject);
     }
     let offsets: Vec<u64> = targets.iter().map(|(o, _)| *o).collect();
+    let stood = if whole {
+        Stood::of_thread(&*cx, tenant, page)
+            .await
+            .map_err(EraseError::Store)?
+    } else {
+        Vec::new()
+    };
     let erase = Erase {
         targets: Targets::Offsets(offsets.clone()),
         parts: Some(names.clone()),
         reason: asked.reason.clone(),
         authority: asked.authority.clone(),
+        stood,
     };
     let offset = append_erase(
         store,

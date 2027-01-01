@@ -200,20 +200,22 @@ async fn the_cache_reported_and_the_epoch_followed() {
     }
     assert!(read, "the listener reads the epoch when it connects");
 
-    // 03 §9.4: a rebuild bumps the epoch and every listening server takes it.
+    // 03 §9.4 (0119 A18): a rebuild moves the epoch on and every listening server takes it.
     let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
     triplespace_cli::status::rebuild_database(&database, &farm)
         .await
         .unwrap();
+    let moved = triplespace_cache::epoch::read(&client).await.unwrap();
+    assert!(moved > start, "{moved} after {start}");
     let mut heard = false;
     for _ in 0..50 {
-        if down.l1().epoch() == start + 1 {
+        if down.l1().epoch() == moved {
             heard = true;
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert!(heard, "the rebuild's notice moves the epoch on by one");
+    assert!(heard, "the rebuild's notice moves the epoch on");
 
     // With a Valkey that answers: reported answering, and listed connected with its
     // version.

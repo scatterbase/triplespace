@@ -4425,6 +4425,7 @@ dependencies = [
  "triplespace-projections",
  "triplespace-rdf",
  "triplespace-upstream",
+ "url",
 ]
 
 [[package]]

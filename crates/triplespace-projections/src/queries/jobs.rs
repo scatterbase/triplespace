@@ -385,21 +385,48 @@ pub async fn conversions<C: PgClient>(
         .collect())
 }
 
-/// The sources a tenant's adoption jobs read. An ingest's read; it answers no principal.
+/// An adoption job of a tenant: its ID, the source it read, the floors it set, as its start
+/// record has them (05 §7.4), and where in the tenant's `log` that record is.
+pub type AdoptionJob = (i64, String, Option<Value>, i64);
+
+/// A tenant's adoption jobs, oldest first. An ingest's read; it answers no principal.
 ///
 /// # Errors
 ///
 /// The database's.
-pub async fn adoption_sources<C: PgClient>(client: &C, tenant: &str) -> Result<Vec<String>, Error> {
+pub async fn adoptions<C: PgClient>(client: &C, tenant: &str) -> Result<Vec<AdoptionJob>, Error> {
     Ok(client
         .query(
-            "SELECT DISTINCT source FROM view.job WHERE tenant = $1 AND mode = 'adopt'",
+            "SELECT job_id, source, params->'floors', start_offset FROM view.job
+             WHERE tenant = $1 AND mode = 'adopt' ORDER BY job_id",
             &[&tenant],
         )
         .await?
         .iter()
-        .map(|r| r.get(0))
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
         .collect())
+}
+
+/// The highest floor a tenant's adoption jobs set for a type of entity (05 §7.4), 0 where
+/// none did. Every create of an entity asks it, so it reads the rows of adoptions alone
+/// (`job_adoption`).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn entity_floor<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    entity_type: &str,
+) -> Result<i64, Error> {
+    Ok(client
+        .query_one(
+            "SELECT coalesce(max((params->'floors'->'entity'->>$2)::bigint), 0) FROM view.job
+             WHERE tenant = $1 AND mode = 'adopt'",
+            &[&tenant, &entity_type],
+        )
+        .await?
+        .get(0))
 }
 
 /// The running jobs of a source into a graph, oldest first; those that follow a feed only

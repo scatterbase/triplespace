@@ -39,6 +39,8 @@ mod erasure;
 mod erasure_basis;
 #[path = "moderation/erasure_copies.rs"]
 mod erasure_copies;
+#[path = "moderation/gone.rs"]
+mod gone;
 #[path = "moderation/hidden_authors.rs"]
 mod hidden_authors;
 #[path = "moderation/hidden_posts.rs"]
@@ -59,6 +61,8 @@ mod moves;
 mod names;
 #[path = "moderation/new_partitions.rs"]
 mod new_partitions;
+#[path = "moderation/no_entity.rs"]
+mod no_entity;
 #[path = "moderation/not_composed.rs"]
 mod not_composed;
 #[path = "moderation/put_back.rs"]
@@ -346,8 +350,9 @@ async fn instance_mirroring(
     (database, app, c)
 }
 
-/// Registers an account, solving the challenge when one is offered, and logs it in.
-async fn account(router: &Router, name: &str, password: &str) -> Client {
+/// Registers an account, solving the challenge when one is offered, and gives its client and
+/// what it was answered.
+async fn registration(router: &Router, name: &str, password: &str) -> (Client, Value) {
     let mut a = Client {
         router: router.clone(),
         cookie: None,
@@ -380,6 +385,12 @@ async fn account(router: &Router, name: &str, password: &str) -> Client {
             enc(&token)
         ))
         .await;
+    (a, r)
+}
+
+/// Registers an account and logs it in.
+async fn account(router: &Router, name: &str, password: &str) -> Client {
+    let (mut a, r) = registration(router, name, password).await;
     assert_eq!(r["createaccount"]["status"], "PASS", "{r}");
     let token = a.api("action=query&meta=tokens&type=login").await["query"]["tokens"]["logintoken"]
         .as_str()

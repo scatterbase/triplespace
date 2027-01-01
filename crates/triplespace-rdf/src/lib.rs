@@ -426,7 +426,9 @@ const HELD: [&str; 1] = ["local"];
 /// snapshot held something that a record it did not see suppressed, erased, took down or
 /// put behind a confidential restriction, and stops being served. A suppression or a
 /// restriction lifted afterwards does not bring the dump back: it is deleted when the
-/// next dump is written.
+/// next dump is written. So is a dump of an erased tenant that had the slug before (0111
+/// A7): it saw none of this one's partitions, whose IDs no other tenant ever had, or, where
+/// it does not say what it saw, is older than this tenant.
 #[derive(Debug, Clone, Default)]
 pub struct Withdrawn(std::collections::BTreeSet<String>);
 
@@ -453,6 +455,10 @@ impl Withdrawn {
         if dumps.is_empty() {
             return Ok(Self::default());
         }
+        let own = scatter_log_postgres::registry::of_tenant(client, tenant)
+            .await
+            .map_err(|e| e.to_string())?;
+        let founded = founded(client, &own).await?;
         // How far back to read: to the oldest dump that says nothing of what it saw, by
         // the clock, and for each of the tenant's partitions to the fewest records that
         // a dump which says did see.
@@ -462,10 +468,7 @@ impl Withdrawn {
             .map(|(name, _)| name.as_str());
         let mut fewest = Vec::new();
         if dumps.iter().any(|(_, saw)| saw.is_some()) {
-            for p in scatter_log_postgres::registry::of_tenant(client, tenant)
-                .await
-                .map_err(|e| e.to_string())?
-            {
+            for p in &own {
                 let least = dumps
                     .iter()
                     .filter_map(|(_, saw)| saw.as_ref())
@@ -484,7 +487,13 @@ impl Withdrawn {
         Ok(Self(
             dumps
                 .into_iter()
-                .filter(|(name, saw)| found.iter().any(|w| w.withdraws(name, saw.as_ref())))
+                .filter(|(name, saw)| {
+                    let another = match saw {
+                        Some(saw) => !own.iter().any(|p| saw.contains_key(&p.partition)),
+                        None => founded.as_ref().is_some_and(|at| name < at),
+                    };
+                    another || found.iter().any(|w| w.withdraws(name, saw.as_ref()))
+                })
                 .map(|(name, _)| name)
                 .collect(),
         ))
@@ -500,6 +509,25 @@ impl Withdrawn {
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.0.iter().map(String::as_str)
     }
+}
+
+/// When the tenant with the partitions `own` was founded, as a dump name, which sorts as its
+/// instant does.
+async fn founded<C: scatter_log_postgres::PgClient>(
+    client: &C,
+    own: &[scatter_log_postgres::registry::Registered],
+) -> Result<Option<String>, String> {
+    let Some(config) = own.iter().find(|p| p.name == "config") else {
+        return Ok(None);
+    };
+    let times = scatter_log_postgres::reads::times_at(client, config.partition, &[0])
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(times.get(&0).map(|t| {
+        let at = triplespace_projections::feed::iso8601(*t);
+        let to_the_second: String = at.chars().take(19).filter(|c| !"-:".contains(*c)).collect();
+        format!("{to_the_second}Z")
+    }))
 }
 
 /// What a dump's snapshot saw of the log, by partition (`Manifest::seen`).

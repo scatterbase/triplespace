@@ -7,7 +7,8 @@
 //! read by both: a page and its subpages (`as_enclosing`), a subject and its talk page
 //! (`as_talk`), a user whose name is hidden and their pages (`as_users_page`), a deleted
 //! home and its threads ([`home_stands!`](crate::home_stands)), a set and its members
-//! ([`Partitions::members_of`]), an entity and every graph that holds it ([`Held`]).
+//! ([`Partitions::members_of`]), an entity and every graph that holds it ([`Held`]), and
+//! a page an erasure took whole and what it was under ([`crate::gone`]).
 //! [`Viewer`] holds the two for one request.
 //!
 //! - [`page_chain`]: a page, the pages it is a subpage of, its sets, its namespace, the
@@ -45,9 +46,13 @@ use scatter_log_postgres::PgClient;
 use serde_json::Value;
 
 use crate::common::Partitions;
+use crate::gone::{self, Stood};
 use crate::threads::TARGET_PAGE;
 
 const NS_THREAD_I64: i64 = scatter_threads::NS_THREAD as i64;
+
+/// The `Thread` namespace, 214.
+pub(crate) const NS_THREAD: i32 = scatter_threads::NS_THREAD;
 
 fn sql(e: &tokio_postgres::Error) -> String {
     crate::common::describe(e)
@@ -713,6 +718,10 @@ pub fn entity_namespace(id: &str) -> Option<i32> {
 /// none (the audit of 2026-12-08, R20 and §5). Made only here: from the entity as read
 /// ([`Held::of`]), from the tables ([`Held::read`]), or for a record of one graph that is
 /// decided by itself ([`Held::record`]).
+///
+/// A graph an erasure took the whole entity from holds it still, and an entity that is gone
+/// is of the type it was ([`Former`]): what is left of it must not show because the graph
+/// that was restricted has let it go (0126 A83).
 /// It is kept with an entity's composition in L1 (`e:`; 03 §12.1), which is what
 /// deriving `serde` is for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -726,12 +735,14 @@ impl Held {
     /// graphs.
     #[must_use]
     pub fn of(current: &crate::read::Current) -> Self {
+        let read = current.resolved.entity.entity_type.name().to_string();
         Self {
-            entity_type: Some(current.resolved.entity.entity_type.name().to_string()),
+            entity_type: current.former.or_type(Some(read)),
             graphs: current
                 .contributions
                 .iter()
                 .map(|c| c.graph.clone())
+                .chain(current.former.graphs.iter().cloned())
                 .collect(),
         }
     }
@@ -762,38 +773,55 @@ impl Held {
         Self::of_records(client, tenant, id, &[id.to_string()]).await
     }
 
-    /// The type of `id` and the graphs that hold a record of any of `ids`.
+    /// The type of `id` and the graphs that hold a record of any of `ids`, or held one
+    /// until an erasure took it whole.
     async fn of_records<C: PgClient>(
         client: &C,
         tenant: &str,
         id: &str,
         ids: &[String],
     ) -> Result<Self, String> {
-        let rows = client
-            .query(
-                "SELECT s.graph,
-                        (SELECT e.type FROM view.entity e
-                         WHERE e.tenant IN ($1, '') AND e.id = $3
-                         ORDER BY e.tenant DESC LIMIT 1)
-                 FROM view.entity_source s
-                 WHERE s.tenant IN ($1, '') AND s.entity_id = ANY($2)",
+        let row = client
+            .query_one(
+                &format!(
+                    "SELECT (SELECT e.type FROM view.entity e
+                             WHERE e.tenant IN ($1, '') AND e.id = $3
+                             ORDER BY e.tenant DESC LIMIT 1),
+                            ARRAY(SELECT s.graph FROM view.entity_source s
+                                  WHERE s.tenant IN ($1, '') AND s.entity_id = ANY($2)),
+                            ({}), ({})",
+                    former_type("$3", "$1"),
+                    taken_from("ANY($2)", "$1"),
+                ),
                 &[&tenant, &ids, &id],
             )
             .await
             .map_err(|e| sql(&e))?;
+        let former = Former {
+            entity_type: row.get(2),
+            graphs: row.get(3),
+        };
         Ok(Self {
-            entity_type: rows.first().and_then(|r| r.get(1)),
-            graphs: rows.iter().map(|r| r.get(0)).collect(),
+            entity_type: former.or_type(row.get(0)),
+            graphs: row
+                .get::<_, Vec<String>>(1)
+                .into_iter()
+                .chain(former.graphs)
+                .collect(),
         })
     }
 
-    /// How an entity is held, as a statement that read it found: its `view.entity.type`
-    /// and every `view.entity_source.graph` of its ID.
+    /// How an entity is held, as a statement that read it found: its `view.entity.type`,
+    /// every `view.entity_source.graph` of its ID, and what it was ([`Former`]).
     #[must_use]
-    pub fn stored(entity_type: Option<String>, graphs: impl IntoIterator<Item = String>) -> Self {
+    pub fn stored(
+        entity_type: Option<String>,
+        graphs: impl IntoIterator<Item = String>,
+        former: Former,
+    ) -> Self {
         Self {
-            entity_type,
-            graphs: graphs.into_iter().collect(),
+            entity_type: former.or_type(entity_type),
+            graphs: graphs.into_iter().chain(former.graphs).collect(),
         }
     }
 
@@ -837,9 +865,84 @@ impl Held {
     }
 }
 
+/// What an entity was before an erasure took it whole ([`crate::gone`]): its type, and the
+/// graph the erasure took it from, a mirror or a source after a takedown (01 §5.4).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Former {
+    /// The type its `erase` record names.
+    pub entity_type: Option<String>,
+    /// The graphs it was taken from.
+    pub graphs: Vec<String>,
+}
+
+impl Former {
+    /// What the entity `id` was, with the graphs that any of `ids`, the members of its
+    /// cluster, was taken from.
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn read<C: PgClient>(
+        client: &C,
+        tenant: &str,
+        id: &str,
+        ids: &[String],
+    ) -> Result<Self, String> {
+        let row = client
+            .query_one(
+                &format!(
+                    "SELECT ({}), ({})",
+                    former_type("$2", "$1"),
+                    taken_from("ANY($3)", "$1")
+                ),
+                &[&tenant, &id, &ids],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+        Ok(Self {
+            entity_type: row.get(0),
+            graphs: row.get(1),
+        })
+    }
+
+    /// The entity's type, of which `stored` is what its row says: the type it was where
+    /// that is none the registry has. What is left of a source's item that was taken down
+    /// reads as of a type named like the source.
+    fn or_type(&self, stored: Option<String>) -> Option<String> {
+        match stored {
+            Some(t) if type_namespace(&t).is_some() => Some(t),
+            other => self.entity_type.clone().or(other),
+        }
+    }
+}
+
+/// The SQL of [`Former::entity_type`], a scalar, for the ID and tenant expressions.
+#[must_use]
+pub fn former_type(id: &str, tenant: &str) -> String {
+    format!(
+        "SELECT g.entity_type FROM view.gone g
+         WHERE g.tenant IN ({tenant}, '') AND g.kind = {} AND g.id = {id}
+           AND g.entity_type IS NOT NULL
+         ORDER BY g.tenant DESC LIMIT 1",
+        crate::common::target_kind::ENTITY
+    )
+}
+
+/// The SQL of [`Former::graphs`], an array, for the ID expression (or `ANY(ids)`) and the
+/// tenant expression.
+#[must_use]
+pub fn taken_from(id: &str, tenant: &str) -> String {
+    format!(
+        "ARRAY(SELECT unnest(taken_g.graphs) FROM view.gone taken_g
+               WHERE taken_g.tenant IN ({tenant}, '') AND taken_g.kind = {}
+                 AND taken_g.id = {id})",
+        crate::common::target_kind::ENTITY
+    )
+}
+
 /// The SQL that is true of an entity, named by the ID expression `id` on the tenant
 /// expression `tenant`, that one of the graphs of the array parameter `graphs` holds a
-/// record of: the form [`Hidden::graph_list`] takes in a list, where a row is left out
+/// record of, or held one until an erasure took it whole: the form [`Hidden::graph_list`] takes in a list, where a row is left out
 /// when any graph that holds it is restricted, as its chain reads ([`Held`]). It reads the
 /// entity's own records ([`Held::own`]), not those of the other members of a cluster it
 /// is in, which [`Held::read`] adds. The two differ for one case alone: a member in a
@@ -849,9 +952,38 @@ impl Held {
 #[must_use]
 pub fn held_in(id: &str, tenant: &str, graphs: &str) -> String {
     format!(
-        "EXISTS (SELECT 1 FROM view.entity_source held_s
-                 WHERE held_s.entity_id = {id} AND held_s.tenant IN ({tenant}, '')
-                   AND held_s.graph = ANY({graphs}))"
+        "(EXISTS (SELECT 1 FROM view.entity_source held_s
+                  WHERE held_s.entity_id = {id} AND held_s.tenant IN ({tenant}, '')
+                    AND held_s.graph = ANY({graphs}))
+          OR {} && {graphs})",
+        taken_from(id, tenant)
+    )
+}
+
+/// The SQL that is true of an entity, by an ID expression on a tenant expression, that is
+/// of one of the types of the array parameter `types` ([`Hidden::entity_types`]): by its
+/// row, by what it was ([`Former`]), and for an ID nothing holds by its letters, as
+/// [`Held::namespace`] has it.
+#[must_use]
+pub fn of_type(id: &str, tenant: &str, types: &str) -> String {
+    format!(
+        "(EXISTS (SELECT 1 FROM view.entity x WHERE x.tenant IN ({tenant}, '')
+                  AND x.id = {id} AND x.type = ANY({types}))
+          OR ({former}) = ANY({types})
+          OR (({former}) IS NULL AND {spelled} = ANY({types})
+              AND NOT EXISTS (SELECT 1 FROM view.entity x
+                              WHERE x.tenant IN ({tenant}, '') AND x.id = {id})))",
+        former = former_type(id, tenant),
+        spelled = spelled_type(id)
+    )
+}
+
+/// The SQL of [`entity_namespace`], as the entity type whose namespace it is.
+fn spelled_type(id: &str) -> String {
+    format!(
+        "CASE WHEN {id} LIKE '%:%' THEN split_part({id}, ':', 1)
+              ELSE CASE substring(split_part({id}, '-', 1) FROM '([^0-9])[0-9]*$')
+                     WHEN 'P' THEN 'property' WHEN 'L' THEN 'lexeme' ELSE 'item' END END"
     )
 }
 
@@ -898,6 +1030,7 @@ async fn index<C: Partitions>(
     // the threads homed on them are removed (09 §6.3).
     let mut pages: BTreeMap<u64, ReadKind> = BTreeMap::new();
     let mut user_pages: BTreeSet<u64> = BTreeSet::new();
+    let mut gone: BTreeMap<u64, ReadKind> = BTreeMap::new();
     let note = |pages: &mut BTreeMap<u64, ReadKind>, page: u64, kind: ReadKind| {
         let e = pages.entry(page).or_insert(kind);
         if kind == ReadKind::Confidential {
@@ -986,6 +1119,38 @@ async fn index<C: Partitions>(
             }
         }
     }
+    // A page that is gone is hidden by what hides the pages it was under, whose talk page
+    // it was or whose page it was ([`gone_chain`]).
+    let refusing: Vec<i64> = ids_of(pages.keys());
+    for (page, stood) in gone::under(client, tenant, &refusing, &ids_of(&talk_of), &actors).await? {
+        let by_user = if stood.is_thread() {
+            ReadKind::Moderation
+        } else {
+            ReadKind::Confidential
+        };
+        // A talk page that is gone encloses its subpages still, with its subject's
+        // restriction too, as one that stands does ([`talk_pages`]). What else hides it
+        // hides them without it.
+        let by_subject = !stood.subjects.is_disjoint(&talk_of);
+        if by_subject {
+            note(&mut pages, page, ReadKind::Confidential);
+        }
+        let kinds = stood
+            .pages
+            .iter()
+            .chain(&stood.home)
+            .filter_map(|p| pages.get(p).copied())
+            .chain(by_subject.then_some(ReadKind::Confidential))
+            .chain(
+                actors
+                    .iter()
+                    .any(|a| stood.actors.contains(a))
+                    .then_some(by_user),
+            );
+        for kind in kinds.collect::<Vec<_>>() {
+            note(&mut gone, page, kind);
+        }
+    }
     for p in talk_pages(client, tenant, &talk_of).await? {
         note(&mut pages, p, ReadKind::Confidential);
     }
@@ -1003,6 +1168,9 @@ async fn index<C: Partitions>(
                 note(&mut pages, sub, kind);
             }
         }
+        for (page, kind) in &gone {
+            note(&mut pages, *page, *kind);
+        }
         // A thread is enclosed by its home talk page or board (09 §4.4): hidden with a
         // hidden home, and removed with a home that a set's moderation restriction
         // removes or that is a hidden user's, as with a thread for a hidden user
@@ -1016,10 +1184,15 @@ async fn index<C: Partitions>(
         if !(homes.is_empty() && nss.is_empty() && actors.is_empty()) {
             let threads = client
                 .query(
-                    "SELECT t.page_id, t.talk_page_id, p.ns FROM view.thread t
+                    "SELECT t.page_id, t.talk_page_id,
+                            CASE WHEN p.ns IS NULL THEN coalesce(g.namespaces, '{}')
+                                 ELSE ARRAY[p.ns] END
+                     FROM view.thread t
                      LEFT JOIN view.page p ON p.tenant = t.tenant AND p.page_id = t.talk_page_id
+                     LEFT JOIN view.gone g ON p.page_id IS NULL AND g.tenant = t.tenant
+                       AND g.kind = $6 AND g.id = t.talk_page_id::text
                      WHERE t.tenant = $1
-                       AND (t.talk_page_id = ANY($2) OR p.ns = ANY($3)
+                       AND (t.talk_page_id = ANY($2) OR p.ns = ANY($3) OR g.namespaces && $3
                             OR (t.target_kind = $4 AND t.target_id = ANY($5)))",
                     &[
                         &tenant,
@@ -1027,6 +1200,7 @@ async fn index<C: Partitions>(
                         &nss,
                         &crate::threads::TARGET_ACTOR,
                         &actors,
+                        &crate::common::target_kind::PAGE,
                     ],
                 )
                 .await
@@ -1040,14 +1214,15 @@ async fn index<C: Partitions>(
                     .get::<_, Option<i64>>(1)
                     .and_then(|x| u64::try_from(x).ok());
                 let by_home = home.and_then(|x| pages.get(&x).copied());
-                let by_ns = r.get::<_, Option<i32>>(2).and_then(|ns| {
-                    kind_of(&[(
-                        h.namespaces.contains(&ns),
-                        h.removed.namespaces.contains(&ns),
-                    )])
-                });
+                let by_ns = |ns: &i32| {
+                    kind_of(&[(h.namespaces.contains(ns), h.removed.namespaces.contains(ns))])
+                };
+                // A board's own, or those of one that is gone.
+                let nss: Vec<i32> = r.get(2);
                 let kind = if by_home == Some(ReadKind::Confidential)
-                    || by_ns == Some(ReadKind::Confidential)
+                    || nss
+                        .iter()
+                        .any(|ns| by_ns(ns) == Some(ReadKind::Confidential))
                 {
                     ReadKind::Confidential
                 } else {
@@ -1296,6 +1471,14 @@ fn principal_key(who: &Effective) -> String {
     )
 }
 
+/// Page IDs as the database has them.
+fn ids_of<'a>(pages: impl IntoIterator<Item = &'a u64>) -> Vec<i64> {
+    pages
+        .into_iter()
+        .filter_map(|p| i64::try_from(*p).ok())
+        .collect()
+}
+
 /// Notes a set as refusing with `kind`, a confidential refusal before a moderation one.
 fn note_set(sets: &mut BTreeMap<u64, ReadKind>, id: u64, kind: ReadKind) {
     let e = sets.entry(id).or_insert(kind);
@@ -1363,7 +1546,9 @@ async fn talk_pages<C: PgClient>(
 /// The subpages of each of these pages, as (root, subpage), where the root's namespace
 /// has subpages. The subpages of a root are a range of the byte-order title index
 /// (migration 0020): `Root/` up to the character after `/`, one index scan per root,
-/// rather than a prefix test against every page.
+/// rather than a prefix test against every page. A root that is gone has no title, and
+/// encloses the pages that were its subpages then ([`Stood::encloses`]), each until it is
+/// moved ([`gone::moved_since`]).
 pub(crate) async fn subpages<C: PgClient>(
     client: &C,
     tenant: &str,
@@ -1375,14 +1560,28 @@ pub(crate) async fn subpages<C: PgClient>(
     }
     Ok(client
         .query(
-            "SELECT r.page_id, p.page_id FROM view.page r
-             JOIN view.page p ON p.tenant = r.tenant AND p.ns = r.ns
-              AND p.title COLLATE \"C\" > (r.title || '/') COLLATE \"C\"
-              AND p.title COLLATE \"C\" < (r.title || '0') COLLATE \"C\"
-             WHERE r.tenant = $1 AND r.page_id = ANY($2)
-               AND (r.ns = ANY($3) OR ((r.ns >= 3000 OR r.ns BETWEEN 100 AND 199)
-                    AND r.ns % 2 = 0 AND NOT r.ns = ANY($4)))",
-            &[&tenant, &roots, &subpage_namespaces(), &registry_numbers()],
+            &format!(
+                "SELECT r.page_id, p.page_id FROM view.page r
+                 JOIN view.page p ON p.tenant = r.tenant AND p.ns = r.ns
+                  AND p.title COLLATE \"C\" > (r.title || '/') COLLATE \"C\"
+                  AND p.title COLLATE \"C\" < (r.title || '0') COLLATE \"C\"
+                 WHERE r.tenant = $1 AND r.page_id = ANY($2)
+                   AND (r.ns = ANY($3) OR ((r.ns >= 3000 OR r.ns BETWEEN 100 AND 199)
+                        AND r.ns % 2 = 0 AND NOT r.ns = ANY($4)))
+                 UNION
+                 SELECT g.id::bigint, p.page_id FROM view.gone g
+                 JOIN view.page p ON p.tenant = g.tenant AND p.page_id = ANY(g.encloses)
+                 WHERE g.tenant = $1 AND g.kind = $5 AND g.id = ANY($2::bigint[]::text[])
+                   AND NOT {}",
+                gone::moved_since("p.page_id")
+            ),
+            &[
+                &tenant,
+                &roots,
+                &subpage_namespaces(),
+                &registry_numbers(),
+                &crate::common::target_kind::PAGE,
+            ],
         )
         .await
         .map_err(|e| sql(&e))?
@@ -1548,10 +1747,13 @@ fn ancestor_titles(title: &str) -> Vec<String> {
     out
 }
 
-/// The pages enclosing a title as subpages enclose (09 §4.4), where its namespace has them.
-async fn ancestors<C: PgClient>(
+/// The pages enclosing a title as subpages enclose (09 §4.4), where its namespace has them;
+/// for the title of a page, those among them that are gone and enclosed it, where it has
+/// not been moved since.
+pub(crate) async fn ancestors<C: PgClient>(
     client: &C,
     tenant: &str,
+    page: Option<u64>,
     ns: i32,
     title: &str,
 ) -> Result<Vec<u64>, String> {
@@ -1564,8 +1766,21 @@ async fn ancestors<C: PgClient>(
     }
     Ok(client
         .query(
-            "SELECT page_id FROM view.page WHERE tenant = $1 AND ns = $2 AND title = ANY($3)",
-            &[&tenant, &ns, &titles],
+            &format!(
+                "SELECT page_id FROM view.page WHERE tenant = $1 AND ns = $2 AND title = ANY($3)
+                 UNION
+                 SELECT CASE WHEN g.kind = $4 THEN g.id::bigint END FROM view.gone g
+                 WHERE g.tenant = $1 AND g.kind = $4 AND g.encloses @> ARRAY[$5::bigint]
+                   AND NOT {}",
+                gone::moved_since("$5::bigint")
+            ),
+            &[
+                &tenant,
+                &ns,
+                &titles,
+                &crate::common::target_kind::PAGE,
+                &page.and_then(|p| i64::try_from(p).ok()),
+            ],
         )
         .await
         .map_err(|e| sql(&e))?
@@ -1611,25 +1826,8 @@ async fn users_acls<C: Partitions>(
     title: &str,
     leg: Leg,
 ) -> Result<Vec<Acl>, String> {
-    if ns != 2 && ns != 3 {
-        return Ok(Vec::new());
-    }
-    // The page's root, read as its user's name (0129 §2, A8).
-    let name =
-        scatter_actors::UserName::normalize(title.split_once('/').map_or(title, |(root, _)| root));
-    let targets: Vec<AclTarget> = client
-        .query(
-            "SELECT actor_key FROM view.actor a WHERE tenant = $1 AND name = $2
-               AND (local OR NOT EXISTS (SELECT 1 FROM view.actor o
-                                         WHERE o.tenant = $1 AND o.name = $2 AND o.local))",
-            &[&tenant, &name.as_str()],
-        )
-        .await
-        .map_err(|e| sql(&e))?
-        .iter()
-        .filter_map(|r| scatter_actors::ActorKey::parse(&r.get::<_, String>(0)).ok())
-        .map(AclTarget::Actor)
-        .collect();
+    let users = users_of(client, tenant, ns, title).await?;
+    let targets: Vec<AclTarget> = users.into_iter().map(AclTarget::Actor).collect();
     Ok(current(client, tenant, &targets)
         .await?
         .into_iter()
@@ -1640,24 +1838,61 @@ async fn users_acls<C: Partitions>(
         .collect())
 }
 
-/// The subject pages these pages are the talk pages of (`view.talk_page`), by talk page.
-async fn subjects_of<C: PgClient>(
+/// The users whose page a title is: in the User and User talk namespaces, the accounts
+/// with the name before its first `/` ([`users_acls`]).
+pub(crate) async fn users_of<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    ns: i32,
+    title: &str,
+) -> Result<Vec<scatter_actors::ActorKey>, String> {
+    if ns != 2 && ns != 3 {
+        return Ok(Vec::new());
+    }
+    // The page's root, read as its user's name (0129 §2, A8).
+    let name =
+        scatter_actors::UserName::normalize(title.split_once('/').map_or(title, |(root, _)| root));
+    Ok(client
+        .query(
+            "SELECT actor_key FROM view.actor a WHERE tenant = $1 AND name = $2
+               AND (local OR NOT EXISTS (SELECT 1 FROM view.actor o
+                                         WHERE o.tenant = $1 AND o.name = $2 AND o.local))",
+            &[&tenant, &name.as_str()],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .iter()
+        .filter_map(|r| scatter_actors::ActorKey::parse(&r.get::<_, String>(0)).ok())
+        .collect())
+}
+
+/// The subject pages these pages are the talk pages of (`view.talk_page`), by talk page; and
+/// those whose restriction reached a talk page that is gone ([`Stood::subjects`]).
+pub(crate) async fn subjects_of<C: PgClient>(
     client: &C,
     tenant: &str,
     pages: &[u64],
-) -> Result<BTreeMap<u64, u64>, String> {
+) -> Result<BTreeSet<(u64, u64)>, String> {
     let ids: Vec<i64> = pages
         .iter()
         .filter_map(|p| i64::try_from(*p).ok())
         .collect();
     if ids.is_empty() {
-        return Ok(BTreeMap::new());
+        return Ok(BTreeSet::new());
     }
     Ok(client
         .query(
             "SELECT page_id, target_id FROM view.talk_page
-             WHERE tenant = $1 AND page_id = ANY($2) AND target_kind = $3",
-            &[&tenant, &ids, &TARGET_PAGE],
+             WHERE tenant = $1 AND page_id = ANY($2) AND target_kind = $3
+             UNION ALL
+             SELECT g.id::bigint, s::text FROM view.gone g, unnest(g.subjects) s
+             WHERE g.tenant = $1 AND g.kind = $4 AND g.id = ANY($2::bigint[]::text[])",
+            &[
+                &tenant,
+                &ids,
+                &TARGET_PAGE,
+                &crate::common::target_kind::PAGE,
+            ],
         )
         .await
         .map_err(|e| sql(&e))?
@@ -1688,7 +1923,7 @@ async fn enclosing<C: Partitions>(
     title: &str,
     leg: Leg,
 ) -> Result<Vec<Acl>, String> {
-    let parents = ancestors(client, tenant, ns, title).await?;
+    let parents = ancestors(client, tenant, page, ns, title).await?;
     let mut members: Vec<u64> = page.into_iter().collect();
     members.extend(&parents);
     let sets = sets_of(client, tenant, &members).await?;
@@ -1780,8 +2015,16 @@ async fn chain_of_page<C: Partitions>(
     leg: Leg,
 ) -> Result<Vec<Acl>, String> {
     let mut targets = vec![AclTarget::Page(page_id)];
-    if let Some((ns, _)) = &row {
-        targets.push(AclTarget::Namespace(i64::from(*ns)));
+    let stood = match &row {
+        Some((ns, _)) => {
+            targets.push(AclTarget::Namespace(i64::from(*ns)));
+            None
+        }
+        None => gone::page_of(client, tenant, page_id).await?,
+    };
+    if let Some(stood) = &stood {
+        let nss = stood.namespaces.iter().copied().map(i64::from);
+        targets.extend(nss.map(AclTarget::Namespace));
     }
     targets.push(AclTarget::Graph("pages".into()));
     targets.push(AclTarget::Tenant(tenant.to_string()));
@@ -1789,6 +2032,8 @@ async fn chain_of_page<C: Partitions>(
     // Its ancestors, its sets, its subject and its user (09 §4.4).
     if let Some((ns, title)) = &row {
         chain.extend(enclosing(client, tenant, Some(page_id), *ns, title, leg).await?);
+    } else if let Some(stood) = &stood {
+        chain.extend(gone_chain(client, tenant, page_id, stood, leg).await?);
     } else {
         let sets: Vec<AclTarget> = sets_of(client, tenant, &[page_id])
             .await?
@@ -1797,7 +2042,7 @@ async fn chain_of_page<C: Partitions>(
             .collect();
         chain.extend(current(client, tenant, &sets).await?);
         // A talk page goes with its subject when the subject's restriction said so.
-        for subject in subjects_of(client, tenant, &[page_id]).await?.into_values() {
+        for (_, subject) in subjects_of(client, tenant, &[page_id]).await? {
             chain.extend(
                 current(client, tenant, &[AclTarget::Page(subject)])
                     .await?
@@ -1806,6 +2051,50 @@ async fn chain_of_page<C: Partitions>(
             );
         }
     }
+    Ok(chain)
+}
+
+/// What encloses a page that is gone beyond its own ACL, its namespaces, the `pages` graph
+/// and the tenant: what [`enclosing`] and [`thread_chain`] find for one that stands, for
+/// the pages and users its `erase` record names ([`Stood`]; 0126 A83). A thread's home
+/// bears on it with its own ACL, as on one that stands; each other page as a page
+/// encloses a subpage; each subject where its restriction took the talk page; and a user
+/// as on their page, or as on a thread of their talk page.
+async fn gone_chain<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    page: u64,
+    stood: &Stood,
+    leg: Leg,
+) -> Result<Vec<Acl>, String> {
+    let mut members = vec![page];
+    members.extend(stood.home.iter().chain(&stood.pages));
+    let sets = sets_of(client, tenant, &members).await?;
+    let named = subjects_of(client, tenant, &[page]).await?;
+    let subjects: BTreeSet<u64> = named.into_iter().map(|(_, s)| s).collect();
+    let actors = stood
+        .actors
+        .iter()
+        .filter_map(|a| scatter_actors::ActorKey::parse(a).ok());
+    let mut targets: Vec<AclTarget> = Vec::new();
+    targets.extend(sets.into_iter().map(AclTarget::Set));
+    targets.extend(actors.map(AclTarget::Actor));
+    targets.extend(stood.home.map(AclTarget::Page));
+    let mut chain: Vec<Acl> = current(client, tenant, &targets)
+        .await?
+        .into_iter()
+        .filter_map(|a| match a.target {
+            AclTarget::Actor(_) if leg == Leg::Own && !stood.is_thread() => as_users_page(&a),
+            _ => Some(a),
+        })
+        .collect();
+    let of = |pages: &BTreeSet<u64>| -> Vec<AclTarget> {
+        pages.iter().copied().map(AclTarget::Page).collect()
+    };
+    let above = current(client, tenant, &of(&stood.pages)).await?;
+    chain.extend(above.into_iter().filter_map(as_enclosing));
+    let taken = current(client, tenant, &of(&subjects)).await?;
+    chain.extend(taken.into_iter().filter_map(as_talk));
     Ok(chain)
 }
 
@@ -1820,7 +2109,7 @@ pub async fn title_scope<C: Partitions>(
     page: Option<u64>,
 ) -> Result<Vec<AclTarget>, String> {
     let mut members: Vec<u64> = page.into_iter().collect();
-    members.extend(ancestors(client, tenant, ns, title).await?);
+    members.extend(ancestors(client, tenant, page, ns, title).await?);
     let mut out = vec![AclTarget::Namespace(i64::from(ns))];
     out.extend(
         sets_of(client, tenant, &members)

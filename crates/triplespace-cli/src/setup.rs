@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use triplespace_api_ingest::address::{Earlier, same_host};
 
 use crate::common::{connect, farm_of};
 use crate::instance;
@@ -103,15 +104,19 @@ pub fn normalize_base(answer: &str) -> Result<String> {
 pub struct Taken {
     /// Tenant slugs and the farm slug.
     pub slugs: Vec<String>,
-    /// Hosts of tenants, the farm base and the auth base, each with why it is taken.
+    /// The bases of tenants, the farm base and the auth base, each with why its host is taken.
     pub hosts: Vec<(String, String)>,
 }
 
 impl Taken {
     fn host(&mut self, base: &str, what: String) {
-        if let Some(h) = host_of(base) {
-            self.hosts.push((h, what));
-        }
+        self.hosts.push((base.to_string(), what));
+    }
+
+    /// Why the host of `base` is taken, if it is (08 §1.1).
+    fn why(&self, base: &str) -> Option<&str> {
+        let taken = self.hosts.iter().find(|(taken, _)| same_host(taken, base));
+        taken.map(|(_, what)| what.as_str())
     }
 }
 
@@ -170,7 +175,7 @@ pub fn ask_tenant(p: &mut dyn Prompt, taken: &Taken, primary: bool) -> Result<Te
     let base = ask(p, "Base URL", None, |a| {
         let base = normalize_base(a)?;
         let host = host_of(&base).context("base host")?;
-        if let Some((_, what)) = taken.hosts.iter().find(|(h, _)| *h == host) {
+        if let Some(what) = taken.why(&base) {
             bail!("`{host}` is already {what}");
         }
         Ok(base)
@@ -397,13 +402,15 @@ pub fn instance_command(a: &InstanceAnswers, key_file: &Path) -> String {
     command_line("triplespace instance create", &flags)
 }
 
-/// The `tenant create` command the answers amount to.
+/// The `tenant create` command the answers amount to, `new_use` where they declare a new use
+/// of the address.
 #[must_use]
 pub fn tenant_command(
     t: &TenantAnswers,
     key_file: &Path,
     auth_base: &str,
     operator: Option<u64>,
+    new_use: bool,
 ) -> String {
     let mut flags = Vec::new();
     tenant_flags(t, &mut flags);
@@ -411,6 +418,9 @@ pub fn tenant_command(
     flags.extend(["--auth-base".into(), auth_base.to_string()]);
     if let Some(o) = operator {
         flags.extend(["--operator".into(), o.to_string()]);
+    }
+    if new_use {
+        flags.push("--new-use".into());
     }
     command_line("triplespace tenant create", &flags)
 }
@@ -728,7 +738,7 @@ pub async fn tenant_setup(p: &mut dyn Prompt, args: TenantSetup) -> Result<()> {
         let auth = ask(p, "Auth base URL", auth_base.as_deref(), |a| {
             let base = normalize_base(a)?;
             let host = host_of(&base).context("auth host")?;
-            if let Some((_, what)) = taken.hosts.iter().find(|(h, _)| *h == host) {
+            if let Some(what) = taken.why(&base) {
                 bail!("`{host}` is {what}; the auth host is a host of its own");
             }
             Ok(base)
@@ -737,14 +747,40 @@ pub async fn tenant_setup(p: &mut dyn Prompt, args: TenantSetup) -> Result<()> {
         auth_base = Some(auth.clone());
         p.say("");
 
-        let answers = ask_tenant(p, &taken, false)?;
+        let (answers, new_use) = loop {
+            let answers = ask_tenant(p, &taken, false)?;
+            let earlier = Earlier::read(&client, &answers.spec.slug, &answers.spec.base)
+                .await
+                .map_err(anyhow::Error::msg)?;
+            if earlier.is_none() {
+                break (answers, false);
+            }
+            // An address is used once, unless a new use of it is declared (08 §1.1).
+            p.say("");
+            p.say(&format!(
+                "An address is used once, and {}. A new use of it can be declared: the new wiki \
+                 is then another one, whose entities, pages, revisions and accounts are numbered \
+                 from 1 again.",
+                earlier.describe()
+            ));
+            if p.yes("Declare a new use of the address?", false)? {
+                break (answers, true);
+            }
+            p.say("Then the wiki needs another slug or host.");
+            p.say("");
+        };
         p.say("");
         p.say("The new wiki:");
         say_tenant(p, &answers);
+        if new_use {
+            p.say("  new use       declared");
+        }
         p.say(&format!("  auth base     {auth}"));
         p.say("");
         p.say("The same, as a command (with TRIPLESPACE_DATABASE_URL set):");
-        p.say(&tenant_command(&answers, &key_file, &auth, operator));
+        p.say(&tenant_command(
+            &answers, &key_file, &auth, operator, new_use,
+        ));
         p.say("");
         if !p.yes("Create the wiki?", true)? {
             bail!("nothing was created");
@@ -764,6 +800,7 @@ pub async fn tenant_setup(p: &mut dyn Prompt, args: TenantSetup) -> Result<()> {
                 operator,
                 auth_base: Some(auth.clone()),
                 owner_login_of: None,
+                new_use,
             },
             password.as_deref(),
         )
@@ -983,7 +1020,10 @@ mod tests {
     fn a_tenant_is_asked_again_until_each_answer_holds() {
         let taken = Taken {
             slugs: vec!["myfarm".into()],
-            hosts: vec![("taken.example".into(), "the host of `other`".into())],
+            hosts: vec![(
+                "https://taken.example:443".into(),
+                "the host of `other`".into(),
+            )],
         };
         let mut p = Scripted::new([
             "A new",
@@ -992,7 +1032,7 @@ mod tests {
             "myfarm",
             "example",
             "https://example.wiki/w",
-            "taken.example",
+            "http://taken.example:443",
             "example.wiki",
             "Example Wiki",
             "alice",

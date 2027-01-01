@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2027-01-01 (A28)
+- **Updated:** 2027-01-01 (A29)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [Wikibase contract](../api/wikibase-compat.md)
 
@@ -341,3 +341,12 @@ Replaced text: none.
 - **Summary:** A tenant's own site aliases (0026 A21) hold in the stream as they do in a dump, and are applied as its own list of hosts is (A27): what is stored is under the aliases every tenant has, and the title and the language of a page on a host that only the tenant has an alias for are given as its stream is read. Each line is read alone, so that a consumer is told to delete just what it was given. A change of the aliases begins a new epoch of the tenant's stream. Chapter text: 02 §5.5, §6.2.
 
 Replaced text: none.
+
+### A29. An epoch is numbered by the clock
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building what a restore leaves wrong in the numbers that others remember, 2027-01-01; unconfirmed
+- **Change:** amends §3, §6
+- **Summary:** A stream's epoch is the time it began, in microseconds since 1970, or one past the last where the clock is behind that. Epochs counted from 1, so a stream first turned on after a backup, on the original and on the restored database, had epoch 1 on both, and a cursor of the one passed as current on the other, which then sent deltas against a graph its reader did not hold. A tenant erased and made again under its slug began at 1 again as well. The L0 epoch has been numbered this way since 0014 A39. A random number was the other choice: it would do as well, but would say nothing to whoever reads a cursor. An epoch begins in one place, where a fill ends, so turning a stream on, a load, a restriction, a new rendering version and a restore (0103 A25) all follow the rule. An event stream that is open when its epoch ends is ended, or it would send the changes of the next epoch, which may be another tenant's, under the positions of the last. An epoch that stands when a server is upgraded keeps its number, so no reader is told to start over by the upgrade. Chapter text: 02 §6.4; 03 §4.11.
+
+Replaced text: none; 02 §6.4 and 03 §4.11 gain the rule.

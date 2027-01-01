@@ -1701,6 +1701,7 @@ async fn an_erasure_reaches_the_partners_of_what_its_sources_projected_onto() {
             parts: Some(vec!["content".into()]),
             reason: "privacy".into(),
             authority: "ticket:9151".into(),
+            stood: Vec::new(),
         },
         None,
         &actor,

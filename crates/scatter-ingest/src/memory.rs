@@ -23,8 +23,11 @@ use scatter_wikibase_model::statement::SnakKind;
 use scatter_wikibase_model::value::{DataType, DataValue};
 
 use crate::IngestError;
+use crate::adopt::PAYLOAD_ACTOR;
 use crate::job::PAYLOAD_LOGEVENT;
-use crate::store::{Cursor, IngestStore, PageHolder, Sequence};
+use crate::store::{
+    Cursor, EarlierAdoption, IngestStore, Numbered, PageHolder, RevisionAt, Sequence, Span,
+};
 use crate::write::{PAYLOAD_CHANGESET, PAYLOAD_KEYED_SURROGATE};
 use scatter_wikibase_ids::TriplespaceId as _;
 
@@ -85,8 +88,8 @@ pub struct State {
     pub clusters: Vec<(String, Vec<String>)>,
     /// `(tenant, property)` → data type.
     pub datatypes: BTreeMap<(String, String), DataType>,
-    /// `(tenant, source)` of adoption jobs started.
-    pub adoptions: Vec<(String, String)>,
+    /// The adoption jobs started, by tenant.
+    pub adoptions: Vec<(String, EarlierAdoption)>,
     /// `(tenant, job ID)` → `(source, graph)` of the jobs started and not yet closed.
     pub running: BTreeMap<(String, u64), (String, String, bool)>,
     /// Rows test projections write: `(table, key)` → value.
@@ -219,7 +222,7 @@ fn index_keyed_owner(state: &mut State, graph: &str, id: &EntityId, op: &Operati
 /// Which jobs are running (a `job/start` opens one, any other job event but its rejected
 /// lines closes it), and
 /// the sources of adoption jobs.
-fn index_job(state: &mut State, partition: &Partition, content: &Value) {
+fn index_job(state: &mut State, partition: &Partition, content: &Value, appended_at: u64) {
     if content.get("type").is_some_and(|t| t.text_eq("job"))
         && let Some(action) = content.get("action").and_then(Value::as_text)
         && let Some(id) = content
@@ -254,9 +257,23 @@ fn index_job(state: &mut State, partition: &Partition, content: &Value) {
         && params.get("mode").is_some_and(|m| m.text_eq("adopt"))
         && let Some(source) = params.get("source").and_then(Value::as_text)
     {
-        state
-            .adoptions
-            .push((partition.tenant.clone(), source.to_string()));
+        state.adoptions.push((
+            partition.tenant.clone(),
+            EarlierAdoption {
+                job_id: content
+                    .get("target")
+                    .and_then(|t| t.get("id"))
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default(),
+                source: source.to_string(),
+                started: appended_at,
+                floors: params
+                    .get("args")
+                    .and_then(|a| a.get("floors"))
+                    .and_then(|f| f.to_json().ok())
+                    .and_then(|f| serde_json::from_value(f).ok()),
+            },
+        ));
     }
 }
 
@@ -349,7 +366,7 @@ fn index(state: &mut State, partition: &Partition, record: &Record) -> Result<()
             state.surrogates.insert((t.to_string(), k.to_string()), n);
         }
         PAYLOAD_LOGEVENT => {
-            index_job(state, partition, &content);
+            index_job(state, partition, &content, h.appended_at);
         }
         _ => {}
     }
@@ -955,17 +972,128 @@ impl IngestStore for MemoryIngest {
         Ok(true)
     }
 
-    async fn adoption_sources(
+    async fn adoptions(
         &self,
         cx: &mut MemoryCx,
         tenant: &str,
-    ) -> Result<Vec<String>, IngestError> {
+    ) -> Result<Vec<EarlierAdoption>, IngestError> {
         Ok(cx
             .state
             .adoptions
             .iter()
             .filter(|(t, _)| t == tenant)
-            .map(|(_, s)| s.clone())
+            .map(|(_, a)| a.clone())
+            .collect())
+    }
+
+    async fn named_accounts(
+        &self,
+        cx: &mut MemoryCx,
+        tenant: &str,
+        keys: &[String],
+        names: &[String],
+    ) -> Result<Vec<(String, String)>, IngestError> {
+        let mut newest = BTreeMap::new();
+        for p in cx.state.partitions.values() {
+            if p.tenant == tenant && p.graph == "actors" {
+                for r in p.live() {
+                    let h = r.header();
+                    if h.payload_type == PAYLOAD_ACTOR
+                        && let Some(key) = &h.key
+                    {
+                        newest.insert(key.clone(), r);
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for (key, record) in newest {
+            let Some(content) = record.body().content().value().map_err(store)? else {
+                continue;
+            };
+            let Some(name) = content.get("name").and_then(Value::as_text) else {
+                continue;
+            };
+            let vanished = content.get("status").is_some_and(|s| s.text_eq("vanished"));
+            if names.iter().any(|n| n == name) || (!vanished && keys.contains(&key)) {
+                out.push((key, name.to_owned()));
+            }
+        }
+        Ok(out)
+    }
+
+    async fn numbered(
+        &self,
+        cx: &mut MemoryCx,
+        partition: u64,
+        from: u64,
+        pages: Span,
+        revisions: Span,
+    ) -> Result<Vec<Numbered>, IngestError> {
+        let p = cx
+            .state
+            .partitions
+            .get(&partition)
+            .ok_or_else(|| store(format!("no partition {partition:#x}")))?;
+        Ok(p.live()
+            .map(Record::header)
+            .filter(|h| {
+                h.offset >= from
+                    && (h.page_id.is_some_and(|n| pages.holds(n))
+                        || h.revid.is_some_and(|n| revisions.holds(n)))
+            })
+            .map(|h| Numbered {
+                offset: h.offset,
+                page_id: h.page_id,
+                revid: h.revid,
+            })
+            .collect())
+    }
+
+    async fn revisions_at(
+        &self,
+        cx: &mut MemoryCx,
+        tenant: &str,
+        revids: &[u64],
+    ) -> Result<BTreeMap<u64, RevisionAt>, IngestError> {
+        let wanted: BTreeSet<u64> = revids.iter().copied().collect();
+        let mut out = BTreeMap::new();
+        for (id, p) in &cx.state.partitions {
+            if p.tenant != tenant || !matches!(p.graph.as_str(), "local" | "pages") {
+                continue;
+            }
+            for h in p.live().map(Record::header) {
+                if let (Some(revid), Some(key)) = (h.revid, &h.key)
+                    && wanted.contains(&revid)
+                {
+                    out.insert(
+                        revid,
+                        RevisionAt {
+                            partition: *id,
+                            key: key.clone(),
+                            offset: h.offset,
+                        },
+                    );
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    async fn records_of_key(
+        &self,
+        cx: &mut MemoryCx,
+        partition: u64,
+        key: &str,
+    ) -> Result<Vec<Record>, IngestError> {
+        let p = cx
+            .state
+            .partitions
+            .get(&partition)
+            .ok_or_else(|| store(format!("no partition {partition:#x}")))?;
+        Ok(p.live()
+            .filter(|r| r.header().key.as_deref() == Some(key))
+            .cloned()
             .collect())
     }
 

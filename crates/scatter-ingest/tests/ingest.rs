@@ -8,8 +8,8 @@ use scatter_ingest::adopt::{
 use scatter_ingest::memory::{MemoryCx, MemoryIngest};
 use scatter_ingest::{
     Attestation, BlockEntry, BlockPayload, IngestError, IngestStore, PageHolder, RawRecord,
-    Request, Sequence, SyncItem, run_batch, run_batch_in, run_sync, write_many, write_operation,
-    write_raw,
+    Request, Sequence, SourceIds, SyncItem, run_batch, run_batch_in, run_sync, write_many,
+    write_operation, write_raw,
 };
 use scatter_log::body::Body;
 use scatter_log::cbor::Value;
@@ -1023,6 +1023,96 @@ fn a_bulk_line_with_a_denied_host_is_rejected() {
     });
 }
 
+// 0009 A20; 04 §2.1: an ID that no entity can have is refused, and not numbered: by the write
+// itself, as a problem and no error of the store's; and as the problem of its line in a batch,
+// which a streamed one goes on after and an atomic one fails by.
+#[test]
+fn an_id_that_no_entity_can_have_is_written_by_nothing() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let request = Request::new(TENANT, Attestation::by("librarybase:2"), NOW);
+        for (id, says) in [
+            ("doi:10.1000/xyz", "`doi` is a resolver"),
+            (
+                "isbn:9780306406157",
+                "it is the ID of no keyed type and of no entity source",
+            ),
+        ] {
+            let add = op(json!({"op": "add", "id": id, "labels": {"en": "x"}}));
+            let mut cx = store.begin().await.unwrap();
+            let err = write_operation(&store, &pipeline, &mut cx, &request, &add, registry())
+                .await
+                .unwrap_err();
+            store.rollback(cx).await.unwrap();
+            let IngestError::Invalid(problems) = &err else {
+                panic!("{id}: {err}");
+            };
+            assert_eq!(problems.len(), 1);
+            assert!(err.to_string().contains(says), "{err}");
+        }
+        assert!(store.records(LOCAL).is_empty());
+        assert!(store.records(INSTANCE_LOG).is_empty(), "nothing numbered");
+
+        let lines = [
+            r#"{"op":"add","id":"domain:example.org","labels":{"en":"Example"}}"#,
+            r#"{"op":"add","id":"doi:10.1000/xyz","labels":{"en":"x"}}"#,
+            r#"{"op":"same-as","ids":["Q5","isbn:9780306406157"]}"#,
+            r#"{"op":"add","id":"domain:example.net","labels":{"en":"Example"}}"#,
+        ];
+        let run = async |atomic: bool| {
+            let (store, pipeline) = setup();
+            let text = format!(
+                "{{\"job\":{{\"source\":\"b\",\"graph\":\"local\",\"atomic\":{atomic}}}}}\n{}\n",
+                lines.join("\n")
+            );
+            let out = run_batch(
+                &store,
+                &pipeline,
+                TENANT,
+                Attestation::by("librarybase:2"),
+                &text,
+                &ProviderOrder::default(),
+                registry(),
+                NOW,
+            )
+            .await;
+            let keys: Vec<String> = store
+                .records(LOCAL)
+                .iter()
+                .filter_map(|r| r.header().key.clone())
+                .collect();
+            (out, keys)
+        };
+        let (out, keys) = run(false).await;
+        let out = out.unwrap();
+        assert_eq!(keys, ["domain#1", "domain#2"], "the other lines land");
+        let rejects: Vec<(usize, &str)> = out
+            .rejects
+            .iter()
+            .map(|r| (r.line, r.reason.as_str()))
+            .collect();
+        assert_eq!(rejects.len(), 2, "{rejects:?}");
+        assert_eq!(rejects[0].0, 3);
+        assert!(
+            rejects[0].1.contains("look up `DOI:10.1000/xyz`"),
+            "{rejects:?}"
+        );
+        assert_eq!(rejects[1].0, 4);
+        assert!(
+            rejects[1]
+                .1
+                .contains("`isbn:9780306406157` is not an entity ID")
+        );
+        let (out, keys) = run(true).await;
+        let err = out.unwrap_err().to_string();
+        assert!(
+            err.contains("line 3: `doi:10.1000/xyz` is not an entity ID"),
+            "{err}"
+        );
+        assert!(keys.is_empty(), "{keys:?}");
+    });
+}
+
 #[test]
 fn an_atomic_batch_fails_as_a_whole() {
     pollster::block_on(async {
@@ -1583,6 +1673,7 @@ fn adoption(frozen: bool) -> Adoption {
             log: 700,
             user: 40,
         },
+        ids: SourceIds::default(),
         accounts: vec![
             account("librarybase:1", "Owner"),
             account("librarybase:7", "Editor"),
@@ -2209,7 +2300,7 @@ fn an_erased_newest_change_set_is_present_and_the_next_is_adopted() {
             .map(|r| r.header().revid)
             .collect();
         assert_eq!(revids, [Some(41_000), Some(41_500), Some(45_000)]);
-        // It is behind the newest now, and the job does not look at it.
+        // It is behind the newest now, and counts as unchanged and no more.
         assert_eq!(counted(&run(dump).await), (0, 3, 0, 0));
     });
 }
@@ -2383,14 +2474,622 @@ fn a_file_page_is_present_behind_a_version_of_its_file() {
                 dump.push(page_revision(30, 42_100, Author::Job));
                 assert_eq!(counted(&run(dump).await), (1, 1, 0, 0));
             } else {
-                // The page changed since it was adopted, as by any other write here.
-                assert_eq!(counted(&out), (0, 0, 0, 1));
-                assert!(out.rejects[0].reason.contains("ts-adopt-conflict"));
+                // What was written here on top of it is no change of the source's (A20).
+                assert_eq!(counted(&out), (0, 1, 0, 0), "{:?}", out.rejects);
             }
             // Erased whole with its versions, it stays gone.
             erase_parts(&store, PAGES, "30", &[0, 1, 2, 3], |_| true);
             let out = run(vec![page_revision(30, 45_000, Author::Job)]).await;
             assert_eq!(counted(&out), (0, 1, 1, 0));
+        }
+    });
+}
+
+/// The numbers of a dump that an adoption writes, as the pass over it lists them.
+fn ids_of(dump: &[AdoptedItem]) -> SourceIds {
+    let mut ids = SourceIds::default();
+    for item in dump {
+        match item {
+            AdoptedItem::Entity(a) => {
+                ids.pages.push(a.source_pageid);
+                ids.revisions.push(a.source_revid);
+                let of = ids.entities.entry("item".into()).or_default();
+                of.push(a.id.numeric_id().unwrap());
+            }
+            AdoptedItem::Page(p) => {
+                ids.pages.push(p.page_id);
+                ids.revisions.push(p.source_revid);
+            }
+        }
+    }
+    ids
+}
+
+/// Runs a history adoption of `dump` with its numbers and `users` listed.
+async fn adopt_listed(
+    store: &MemoryIngest,
+    pipeline: &Pipeline<MemoryIngest>,
+    dump: &[AdoptedItem],
+    users: &[(u64, &str)],
+    batch: usize,
+) -> Result<AdoptionOutcome, IngestError> {
+    let mut job = adoption(true);
+    job.history = true;
+    job.ids = ids_of(dump);
+    job.ids.users = users.iter().map(|(n, u)| (*n, (*u).to_string())).collect();
+    run_adoption(
+        store,
+        pipeline,
+        TENANT,
+        Attestation::by("librarybase:2"),
+        job,
+        dump.to_vec(),
+        registry(),
+        NOW,
+        batch,
+    )
+    .await
+}
+
+/// Writes a page here, or an edit of one where `key` names it, and returns its page ID and
+/// its revision ID.
+async fn write_here(
+    store: &MemoryIngest,
+    pipeline: &Pipeline<MemoryIngest>,
+    page: Option<u64>,
+) -> (u64, u64) {
+    let raw = RawRecord {
+        graph: "pages".into(),
+        payload_type: "scatter:v0/page".into(),
+        key: page.map(|p| p.to_string()),
+        page_id: page,
+        content: Value::from_json(&json!({"op": "edit"})),
+        extra: vec![Value::text("Written here.")],
+    };
+    let request = Request::new(TENANT, Attestation::by("librarybase:1"), NOW);
+    let mut cx = store.begin().await.unwrap();
+    let written = write_raw(store, pipeline, &mut cx, &request, raw)
+        .await
+        .unwrap();
+    store.commit(cx).await.unwrap();
+    let h = written.record.header();
+    (h.page_id.unwrap(), h.revid.unwrap())
+}
+
+/// Everything a store holds: how many records each partition has, and the next number of
+/// each sequence an adoption raises.
+async fn holds(store: &MemoryIngest) -> (Vec<usize>, Vec<u64>) {
+    let records = [LOCAL, PAGES, ACTORS, TENANT_LOG].map(|p| store.records(p).len());
+    let mut cx = store.begin().await.unwrap();
+    let mut next = Vec::new();
+    for sequence in [
+        Sequence::Page,
+        Sequence::Revision,
+        Sequence::User,
+        Sequence::Log,
+        Sequence::Entity("item".into()),
+    ] {
+        next.push(store.next_id(&mut cx, TENANT, &sequence).await.unwrap());
+    }
+    store.rollback(cx).await.unwrap();
+    (records.to_vec(), next)
+}
+
+/// 0035 §4 (A20): an adoption whose dump has a page ID, a revision ID, an entity's ID or a
+/// user ID that this wiki gave out itself since an earlier one is refused, and writes
+/// nothing, its own record included. What the earlier one wrote is no clash, whether that
+/// ran to its end or not, and neither is what was erased of it.
+#[test]
+fn a_number_given_out_here_refuses_the_adoption() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let by = || Author::Actor("librarybase:7".into());
+        let dump: Vec<AdoptedItem> = vec![
+            revision("Q6", 41_000, None, 12, by()).into(),
+            page_revision(30, 42_000, by()).into(),
+            page_revision(30, 42_100, by()).into(),
+            page_revision(31, 42_200, by()).into(),
+        ];
+        let run = async |dump: &[AdoptedItem], users: &[(u64, &str)]| {
+            adopt_listed(&store, &pipeline, dump, users, 2).await
+        };
+        // One that stopped half way, and the same dump after it, and after an erasure.
+        run(&dump[..2], &[]).await.unwrap();
+        assert_eq!(counted(&run(&dump, &[]).await.unwrap()), (2, 2, 0, 0));
+        erase_parts(&store, PAGES, "31", &[0, 1, 2, 3], |_| true);
+        assert_eq!(counted(&run(&dump, &[]).await.unwrap()), (0, 4, 1, 0));
+
+        let (page, _) = write_here(&store, &pipeline, None).await;
+        let (_, revid) = write_here(&store, &pipeline, Some(30)).await;
+        assert_eq!((page, revid), (2001, 50_002), "above the floors");
+        let mut cx = store.begin().await.unwrap();
+        store
+            .append(&mut cx, ACTORS, account("librarybase:41", "Here"))
+            .await
+            .unwrap();
+        store.commit(cx).await.unwrap();
+
+        let mut newer = dump.clone();
+        newer.push(page_revision(2001, 50_010, by()).into());
+        newer.push(page_revision(2002, 50_002, by()).into());
+        newer.push(page_revision(2003, 50_011, by()).into());
+        let before = holds(&store).await;
+        let refused = run(&newer, &[(41, "There"), (42, "New")])
+            .await
+            .unwrap_err();
+        let said = refused.to_string();
+        for clash in [
+            "3 of the dump's IDs",
+            "page 2001 is a page here",
+            "revision 50002 is of a page here",
+            "user `librarybase:41` is another account here",
+        ] {
+            assert!(said.contains(clash), "{clash}: {said}");
+        }
+        assert_eq!(holds(&store).await, before, "nothing was written");
+
+        // An entity made here: its number is named before the partition is refused for it.
+        let mut request = Request::new(TENANT, Attestation::by("librarybase:1"), NOW);
+        request.base_absent = true;
+        let create = op(json!({"op": "create", "id": "Q1001",
+            "entity": item("Q1001", "Made here", &json!({}))}));
+        let mut cx = store.begin().await.unwrap();
+        write_operation(&store, &pipeline, &mut cx, &request, &create, registry())
+            .await
+            .unwrap();
+        store.commit(cx).await.unwrap();
+        let mut newer = dump.clone();
+        newer.push(revision("Q1001", 50_020, None, 2500, by()).into());
+        let said = run(&newer, &[]).await.unwrap_err().to_string();
+        assert!(said.contains("`Q1001` was made here"), "{said}");
+    });
+}
+
+/// 0035 §4 (A20): a wiki that was written to before its first adoption gave out the low
+/// numbers, and no adoption's floors say so: they are looked for all the same, by the first
+/// adoption and by a later one.
+#[test]
+fn a_number_given_out_before_the_first_adoption_refuses_it_too() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let (page, revid) = write_here(&store, &pipeline, None).await;
+        let clashing = [page_revision(page, 42_000, Author::Job).into()];
+        let clear = [page_revision(30, 42_000, Author::Job).into()];
+        for _ in 0..2 {
+            let said = adopt_listed(&store, &pipeline, &clashing, &[], 10)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                said.contains(&format!("page {page} is a page here")),
+                "{said}"
+            );
+            let of_revision = [page_revision(31, revid, Author::Job).into()];
+            let said = adopt_listed(&store, &pipeline, &of_revision, &[], 10)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(said.contains(&format!("revision {revid} is")), "{said}");
+            adopt_listed(&store, &pipeline, &clear, &[], 10)
+                .await
+                .unwrap();
+        }
+    });
+}
+
+/// 0035 §4, §5 (A16, A17, A20): an account of the source's that was renamed here, or lost its
+/// names, is the source's still, and one made here under a number of the source's is not. An
+/// account that lost its names goes by the floors of the time it was made, whatever a later
+/// adoption raised them to. Where the accounts are brought as well, one that has another name
+/// here refuses the adoption.
+#[test]
+fn an_account_of_the_source_is_known_by_the_names_it_had() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        // A second later each time, as the clock of a store goes on.
+        let clock = std::cell::Cell::new(NOW);
+        let later = || {
+            clock.set(clock.get() + 1_000_000);
+            clock.get()
+        };
+        let run = async |users: &[(u64, &str)], floor: u64, accounts: bool| {
+            let mut job = adoption(true);
+            job.floors.user = floor;
+            job.ids.users = users.iter().map(|(n, u)| (*n, (*u).to_string())).collect();
+            job.accounts = users
+                .iter()
+                .filter(|_| accounts)
+                .map(|(n, name)| account(&format!("librarybase:{n}"), name))
+                .collect();
+            let adopted = run_adoption(
+                &store,
+                &pipeline,
+                TENANT,
+                Attestation::by("librarybase:2"),
+                job,
+                Vec::<Adopted>::new(),
+                registry(),
+                later(),
+                10,
+            )
+            .await;
+            adopted.map(|out| out.accounts)
+        };
+        let names = async |key: &str, name: &str| {
+            let mut draft = account(key, name);
+            draft.appended_at = later();
+            let mut cx = store.begin().await.unwrap();
+            store.append(&mut cx, ACTORS, draft).await.unwrap();
+            store.commit(cx).await.unwrap();
+        };
+        run(&[(7, "Editor")], 40, true).await.unwrap();
+        // The source went on, and had one account more.
+        let more = [(7, "Editor"), (41, "There")];
+        assert_eq!(run(&more, 41, true).await.unwrap(), 1);
+        names("librarybase:41", "Renamed").await;
+        assert_eq!(run(&more, 41, false).await.unwrap(), 0);
+        let said = run(&more, 41, true).await.unwrap_err().to_string();
+        assert!(
+            said.contains("librarybase:41 is `There` in the dump, but the tenant has it"),
+            "{said}"
+        );
+
+        // One made here, above the floor of its time. Both lose their names.
+        names("librarybase:42", "Here").await;
+        for key in ["librarybase:41", "librarybase:42"] {
+            erase_parts(&store, ACTORS, key, &[0], |_| true);
+            names(key, &format!("Vanished {key}")).await;
+        }
+        assert_eq!(run(&more, 41, false).await.unwrap(), 0);
+        // The source went on to 43, which raises the floor past the one made here.
+        let others = [(41, "There"), (43, "Third")];
+        assert_eq!(run(&others, 43, false).await.unwrap(), 0);
+        let users = [(41, "There"), (42, "There too")];
+        let said = run(&users, 43, false).await.unwrap_err().to_string();
+        assert!(said.contains("1 of the dump's IDs was given out"), "{said}");
+        assert!(
+            said.contains("user `librarybase:42` is another account here"),
+            "{said}"
+        );
+    });
+}
+
+/// 0035 §4 (A20): an entity's number is drawn with no lock held, so an adoption that begins
+/// before the entity is written can take it. The write is refused then, alone or in a block,
+/// whether the adoption has written the number yet, will write it later or never does; the
+/// next number drawn is free. An ID that was kept for the write is not refused, and neither is
+/// any where nothing was ever adopted.
+#[test]
+fn an_entity_drawn_before_an_adoption_took_its_number_is_not_written_over_it() {
+    pollster::block_on(async {
+        // What is written: how many entities, the first number, whether an adoption ran, whether
+        // the IDs were kept, and the entity that it is refused for.
+        let cases = [
+            (1, 6, true, false, Some("Q6")),
+            (20, 6, true, false, Some("Q6")),
+            // Nothing is under this number, which is the floor itself, nor under this one.
+            (1, 1000, true, false, Some("Q1000")),
+            (1, 7, true, false, Some("Q7")),
+            (20, 982, true, false, Some("Q982")),
+            (20, 1001, true, false, None),
+            (1, 1001, true, false, None),
+            (1, 7, true, true, None),
+            (1, 7, false, false, None),
+            (20, 7, false, false, None),
+        ];
+        for case in cases {
+            let (entities, first, adopted, kept, refused) = case;
+            let (store, pipeline) = setup();
+            if adopted {
+                let dump = [revision("Q6", 41_000, None, 12, Author::Job).into()];
+                adopt_listed(&store, &pipeline, &dump, &[], 10)
+                    .await
+                    .unwrap();
+            }
+            let mut request = Request::new(TENANT, Attestation::by("librarybase:1"), NOW);
+            request.base_absent = kept;
+            let creates: Vec<Operation> = (first..first + entities)
+                .map(|n| {
+                    let id = format!("Q{n}");
+                    op(json!({"op": "create", "id": id, "entity": item(&id, "Here", &json!({}))}))
+                })
+                .collect();
+            let block: Vec<BlockEntry<'_>> = creates
+                .iter()
+                .map(|op| BlockEntry {
+                    request: &request,
+                    payload: BlockPayload::Operation(op),
+                })
+                .collect();
+            let mut cx = store.begin().await.unwrap();
+            // A record with a base is written by itself.
+            let written = if kept {
+                let (create, registry) = (&creates[0], registry());
+                write_operation(&store, &pipeline, &mut cx, &request, create, registry)
+                    .await
+                    .map(|one| vec![one.record])
+            } else {
+                write_many(
+                    &store,
+                    &pipeline,
+                    &mut cx,
+                    LOCAL,
+                    &Graph::Local,
+                    &block,
+                    scatter_projection::Budget::NONE,
+                    registry(),
+                )
+                .await
+            };
+            match (refused, &written) {
+                (Some(id), Err(IngestError::Conflict { key, .. })) => {
+                    assert_eq!(key, id, "{case:?}");
+                }
+                (None, Ok(written)) => assert_eq!(written.len(), creates.len(), "{case:?}"),
+                _ => panic!("{case:?}: {written:?}"),
+            }
+            store.rollback(cx).await.unwrap();
+        }
+    });
+}
+
+/// 0035 §3 (A20): a revision that is here with other content, another text or another
+/// comment is a conflict, be it the newest of its entity or page or not, and nothing is
+/// written over it. So is one that is a revision of something else here, and one that is new
+/// where the page was changed here since. One that is missing behind a later one is told
+/// apart from these.
+#[test]
+fn a_revision_that_is_here_and_not_the_same_is_a_conflict() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let of = |id, revid, parent| revision(id, revid, parent, 12, Author::Job);
+        let page = |id, revid| page_revision(id, revid, Author::Job);
+        let dump: Vec<AdoptedItem> = vec![
+            of("Q6", 41_000, None).into(),
+            of("Q6", 41_500, Some(41_000)).into(),
+            page(30, 42_000).into(),
+            page(30, 42_100).into(),
+            page(31, 42_200).into(),
+            page(31, 42_300).into(),
+        ];
+        let run = async |dump: &[AdoptedItem], batch| {
+            adopt_listed(&store, &pipeline, dump, &[], batch)
+                .await
+                .unwrap()
+        };
+        run(&dump, 10).await;
+        write_here(&store, &pipeline, Some(31)).await;
+        // A dump that lost a parent names another, or none.
+        let mut same = dump.clone();
+        let AdoptedItem::Entity(six) = &mut same[1] else {
+            unreachable!()
+        };
+        six.source_parentid = None;
+        for batch in [1, 10] {
+            let out = run(&same, batch).await;
+            assert_eq!(counted(&out), (0, 6, 0, 0), "{:?}", out.rejects);
+            assert_eq!(out.conflicts, 0);
+        }
+
+        let mut changed = dump.clone();
+        let AdoptedItem::Entity(six) = &mut changed[0] else {
+            unreachable!()
+        };
+        six.entity = Some(entity(item("Q6", "Another label", &json!({}))));
+        let AdoptedItem::Entity(six) = &mut changed[1] else {
+            unreachable!()
+        };
+        six.comment = Some("Another comment".into());
+        let AdoptedItem::Page(thirty) = &mut changed[2] else {
+            unreachable!()
+        };
+        thirty.extra = vec![Value::text("Another text.")];
+        let AdoptedItem::Page(thirty) = &mut changed[3] else {
+            unreachable!()
+        };
+        thirty.content["title"] = "Another title".into();
+        thirty.comment = None;
+        let AdoptedItem::Page(moved) = &mut changed[4] else {
+            unreachable!()
+        };
+        moved.page_id = 30;
+        changed.insert(1, of("Q6", 41_100, Some(41_000)).into());
+        changed.push(page(31, 49_000).into());
+        let before = (store.records(LOCAL).len(), store.records(PAGES).len());
+        for batch in [1, 20] {
+            let out = run(&changed, batch).await;
+            let reasons: Vec<&str> = out.rejects.iter().map(|r| r.reason.as_str()).collect();
+            assert_eq!(
+                reasons,
+                [
+                    "`Q6` revision 41000 is present with other content (ts-adopt-conflict)",
+                    "`Q6` revision 41100 is not here, and cannot be put in front of a later one that is",
+                    "`Q6` revision 41500 is present with other comment (ts-adopt-conflict)",
+                    "page 30 revision 42000 is present with other text (ts-adopt-conflict)",
+                    "page 30 revision 42100 is present with other content and comment (ts-adopt-conflict)",
+                    "page 30 revision 42200 is a revision of `31` here (ts-adopt-conflict)",
+                    "page 31 revision 49000 is new, and its page was changed here since it was adopted (ts-adopt-conflict)",
+                ]
+            );
+            assert_eq!((counted(&out), out.conflicts), ((0, 1, 0, 7), 6));
+            let after = (store.records(LOCAL).len(), store.records(PAGES).len());
+            assert_eq!(after, before, "nothing was written");
+            let finish = params_of(store.records(TENANT_LOG).last().unwrap());
+            assert_eq!(finish["conflicts"], 6);
+        }
+    });
+}
+
+/// 0035 §3 (A20, A21); 0006 A48; 05 §3.7: a snak's hash and its data type are computed and
+/// no change of the source's, so a record that kept them, as an earlier release's did, is
+/// the same as a dump's revision without them, and the other way round. A value is not.
+#[test]
+fn a_hash_or_a_data_type_that_a_record_kept_is_no_conflict() {
+    pollster::block_on(async {
+        let bare = |mut entity: Entity| {
+            for statement in entity.statements.values_mut().flatten() {
+                statement.mainsnak.hash = None;
+                statement.mainsnak.datatype = None;
+            }
+            entity
+        };
+        let with = |entity: Entity| {
+            let mut six = revision("Q6", 41_000, None, 12, Author::Job);
+            six.entity = Some(entity);
+            [six.into()]
+        };
+        let hashed = hashed_item("Q6");
+        let mut other = bare(hashed.clone());
+        other.statements.values_mut().next().unwrap().pop();
+        for (first, again) in [
+            (hashed.clone(), bare(hashed.clone())),
+            (bare(hashed.clone()), hashed.clone()),
+        ] {
+            let (store, pipeline) = setup();
+            let run = async |dump: [AdoptedItem; 1]| {
+                adopt_listed(&store, &pipeline, &dump, &[], 10)
+                    .await
+                    .unwrap()
+            };
+            run(with(first)).await;
+            let out = run(with(again)).await;
+            assert_eq!(counted(&out), (0, 1, 0, 0), "{:?}", out.rejects);
+            assert_eq!(run(with(other.clone())).await.conflicts, 1);
+        }
+    });
+}
+
+/// 0035 §3 (A20): a revision that a dump repeats is set against the first, in one unit of
+/// work or in two.
+#[test]
+fn a_revision_the_dump_repeats_is_set_against_the_first() {
+    pollster::block_on(async {
+        for batch in [1, 10] {
+            let (store, pipeline) = setup();
+            let page = |revid| page_revision(30, revid, Author::Job);
+            let mut other = page(42_000);
+            other.extra = vec![Value::text("Another text.")];
+            let dump: Vec<AdoptedItem> = vec![
+                page(42_000).into(),
+                page(42_100).into(),
+                page(42_000).into(),
+                other.into(),
+                page(42_200).into(),
+            ];
+            let out = adopt_listed(&store, &pipeline, &dump, &[], batch)
+                .await
+                .unwrap();
+            assert_eq!(
+                (counted(&out), out.conflicts),
+                ((3, 1, 0, 1), 1),
+                "{batch}: {:?}",
+                out.rejects
+            );
+        }
+    });
+}
+
+/// 0035 §3 (A14, A20): what one of the two does not have to show is not compared: a part
+/// erased here, and one the source withholds now or did when it was adopted.
+#[test]
+fn a_part_erased_here_or_withheld_by_the_source_is_no_conflict() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let mut dump: Vec<AdoptedItem> = vec![
+            revision("Q6", 41_000, None, 12, Author::Job).into(),
+            page_revision(30, 42_000, Author::Job).into(),
+            page_revision(31, 42_100, Author::Job).into(),
+        ];
+        let hide = |item: &mut AdoptedItem| match item {
+            AdoptedItem::Entity(a) => {
+                a.entity = None;
+                a.comment = None;
+                a.withheld = vec!["content".into(), "comment".into()];
+            }
+            AdoptedItem::Page(p) => {
+                p.extra.clear();
+                p.comment = None;
+                p.content["withheld"] = json!(["text", "comment"]);
+            }
+        };
+        let shown = dump.clone();
+        hide(&mut dump[2]);
+        let run = async |dump: &[AdoptedItem]| {
+            let out = adopt_listed(&store, &pipeline, dump, &[], 10)
+                .await
+                .unwrap();
+            assert_eq!(out.rejects, [], "nothing other was here");
+            out.counts.unchanged
+        };
+        assert_eq!(run(&dump).await, 0);
+        // The source shows one it hid, and then hides them all.
+        assert_eq!(run(&shown).await, 3);
+        let mut hidden = shown.clone();
+        hidden.iter_mut().for_each(hide);
+        assert_eq!(run(&hidden).await, 3);
+        // A text, a comment and a content erased here, which the dump still has.
+        erase_parts(&store, PAGES, "30", &[1, 3], |_| true);
+        assert_eq!(run(&shown).await, 3);
+        erase_parts(&store, PAGES, "30", &[0], |_| true);
+        erase_parts(&store, LOCAL, "Q6", &[0, 1, 2], |_| true);
+        assert_eq!(run(&shown).await, 3);
+    });
+}
+
+/// 0035 §3, §7 (A20): `--current-only` is set against what an adoption wrote last, with the
+/// history or without it, and an edit here on top of that is no conflict. A source that
+/// changed is one, be it in the text or in the title.
+#[test]
+fn the_current_state_alone_is_set_against_the_last_an_adoption_wrote() {
+    pollster::block_on(async {
+        for history in [true, false] {
+            let (store, pipeline) = setup();
+            let run = async |dump: Vec<AdoptedPage>, history: bool| {
+                let mut job = adoption(true);
+                job.history = history;
+                run_adoption(
+                    &store,
+                    &pipeline,
+                    TENANT,
+                    Attestation::by("librarybase:2"),
+                    job,
+                    dump,
+                    registry(),
+                    NOW,
+                    10,
+                )
+                .await
+                .unwrap()
+            };
+            let current = |title: &str, revid| {
+                let mut page = page_revision(30, revid, Author::Job);
+                page.content =
+                    json!({"op": "create", "ns": 0, "title": title, "model": "wikitext"});
+                page
+            };
+            let mut edit = page_revision(30, 42_100, Author::Job);
+            edit.content = json!({"op": "edit"});
+            if history {
+                run(vec![current("One", 42_000), edit], true).await;
+            } else {
+                run(vec![current("One", 42_100)], false).await;
+            }
+            let same = || vec![current("One", 42_100)];
+            assert_eq!(counted(&run(same(), false).await), (0, 1, 0, 0));
+            write_here(&store, &pipeline, Some(30)).await;
+            assert_eq!(counted(&run(same(), false).await), (0, 1, 0, 0));
+            for (title, revid, other) in [("One", 42_200, "text"), ("Two", 42_100, "content")] {
+                let out = run(vec![current(title, revid)], false).await;
+                assert_eq!((counted(&out), out.conflicts), ((0, 0, 0, 1), 1));
+                let said = format!("is present with other {other} (ts-adopt-conflict)");
+                assert!(out.rejects[0].reason.ends_with(&said), "{:?}", out.rejects);
+            }
+            // With the attestations gone nothing says which the adoption wrote: one of them
+            // has to say the same.
+            erase_parts(&store, PAGES, "30", &[2], |_| true);
+            assert_eq!(counted(&run(same(), false).await), (0, 1, 0, 0));
+            let out = run(vec![current("One", 42_200)], false).await;
+            assert_eq!(counted(&out), (0, 0, 0, 1));
         }
     });
 }

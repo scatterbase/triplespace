@@ -255,6 +255,12 @@ pub async fn write(
     mut w: AclWrite,
     now: u64,
 ) -> Result<Record, AclWriteError> {
+    // A reservation and a new set draw their ID under the locks (0035 §4, A20).
+    if w.reserve.is_some() || w.target == Target::Set(0) {
+        lock(store, cx, tenant, &w.target)
+            .await
+            .map_err(AclWriteError::Store)?;
+    }
     let mut reserved = None;
     if let Some(r) = w.reserve.take() {
         let Some(acl) = w.acl.as_mut() else {

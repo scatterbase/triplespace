@@ -447,6 +447,7 @@ async fn librarybase_pages_are_imported_with_history_authors_and_talk() {
         operator: None,
         auth_base: Some(format!("https://{AUTH}")),
         owner_login_of: None,
+        new_use: false,
     }))
     .await
     .expect("tenant create");

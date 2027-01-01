@@ -443,8 +443,9 @@ mod tests {
         assert_eq!(names[4], "scatter-log-postgres/0005_append_only");
         assert_eq!(names[5], "scatter-log-postgres/0006_newest_at");
         assert_eq!(names[6], "scatter-log-postgres/0007_partition_attached");
-        assert_eq!(names[7], "triplespace-db/0001_ops");
-        assert!(names.last().unwrap().ends_with("0106_sitelink_host"));
+        assert_eq!(names[7], "scatter-log-postgres/0008_partition_truncate");
+        assert_eq!(names[8], "triplespace-db/0001_ops");
+        assert!(names.last().unwrap().ends_with("0111_erased_scope"));
         assert_eq!(checksum("").len(), 64);
         assert_ne!(checksum("a"), checksum("b"));
     }

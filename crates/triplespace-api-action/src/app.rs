@@ -86,6 +86,10 @@ pub struct App {
     inner: Arc<Inner>,
 }
 
+/// A table of names built of a tenant's `entity-source` records, with what it is current to:
+/// the tenant's `config` partition and the newest offset of such a record in it.
+type BuiltRegistry = ((u64, i64), &'static Registry);
+
 struct Inner {
     pools: Pools,
     /// Held by [`App::catch_up_async`]: one at a time.
@@ -116,7 +120,7 @@ struct Inner {
     instance_key: std::sync::OnceLock<ed25519_dalek::SigningKey>,
     /// Each tenant's table of names (0078 §3), leaked for the adapters' `'static`
     /// borrows and rebuilt when the tenant's `entity-source` records move.
-    registries: std::sync::Mutex<std::collections::HashMap<String, (i64, &'static Registry)>>,
+    registries: std::sync::Mutex<std::collections::HashMap<String, BuiltRegistry>>,
     /// The rate-limit policy (07 §6.1): the defaults, until the server sets another.
     rate_limits: std::sync::OnceLock<scatter_actors::ratelimit::RateLimitPolicy>,
     /// `cache.s_maxage` (03 §9.6 step 3): the default, until the server sets another.
@@ -686,16 +690,22 @@ impl App {
         let Some(frontier) = frontier else {
             return Ok((None, Registry::default_registry()));
         };
+        // An offset is one of the tenant's `config`, and a new tenant with an erased one's
+        // slug has its own (0111 A6).
+        let config = scatter_log_postgres::registry::find(client, Some(tenant), "config")
+            .await
+            .map_err(|e| e.to_string())?
+            .map_or(0, |p| p.partition);
         if let Ok(cache) = self.inner.registries.lock()
             && let Some((at, r)) = cache.get(tenant)
-            && *at == frontier
+            && *at == (config, frontier)
         {
             return Ok((Some(frontier), r));
         }
         let built = triplespace_projections::entity_sources::registry_for(client, tenant).await?;
         let leaked: &'static Registry = Box::leak(Box::new(built));
         if let Ok(mut cache) = self.inner.registries.lock() {
-            cache.insert(tenant.to_string(), (frontier, leaked));
+            cache.insert(tenant.to_string(), ((config, frontier), leaked));
         }
         Ok((Some(frontier), leaked))
     }

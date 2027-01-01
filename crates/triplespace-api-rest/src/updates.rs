@@ -262,8 +262,8 @@ pub async fn stream(
         Err(r) => return r,
     };
     // One page of events at a time; when there are none, wait and look again. The stream
-    // ends on a database failure or where a rebuild has emptied the views, and the consumer
-    // resumes from its last event's ID.
+    // ends on a database failure, where a rebuild has emptied the views, and where the epoch
+    // it was opened in has ended, and the consumer resumes from its last event's ID.
     let state = (
         app,
         sub,
@@ -293,11 +293,23 @@ pub async fn stream(
             {
                 return None;
             }
+            // Nor of another epoch than the one its positions name: that of a tenant that has
+            // the slug of an erased one, or the same tenant's after its graphs were recorded
+            // again. The stream ends, and the consumer comes back with a position that is
+            // refused (0032 §6, A29). While the tenant serves no stream, as during a load,
+            // it waits for the epoch that comes. Asked after the page was read, so that no
+            // page of a later epoch passes.
+            let served = match updates::head(&**client, &sub.tenant).await.ok()? {
+                Some(now) if now.cursor.epoch != sub.head.cursor.epoch => return None,
+                now => now.is_some(),
+            };
             drop(client);
-            if page.is_empty() {
+            if page.is_empty() || !served {
                 tokio::time::sleep(POLL).await;
             }
-            queue.extend(page);
+            if served {
+                queue.extend(page);
+            }
         }
     });
     not_cached(Sse::new(events).keep_alive(KeepAlive::default()))

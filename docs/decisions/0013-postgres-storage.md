@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2027-01-01 (A139)
+- **Updated:** 2027-01-01 (A141)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1298,3 +1298,19 @@ Replaced text: 03 §2.1, that a record's `partition` references `log.partition`;
 - **Summary:** The instance's `logins` partition (0089 §2) is private, and the four public roles could read and, `ts_server`, write it: the row-level policy, the grant on a partition's table and `log.create_record_table` each knew a private partition by the name `accounts`. It holds the login names and the external identities, and no password. Three calls are made here. (1) **A partition is private where its `export` says so,** the registry's policy for its graph, which its row in `log.partition` holds and the database lets nobody change. So `accounts/{farm}` (0028 §2), not built yet, and any graph made private later are hidden with no change to the rule. Naming `logins` beside `accounts` was the alternative, and would have left the same gap for the next one. (2) **The policy is replaced and has a new name,** `ts_public_skips_private`, in `0105_private_partitions`. `grants::POLICIES` makes a policy only where it is missing, so a changed text under the old name would not have reached a database that has it. The migration takes `log.record` from every reader and writer for a moment; the grants on the tables that exist are taken back by the same run. (3) **The server's sweep composes a private partition as the accounts service,** as it did the accounts; as the public role it would take a record it may not see for a compacted one and pass over it. The form of the check is A98's: measured again over 200,000 rows, 9 ms with no policy, and 13 ms with it whether by name or by export, with one private partition or 1,001. Chapter text: 03 §1.2.
 
 Replaced text: 03 §1.2, that the policy hides a partition named `accounts`.
+
+### A140. A partition's own record table refuses `TRUNCATE`
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, design discussion of 2027-01-01
+- **Change:** corrects §2 (A126)
+- **Summary:** `TRUNCATE` is refused on the record table of every partition, as on `log.record` and the other tables. A126 had it for all of the log, but a partition's own table could be emptied, by a mistyped statement too: the trigger is a statement trigger, and Postgres copies those of a partitioned table to none of its partitions. Each table now has a trigger of its own that calls the same function; `0008_partition_truncate` gives it to the tables there are, and `0109_record_table_truncate` changes `log.create_record_table` to make it. The chapter also says more plainly what the triggers do not stop: an owner who drops one, a dropped table, a superuser. Chapter text: 03 §2.4; 01 §8.3.
+
+Replaced text: 03 §2.4.
+
+### A141. The tables there are get the trigger with the appends held back
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building A140, 2027-01-01; unconfirmed
+- **Change:** extends §2 (A140)
+- **Summary:** The migration takes `log.partition` from the appends first and then each record table in turn. Putting a trigger on a table waits for the transactions that write to it, and an append that had its partition's row, or had written to one partition and went on to another, would have met the migration half way, each waiting for the other. So it takes the table in the mode that waits for a locked row (`EXCLUSIVE`): an append locks its row first and moves it last, and a weaker mode lets one that is half done through. No reader waits. On 4,000 partitions it took 0.2 seconds and one lock a partition, a third of what one read of `log.record` over all of them takes, so a database whose lock table is too small for it cannot make that read either. A table made by a server left running between the two migrations gets its trigger from the second. A detached table keeps the trigger, so it is dropped and not emptied. The alternative was an event trigger that gives one to every partition attached, which needs a superuser to make. Chapter text: 03 §2.4.

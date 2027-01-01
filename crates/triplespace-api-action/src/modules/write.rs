@@ -19,10 +19,10 @@ use scatter_wikibase_model::value::{DataType, DataValue};
 use serde_json::{Map, Value, json};
 use triplespace_projections::read::Current;
 
-use crate::api::Ctx;
+use crate::api::{ActionFuture, Ctx};
 use crate::edit::{self, EditMeta};
 use crate::entity_json;
-use crate::modules::entities::parse_id;
+use crate::modules::entities::{check_written, parse_id};
 use crate::response::{ApiError, ApiResponse};
 use scatter_wikibase_ids::TriplespaceId as _;
 
@@ -39,8 +39,10 @@ pub(crate) fn no_such_entity(id: &str) -> ApiError {
     ApiError::says("no-such-entity", "wikibase-api-no-such-entity", &[&id]).with("id", json!(id))
 }
 
-/// Loads an existing subject; a valid keyed ID no graph holds starts empty (0009 §4).
+/// Loads an existing subject; a valid keyed ID no graph holds starts empty (0009 §4), and an
+/// ID that no entity can have is refused (0009 A20).
 pub(super) async fn existing(ctx: &Ctx, id: EntityId) -> Result<Subject, ApiError> {
+    check_written(&id, ctx.registry().await?)?;
     let before = edit::for_edit(ctx, &id).await?;
     // An entity the caller may not read does not exist for it (09 §5.3); one it may read
     // is edited under the ACLs along its chain (09 §4.4, §5.5).
@@ -495,6 +497,16 @@ fn statement_value(ctx: &Ctx, entity: &Entity, guid: &StatementId) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// A module's future, built in a frame that is gone before the future is polled. In a debug
+/// build [`run`]'s own frame would else hold a place for every module's, 300 kB of them, as
+/// `run_action`'s did (`docs/testing/gotchas.md`).
+fn made<'a, F>(module: impl FnOnce() -> F) -> ActionFuture<'a>
+where
+    F: Future<Output = Result<ApiResponse, ApiError>> + Send + 'a,
+{
+    Box::pin(module())
+}
+
 /// What every write of an entity asks before it is read, its CSRF token apart: the `edit`
 /// right, a tenant the caller may read, and the parameters all writes share, which are the
 /// answer.
@@ -525,20 +537,20 @@ pub async fn run(ctx: &mut Ctx, action: &str) -> Result<ApiResponse, ApiError> {
     ctx.caller.check_csrf(&ctx.app, &ctx.params)?;
     let meta = allowed(ctx).await?;
     match action {
-        "wbeditentity" => wbeditentity(ctx, &meta).await,
-        "wbcreateclaim" => wbcreateclaim(ctx, &meta).await,
-        "wbsetclaim" => wbsetclaim(ctx, &meta).await,
-        "wbremoveclaims" => wbremoveclaims(ctx, &meta).await,
-        "wbsetlabel" => set_term(ctx, &meta, "labels").await,
-        "wbsetdescription" => set_term(ctx, &meta, "descriptions").await,
-        "wbsetaliases" => wbsetaliases(ctx, &meta).await,
-        "wbsetclaimvalue" => wbsetclaimvalue(ctx, &meta).await,
-        "wbsetqualifier" => wbsetqualifier(ctx, &meta).await,
-        "wbremovequalifiers" => wbremovequalifiers(ctx, &meta).await,
-        "wbsetreference" => wbsetreference(ctx, &meta).await,
-        "wbremovereferences" => wbremovereferences(ctx, &meta).await,
-        "wbsetsitelink" => super::sitelinks::wbsetsitelink(ctx, &meta).await,
-        "wblinktitles" => super::sitelinks::wblinktitles(ctx, &meta).await,
+        "wbeditentity" => made(|| wbeditentity(ctx, &meta)).await,
+        "wbcreateclaim" => made(|| wbcreateclaim(ctx, &meta)).await,
+        "wbsetclaim" => made(|| wbsetclaim(ctx, &meta)).await,
+        "wbremoveclaims" => made(|| wbremoveclaims(ctx, &meta)).await,
+        "wbsetlabel" => made(|| set_term(ctx, &meta, "labels")).await,
+        "wbsetdescription" => made(|| set_term(ctx, &meta, "descriptions")).await,
+        "wbsetaliases" => made(|| wbsetaliases(ctx, &meta)).await,
+        "wbsetclaimvalue" => made(|| wbsetclaimvalue(ctx, &meta)).await,
+        "wbsetqualifier" => made(|| wbsetqualifier(ctx, &meta)).await,
+        "wbremovequalifiers" => made(|| wbremovequalifiers(ctx, &meta)).await,
+        "wbsetreference" => made(|| wbsetreference(ctx, &meta)).await,
+        "wbremovereferences" => made(|| wbremovereferences(ctx, &meta)).await,
+        "wbsetsitelink" => made(|| super::sitelinks::wbsetsitelink(ctx, &meta)).await,
+        "wblinktitles" => made(|| super::sitelinks::wblinktitles(ctx, &meta)).await,
         other => Err(ApiError::bad_value("action", other)),
     }
 }

@@ -11,7 +11,7 @@ use scatter_wikibase_resolve::{Contribution, Correction, Resolved, resolve_with}
 
 use crate::common::Partitions;
 use crate::entities::EntityProjection;
-use scatter_wikibase_ids::TriplespaceId as _;
+use scatter_wikibase_ids::{IdForm, TriplespaceId as _};
 
 /// One row's version of an entity (03 §9.3): the view it is in (the tenant's, or the
 /// shared view's, `""`, for a mirrored entity), its `resolved_version`, its `generation`,
@@ -78,6 +78,9 @@ pub struct Current {
     pub local_revid: Option<u64>,
     /// The cluster it is a member of on the tenant, where it is in one (04 §4).
     pub cluster: Option<crate::identity::Membership>,
+    /// What it was before an erasure, where one took it or a member of its cluster from
+    /// a mirror or a source.
+    pub former: crate::acl_read::Former,
 }
 
 impl Current {
@@ -341,6 +344,25 @@ pub async fn held<C: Partitions>(
         .filter_map(|h| h.page_id)
         .max()
         .ok_or_else(|| format!("no record for `{id}` carries a page ID (0013 §6)"))?;
+    // A mirror's or a source's entity that has no state from it is one that was taken down,
+    // or that the tenant writes about before it has come.
+    let held = |m: &str| {
+        let foreign = |c: &&Contribution| c.graph != "local" && c.graph != crate::inverse::GRAPH;
+        let mut states = contributions.iter().filter(foreign);
+        states.any(|c| c.entity.id.as_str() == m)
+    };
+    let own = vec![id.as_str().to_string()];
+    let members = cluster.as_ref().map_or(&own, |m| &m.members);
+    let taken: Vec<String> = members
+        .iter()
+        .filter(|m| EntityId::parse(m).is_ok_and(|e| e.form() != IdForm::Local) && !held(m))
+        .cloned()
+        .collect();
+    let former = if taken.is_empty() {
+        crate::acl_read::Former::default()
+    } else {
+        crate::acl_read::Former::read(client, tenant, id.as_str(), &taken).await?
+    };
     let local_revid = local.latest.as_ref().and_then(|h| h.revid);
     let newest = headers.iter().max_by_key(|h| h.appended_at);
     Ok(Some(Current {
@@ -353,6 +375,7 @@ pub async fn held<C: Partitions>(
         contributions,
         corrections,
         cluster,
+        former,
     }))
 }
 

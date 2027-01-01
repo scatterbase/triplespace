@@ -19,9 +19,11 @@
 //! 6. the carried `ops` tables and the sealed tables replace what the rebuild wrote there,
 //!    since the backup, not the replay, is their record (an inbox's read marks, a queued
 //!    job), each checked first against the columns the backup holds;
-//! 7. the sequences of `ops` and `private` are set past the rows loaded, and every tenant's
-//!    `visibility_epoch`, and its L0 epoch with it, to the restore's time in microseconds
-//!    (0103 A4; 0014 A39);
+//! 7. the numbers that others remember go on from the restore's time in microseconds, since
+//!    the instance the backup was taken of may have counted on from the backup's (0103 A4,
+//!    A25; 0014 A39): the sequences of `ops` and `private`, every tenant's `visibility_epoch`
+//!    and its L0 epoch with it, and the cache epoch; and every update stream that was on is
+//!    set to record its graphs again, which begins such an epoch of it (0032 A29);
 //! 8. the migrations run once more, giving every partition its grants.
 //!
 //! A backup that names a migration this binary lacks was written by a newer one, and is
@@ -52,7 +54,7 @@ use triplespace_db::Migrator;
 
 use crate::backup;
 use crate::carried::Carried;
-use crate::common::{connect_to_log, now};
+use crate::common::connect_to_log;
 use crate::loss::{Accepted, Loss, meaning, passed_over};
 use crate::sealed::{Column, Sealed, columns, quote};
 
@@ -301,6 +303,27 @@ async fn load_tables(
     Ok(tables)
 }
 
+/// The migration that has the files of a tenant erased before it waited for.
+const ERASED_SCOPES: &str = "0111_erased_scope";
+
+/// Where the backup was written before erasures queued the tenant's files, queues those of
+/// every erased tenant, as the migration does in a database that is upgraded (12 §5.3; 0039
+/// A29). It ran here already, over an instance that had no tenants yet.
+async fn queue_erased_scopes(
+    client: &Client,
+    recorded: Option<&[(String, String, String)]>,
+) -> Result<()> {
+    if recorded.is_some_and(|m| m.iter().any(|(_, name, _)| name == ERASED_SCOPES)) {
+        return Ok(());
+    }
+    let migration = triplespace_db::MIGRATIONS
+        .iter()
+        .find(|m| m.name == ERASED_SCOPES)
+        .context("the migration that queues an erased tenant's files")?;
+    client.batch_execute(migration.sql).await?;
+    Ok(())
+}
+
 /// The schema a restore sets migrated tables aside in, dropped when it puts them back.
 const ASIDE: &str = "ts_restore";
 
@@ -374,8 +397,32 @@ async fn put_back(client: &mut Client, kept: &[Kept]) -> Result<usize> {
     Ok(kept.len())
 }
 
-/// Sets every sequence in `ops` and `private` past the column it numbers: one it owns, or
-/// one whose default draws on it (`private.login_id`).
+/// Starts every sequence in `ops` and `private` that a column owns at the clock in
+/// microseconds, before anything draws on it: its numbers are remembered elsewhere, a
+/// purge's by the script that asks for those since the last it saw, a notification's by the
+/// account's programs, and the instance the backup was taken of has given more of them
+/// since. The purges the replay queues are numbered so too, which that script then reads.
+/// `private.login_id` is no column's own: a login's number is its record's key, and goes on
+/// where the log does ([`login_ids_past_the_log`]).
+// 0103 §1 (A25)
+async fn sequences_from_the_clock(client: &Client) -> Result<()> {
+    client
+        .query(
+            "SELECT setval(s.oid::regclass,
+                           (extract(epoch FROM clock_timestamp()) * 1000000)::bigint)
+             FROM pg_class s
+             JOIN pg_depend d ON d.objid = s.oid AND d.classid = 'pg_class'::regclass
+                             AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i')
+             WHERE s.relkind = 'S' AND s.relnamespace::regnamespace::text IN ('ops', 'private')",
+            &[],
+        )
+        .await
+        .context("start the sequences at the clock")?;
+    Ok(())
+}
+
+/// Moves every sequence in `ops` and `private` past the column it numbers: one it owns, or
+/// one whose default draws on it (`private.login_id`). None is moved back.
 async fn reset_sequences(client: &Client) -> Result<()> {
     let rows = client
         .query(
@@ -404,8 +451,8 @@ async fn reset_sequences(client: &Client) -> Result<()> {
         let (seq, table, column): (String, String, String) = (r.get(0), r.get(1), r.get(2));
         client
             .batch_execute(&format!(
-                "SELECT setval('{seq}', coalesce((SELECT max({column}) FROM {table}), 1),
-                               (SELECT max({column}) FROM {table}) IS NOT NULL)"
+                "SELECT setval('{seq}', greatest(s.last_value, t.n), s.is_called OR t.n IS NOT NULL)
+                 FROM {seq} s, (SELECT max({column}) AS n FROM {table}) t"
             ))
             .await
             .with_context(|| format!("reset {seq}"))?;
@@ -679,6 +726,7 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
     } else {
         None
     };
+    sequences_from_the_clock(&client).await?;
 
     // The log, partition by partition, each in a unit of work of its own.
     let lossy = !lost.is_empty();
@@ -774,9 +822,11 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
         Some(kept) => put_back(&mut client, kept).await?,
         None => load_tables(&mut client, &carried, sealed.as_ref()).await?,
     };
+    queue_erased_scopes(&client, recorded.as_deref())
+        .await
+        .context("the erased tenants' files")?;
     reset_sequences(&client).await?;
     login_ids_past_the_log(&client).await?;
-    let epoch = i64::try_from(now()).unwrap_or(i64::MAX);
     // Every tenant, not only those the backup holds a row for: a row is made at a
     // tenant's first bump, which the old instance may have reached after the backup.
     let tenants: Vec<String> = scatter_log_postgres::registry::all(&client)
@@ -788,17 +838,17 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
         .collect();
     client
         .execute(
-            "INSERT INTO ops.visibility_epoch (tenant, epoch, l0_epoch)
-             SELECT tenant, $1::bigint, $1::bigint FROM unnest($2::text[]) AS t(tenant)
-             ON CONFLICT (tenant) DO UPDATE SET epoch = EXCLUDED.epoch,
-                                                 l0_epoch = EXCLUDED.l0_epoch",
-            &[&epoch, &tenants],
+            "INSERT INTO ops.visibility_epoch (tenant) SELECT unnest($1::text[])
+             ON CONFLICT (tenant) DO NOTHING",
+            &[&tenants],
         )
         .await?;
     client
         .execute(
-            "UPDATE ops.visibility_epoch SET epoch = $1, l0_epoch = $1",
-            &[&epoch],
+            "UPDATE ops.visibility_epoch v
+                SET epoch = greatest(v.epoch + 1, c.now), l0_epoch = greatest(v.l0_epoch + 1, c.now)
+               FROM (SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint) c(now)",
+            &[],
         )
         .await?;
     // No export file kept from before the restore is served after it (03 §9.9). A
@@ -808,16 +858,19 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
         .await
         .map_err(anyhow::Error::msg)
         .context("the export epoch")?;
-    // The rebuild left no deltas and nothing shown (03 §4.11): every stream that was on
-    // starts a new epoch and records its graphs again before it serves.
-    client
-        .execute(
-            "UPDATE ops.tenant_epoch
-                SET epoch = epoch + 1, filled = false, loading = false,
-                    fill_at = NULL, fill_start = NULL",
-            &[],
-        )
-        .await?;
+    // The rebuild left no deltas and nothing shown (03 §4.11), as a load into every
+    // partition would: every stream that was on records its graphs again, once a worker
+    // runs, and is then served in an epoch of its own, whatever load or fill was under way
+    // where the backup was taken.
+    // 0103 §1 (A25); 0032 §6 (A29)
+    triplespace_projections::rdf_work::load_begins(&client, "")
+        .await
+        .map_err(anyhow::Error::msg)
+        .context("the update streams")?;
+    triplespace_projections::rdf_work::load_ends(&client, "")
+        .await
+        .map_err(anyhow::Error::msg)
+        .context("the update streams")?;
 
     // The grants of every partition the restore made.
     migrator.apply(&mut client).await.context("grants")?;

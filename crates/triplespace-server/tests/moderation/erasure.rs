@@ -3530,6 +3530,7 @@ pub(super) async fn second_tenant(database: &str, name: &str) -> Client {
         operator: None,
         auth_base: Some(AUTH.into()),
         owner_login_of: None,
+        new_use: false,
     }))
     .await
     .expect("tenant create");
@@ -4277,6 +4278,7 @@ async fn a_dump_that_did_not_see_an_erasure_is_withdrawn_by_it() {
             parts: None,
             reason: "privacy".into(),
             authority: "ticket:2".into(),
+            stood: Vec::new(),
         },
         None,
         &actor,

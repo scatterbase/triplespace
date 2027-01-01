@@ -465,6 +465,26 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0106_sitelink_host",
         sql: include_str!("../migrations/0106_sitelink_host.sql"),
     },
+    Migration {
+        name: "0107_gone",
+        sql: include_str!("../migrations/0107_gone.sql"),
+    },
+    Migration {
+        name: "0108_streams_restored",
+        sql: include_str!("../migrations/0108_streams_restored.sql"),
+    },
+    Migration {
+        name: "0109_record_table_truncate",
+        sql: include_str!("../migrations/0109_record_table_truncate.sql"),
+    },
+    Migration {
+        name: "0110_job_adoption",
+        sql: include_str!("../migrations/0110_job_adoption.sql"),
+    },
+    Migration {
+        name: "0111_erased_scope",
+        sql: include_str!("../migrations/0111_erased_scope.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

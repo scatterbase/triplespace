@@ -715,7 +715,9 @@ async fn moved_from(
 /// revisions the erase route reaches, `local` and `pages` (0006 A38). Its target is the
 /// first record it names, its params the offsets and the parts erased; the reason class
 /// and the authority are left out, since only `ts-viewerasures` may see them (09 §6.6) and
-/// the row is read by everyone. An erasure in another partition, such as an account's
+/// the row is read by everyone. An erasure by offset says in `of` what its record is about,
+/// as a revision deletion does ([`about`]), so that whoever may not read the one is not
+/// shown the other (0126 A83). An erasure in another partition, such as an account's
 /// binding, has no row: those are the administrators' (16 §2.1).
 async fn erase_columns(cx: &PgCx, record: &Record) -> Result<Option<Columns>, String> {
     let h = record.header();
@@ -759,6 +761,12 @@ async fn erase_columns(cx: &PgCx, record: &Record) -> Result<Option<Columns>, St
     };
     let mut params = named;
     params["parts"] = serde_json::json!(erase.part_names());
+    if target.kind == Some(target_kind::RECORD)
+        && let Some(o) = offsets.first()
+        && let Some(of) = about(cx, h.partition, *o).await?
+    {
+        params["of"] = of;
+    }
     Ok(Some(Columns {
         kind: "log",
         target,
@@ -1095,20 +1103,9 @@ async fn acl_columns(cx: &PgCx, record: &Record) -> Result<Columns, String> {
     // A revision-deletion event names its record; what the record was about goes in `of`,
     // so that the event is restricted with that page or entity (09 §6.5, §5.3).
     if let AclTarget::Record { partition, offset } = &target
-        && let Some(r) = cx
-            .query_opt(
-                "SELECT target_kind, target_id FROM view.activity
-                 WHERE partition = $1 AND \"offset\" = $2",
-                &[
-                    &scatter_log_postgres::ids::partition_to_db(*partition),
-                    &i64::try_from(*offset).unwrap_or(i64::MAX),
-                ],
-            )
-            .await
-            .map_err(|e| sql(&e))?
-        && let (Some(kind), Some(id)) = (r.get::<_, Option<i16>>(0), r.get::<_, Option<String>>(1))
+        && let Some(of) = about(cx, *partition, *offset).await?
     {
-        params["of"] = serde_json::json!({"kind": kind, "id": id});
+        params["of"] = of;
     }
     // A restore names the revisions that stay hidden under `record` ACLs, written before
     // it in a partial undeletion (09 §4.3).
@@ -1124,6 +1121,50 @@ async fn acl_columns(cx: &PgCx, record: &Record) -> Result<Columns, String> {
         log_action: Some(log_action.into()),
         params: Some(params),
         ..Columns::default()
+    })
+}
+
+/// What a record is about, for an event that names the record (`params.of`): the target of
+/// its row; and for one that has none, as an uploaded version of a file has none
+/// ([`has_row`]), the page or the entity its header names, which an erasure leaves.
+async fn about(
+    cx: &PgCx,
+    partition: u64,
+    offset: u64,
+) -> Result<Option<serde_json::Value>, String> {
+    let of = |kind: i16, id: &str| Some(serde_json::json!({"kind": kind, "id": id}));
+    let row = cx
+        .query_opt(
+            "SELECT target_kind, target_id FROM view.activity
+             WHERE partition = $1 AND \"offset\" = $2",
+            &[
+                &scatter_log_postgres::ids::partition_to_db(partition),
+                &i64::try_from(offset).unwrap_or(i64::MAX),
+            ],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    if let Some(r) = row
+        && let (Some(kind), Some(id)) = (r.get::<_, Option<i16>>(0), r.get::<_, Option<String>>(1))
+    {
+        return Ok(of(kind, &id));
+    }
+    let slot = match scatter_log_postgres::log::read(cx, partition, offset).await {
+        Ok(slot) => slot,
+        Err(scatter_log::store::StoreError::NoOffset { .. }) => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let Some(h) = slot.record().map(Record::header) else {
+        return Ok(None);
+    };
+    Ok(match (&h.key, h.page_id) {
+        (Some(key), _) if h.payload_type == PAYLOAD_CHANGESET => {
+            crate::common::entity_named(cx, key)
+                .await?
+                .and_then(|id| of(target_kind::ENTITY, id.as_str()))
+        }
+        (_, Some(page)) => of(target_kind::PAGE, &page.to_string()),
+        _ => None,
     })
 }
 

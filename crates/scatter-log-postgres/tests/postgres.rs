@@ -972,7 +972,7 @@ async fn a_partition_is_made_beside_readers_and_writers() {
         .query_one(
             "SELECT (SELECT array_agg(pg_get_indexdef(indexrelid)) FROM pg_index
                      WHERE indrelid = t.oid)::text,
-                    (SELECT array_agg(tgname ORDER BY 1) FROM pg_trigger
+                    (SELECT array_agg(tgname ORDER BY tgname) FROM pg_trigger
                      WHERE tgrelid = t.oid)::text
                FROM pg_class t WHERE oid = 'log.record_0000000000000003'::regclass",
             &[],
@@ -982,7 +982,10 @@ async fn a_partition_is_made_beside_readers_and_writers() {
     let (indexes, triggers): (&str, &str) = (r.get(0), r.get(1));
     assert!(indexes.contains("(partition, \\\"offset\\\")"), "{indexes}");
     assert!(indexes.contains("(key, \\\"offset\\\" DESC)"), "{indexes}");
-    assert_eq!(triggers, "{append_only_delete,append_only_update}");
+    assert_eq!(
+        triggers,
+        "{append_only_delete,append_only_truncate,append_only_update}"
+    );
     // No record without a registered partition: there is no table for it, and the row of one
     // that has a table stays.
     for sql in [
@@ -1578,10 +1581,13 @@ async fn the_records_a_partition_lost_are_found() {
         assert!(e.contains("login `ts_reads_nothing`, which may not"), "{e}");
     }
     tx.batch_execute("RESET ROLE").await.unwrap();
-    // The record table of a partition can be emptied, which no trigger sees.
-    tx.batch_execute("TRUNCATE log.record_0000000000000009")
-        .await
-        .unwrap();
+    // The record table of a partition is emptied, by its owner with the trigger put aside.
+    tx.batch_execute(
+        "ALTER TABLE log.record_0000000000000009 DISABLE TRIGGER append_only_truncate;
+         TRUNCATE log.record_0000000000000009",
+    )
+    .await
+    .unwrap();
     let all = std::iter::once(0..12).collect();
     assert_eq!(runs(lost(&tx, 9).await.unwrap()), Some((9, 12, all)));
     assert_eq!(lost(&tx, 999).await.unwrap(), None, "no such partition");
@@ -1651,6 +1657,28 @@ async fn the_reads_other_crates_make_check_the_hash() {
     );
     let (offset, header) = reads::latest_header(&tx, 41, "Q1").await.unwrap().unwrap();
     assert_eq!((offset, header.revid), (1, Some(2)));
+    let newest = reads::latest_headers(&tx, 41, &keys).await.unwrap();
+    assert_eq!(
+        newest
+            .into_iter()
+            .map(|(key, (offset, header))| (key, offset, header.revid))
+            .collect::<Vec<_>>(),
+        [("Q0".into(), 0, Some(1)), ("Q1".into(), 1, Some(2))]
+    );
+    let offsets = reads::offsets_of_revids(&tx, 41, "Q1", &[1, 2, 9]).await;
+    assert_eq!(offsets.unwrap().into_iter().collect::<Vec<_>>(), [(2, 1)]);
+    // Above the first number and up to the second, by either number.
+    let (first, second) = ((0, Some(100), Some(1)), (1, Some(101), Some(2)));
+    for (from, pages, revisions, found) in [
+        (0, (0, 101), (0, 0), vec![first, second]),
+        (0, (100, 101), (0, 0), vec![second]),
+        (0, (0, 100), (1, 2), vec![first, second]),
+        (1, (0, 100), (1, 2), vec![second]),
+        (0, (102, 999), (3, 999), vec![]),
+    ] {
+        let numbered = reads::numbered(&tx, 41, from, pages, revisions).await;
+        assert_eq!(numbered.unwrap(), found, "{from} {pages:?} {revisions:?}");
+    }
     let from = async |key: &'static str, from: u64| -> Vec<u64> {
         let records = log::read_by_key_from(&tx, 41, key, from).await.unwrap();
         records.into_iter().map(|(offset, _)| offset).collect()
@@ -1864,6 +1892,10 @@ async fn the_reads_other_crates_make_check_the_hash() {
                 .unwrap_err(),
         );
         refused(reads::keys_before(&tx, 41, &[key], 2).await.unwrap_err());
+        let newest = reads::latest_headers(&tx, 41, &[key.into()]).await;
+        refused(newest.unwrap_err());
+        let offsets = reads::offsets_of_revids(&tx, 41, key, &[1]).await;
+        refused(offsets.unwrap_err());
         refused(reads::by_key_prefix(&tx, 41, key).await.unwrap_err());
         let whole = reads::erased_whole(&tx, 41, key, &[PAYLOAD]).await;
         refused(whole.unwrap_err());
@@ -1880,6 +1912,8 @@ async fn the_reads_other_crates_make_check_the_hash() {
     for offset in [0, 9] {
         refused(reads::lost_among(&tx, 41, &[offset]).await.unwrap_err());
         refused(reads::leaf_at(&tx, 41, offset).await.unwrap_err());
+        let numbered = reads::numbered(&tx, 41, offset, (0, 999), (0, 999)).await;
+        refused(numbered.unwrap_err());
         refused(reads::times_at(&tx, 41, &[offset]).await.unwrap_err());
         refused(
             reads::keys_between(&tx, 41, offset, offset + 2)
@@ -2018,6 +2052,8 @@ async fn the_database_refuses_to_rewrite_the_log() {
             "DELETE FROM log.segment_manifest WHERE partition = 52",
             "TRUNCATE log.partition CASCADE",
             "TRUNCATE log.record",
+            "TRUNCATE log.record_0000000000000033",
+            "TRUNCATE log.record_0000000000000034",
             "TRUNCATE log.merkle_node",
             "TRUNCATE log.checkpoint",
             "TRUNCATE log.segment_manifest",
@@ -2057,6 +2093,101 @@ async fn the_database_refuses_to_rewrite_the_log() {
     .await
     .unwrap();
     assert_eq!(log::partitions(&tx).await.unwrap(), [0x33]);
+}
+
+// 0013 §2, A140: a record table made before the trigger that refuses its `TRUNCATE` gets it
+// from the migration, which waits for no reader, and does not stand in the way of a unit of
+// work that is open and goes on to another partition.
+#[tokio::test]
+async fn the_record_tables_there_are_get_the_truncate_trigger() {
+    if skipped() {
+        return;
+    }
+    let mut store = PgLog::new(fresh().await);
+    let k = Segments::new(4).unwrap();
+    for p in [1, 2] {
+        store.create_partition(p, k).await.unwrap();
+        store.append(p, draft(p)).await.unwrap();
+    }
+    let client = store.into_inner();
+    // As they were made before.
+    client
+        .batch_execute(
+            "DROP TRIGGER append_only_truncate ON log.record_0000000000000001;
+             DROP TRIGGER append_only_truncate ON log.record_0000000000000002",
+        )
+        .await
+        .unwrap();
+    let truncated = async |table: &str| {
+        let sql = format!("BEGIN; TRUNCATE log.{table}; ROLLBACK");
+        let out = client.batch_execute(&sql).await;
+        client.batch_execute("ROLLBACK").await.unwrap();
+        out.map_err(|e| e.as_db_error().unwrap().message().to_string())
+    };
+    assert_eq!(truncated("record_0000000000000001").await, Ok(()));
+
+    let mut reader = reconnect_same(&client).await;
+    let read = reader.transaction().await.unwrap();
+    read.query("SELECT * FROM log.record", &[]).await.unwrap();
+    // An append half done: it has its partition's row and has written to the record table, and
+    // has not moved the row, which it does last.
+    let mut writer = reconnect_same(&client).await;
+    let write = writer.transaction().await.unwrap();
+    write
+        .batch_execute(
+            "SELECT 1 FROM log.partition WHERE partition = 2 FOR UPDATE;
+             LOCK TABLE log.record_0000000000000002 IN ROW EXCLUSIVE MODE",
+        )
+        .await
+        .unwrap();
+
+    let migration = scatter_log_postgres::MIGRATIONS
+        .iter()
+        .find(|m| m.name == "0008_partition_truncate")
+        .unwrap()
+        .sql;
+    let mut migrating = reconnect_same(&client).await;
+    let pid: i32 = migrating
+        .query_one("SELECT pg_backend_pid()", &[])
+        .await
+        .unwrap()
+        .get(0);
+    let run = tokio::spawn(async move {
+        let tx = migrating.transaction().await?;
+        tx.batch_execute(migration).await?;
+        tx.commit().await
+    });
+    // It waits for the writer, holding no record table the writer may come to.
+    while client
+        .query_opt(
+            "SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted",
+            &[&pid],
+        )
+        .await
+        .unwrap()
+        .is_none()
+    {
+        assert!(!run.is_finished(), "it did not wait for the writer");
+        tokio::task::yield_now().await;
+    }
+    append_in(&write, 2, draft(3)).await;
+    append_in(&write, 1, draft(4)).await;
+    write.commit().await.unwrap();
+    // The reader's transaction is still open.
+    run.await.unwrap().unwrap();
+    read.query("SELECT * FROM log.record", &[]).await.unwrap();
+    read.commit().await.unwrap();
+
+    for table in ["record_0000000000000001", "record_0000000000000002"] {
+        assert_eq!(
+            truncated(table).await,
+            Err(format!(
+                "log-append-only: TRUNCATE on log.{table} is refused: the log is not emptied"
+            ))
+        );
+    }
+    // Again changes nothing, and it no longer needs a lock on any of the tables.
+    client.batch_execute(migration).await.unwrap();
 }
 
 /// `draft(n)`, asking for the time `asked`.

@@ -196,6 +196,12 @@ pub struct CreateForm {
     pub own_login_help: String,
     /// Whether it is ticked.
     pub own_login_checked: bool,
+    /// **This is a new use of an address that another wiki had** (08 §1.1; 0111 A6).
+    pub new_use: String,
+    /// What declaring a new use does.
+    pub new_use_help: String,
+    /// Whether it is ticked.
+    pub new_use_checked: bool,
     /// The reason.
     pub reason: FieldModel,
     /// **Request the wiki**.
@@ -254,6 +260,7 @@ struct Returned {
     name: String,
     owner_name: String,
     own_login: bool,
+    new_use: bool,
     reason: String,
 }
 
@@ -333,6 +340,9 @@ fn create_form(m: &Messages, token: &str, back: &Returned) -> CreateForm {
         own_login: m.get("ts-tenants-own-login"),
         own_login_help: m.get("ts-tenants-own-login-help"),
         own_login_checked: back.own_login,
+        new_use: m.get("ts-tenants-new-use"),
+        new_use_help: m.get("ts-tenants-new-use-help"),
+        new_use_checked: back.new_use,
         reason: field(m, "reason", &back.reason, false),
         submit: button(&m.get("ts-tenants-submit"), Weight::Primary),
     }
@@ -649,6 +659,7 @@ pub async fn post(
         reason: field("reason"),
         token,
         act: String::new(),
+        new_use: form.contains_key("new_use"),
     };
     match site.client().file_tenant_request(&incoming, &ask).await {
         Ok(Saved::Ok(r)) => {
@@ -670,6 +681,7 @@ pub async fn post(
                 name: ask.name,
                 owner_name: ask.owner_name,
                 own_login,
+                new_use: ask.new_use,
                 reason: ask.reason,
             };
             page(site, &mut cx, headers, &incoming, back).await

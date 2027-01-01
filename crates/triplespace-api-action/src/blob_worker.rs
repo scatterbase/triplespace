@@ -33,9 +33,20 @@ pub async fn drain(app: &App) -> Result<Pass, String> {
         return Ok(Pass::default());
     };
     let mut client = app.pool().get().await.map_err(|e| e.to_string())?;
-    triplespace_files::destroy::pass(blobs, &mut client)
+    let pass = triplespace_files::destroy::pass(blobs, &mut client)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if pass.emptied > 0 {
+        // A request for a wiki with the slug may have waited for it (0111 A6).
+        client
+            .execute(
+                "SELECT pg_notify($1, '')",
+                &[&triplespace_api_ingest::tenant_requests::CHANNEL],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(pass)
 }
 
 /// The sweeps, as at `now`: the stash entries that have lapsed, then each tenant's
@@ -87,7 +98,7 @@ pub async fn sweep(app: &App, now: SystemTime) -> Result<Vec<(String, Swept)>, S
         .await
         .map_err(|e| e.to_string())?;
     for tenant in erased {
-        let done = triplespace_files::destroy::erase_scope(blobs, &client, &tenant)
+        let done = triplespace_files::destroy::erase_scope(blobs, &mut client, &tenant)
             .await
             .map_err(|e| e.to_string())?;
         if done.erased > 0 {

@@ -1,7 +1,7 @@
 //! The narrow reads of `log.record` that other crates make: the highest revision ID of a
-//! key, the newest header of a key, the keys in a range, the keys erased, the page ID a key
-//! carries, a leaf, the times of records, the records whose key has a prefix, the records
-//! lost (22 §1.2 rule 13; 0006 A62).
+//! key, the newest header of a key, the records with a page or a revision ID in a span, the
+//! keys in a range, the keys erased, the page ID a key carries, a leaf, the times of records,
+//! the records whose key has a prefix, the records lost (22 §1.2 rule 13; 0006 A62).
 //!
 //! Each checks the partition's hash function in the statement that reads, as the log
 //! store's own reads do (01 §1.2; 0006 A61): the registry's row is the statement's root
@@ -144,6 +144,115 @@ pub async fn latest_header<C: PgClient>(
         Some(r) => Ok(Some((from_db(r.get(2))?, Header::decode(r.get(3))?))),
         None => Ok(None),
     }
+}
+
+/// [`latest_header`] for several keys: each key that has a record, with its newest.
+///
+/// # Errors
+///
+/// The database's, a header that does not decode, or a hash function this release does
+/// not compute.
+pub async fn latest_headers<C: PgClient>(
+    client: &C,
+    partition: u64,
+    keys: &[String],
+) -> Result<BTreeMap<String, (u64, Header)>, StoreError> {
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, r.key, r.\"offset\", r.header FROM log.partition p
+           LEFT JOIN (SELECT k.key, n.\"offset\", n.header FROM unnest($2::text[]) AS k(key)
+                       CROSS JOIN LATERAL (SELECT \"offset\", header FROM log.record
+                                            WHERE partition = $1 AND key = k.key
+                                            ORDER BY \"offset\" DESC LIMIT 1) n) r ON true
+          WHERE p.partition = $1",
+        &[&partition_to_db(partition), &keys],
+    )
+    .await?;
+    checked(rows, text(2))?
+        .iter()
+        .map(|r| {
+            Ok((
+                r.get::<_, String>(2),
+                (from_db(r.get(3))?, Header::decode(r.get(4))?),
+            ))
+        })
+        .collect()
+}
+
+/// The offsets of `key`'s records with these revision IDs, by revision ID: what
+/// [`crate::log::offset_of_revid`] answers for one. It reads the key's history, since no
+/// index has the revision ID.
+///
+/// # Errors
+///
+/// The database's, or a hash function this release does not compute.
+pub async fn offsets_of_revids<C: PgClient>(
+    client: &C,
+    partition: u64,
+    key: &str,
+    revids: &[u64],
+) -> Result<BTreeMap<u64, u64>, StoreError> {
+    if revids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let revids: Vec<i64> = revids.iter().map(|&r| to_db(r)).collect::<Result<_, _>>()?;
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, r.revid, r.\"offset\" FROM log.partition p
+           LEFT JOIN log.record r ON r.partition = $1 AND r.key = $2 AND r.revid = ANY($3)
+          WHERE p.partition = $1",
+        &[&partition_to_db(partition), &key, &revids],
+    )
+    .await?;
+    checked(rows, int(2))?
+        .iter()
+        .map(|r| Ok((from_db(r.get(2))?, from_db(r.get(3))?)))
+        .collect()
+}
+
+/// A record's offset, and the page ID and the revision ID its header has.
+pub type Numbers = (u64, Option<u64>, Option<u64>);
+
+/// The records at offset `from` of the partition or after it whose page ID is above
+/// `pages.0` and at most `pages.1`, or whose revision ID is in `revisions` likewise, in
+/// offset order. No index has either number, so it reads the partition from `from` on.
+///
+/// # Errors
+///
+/// The database's, or a hash function this release does not compute.
+pub async fn numbered<C: PgClient>(
+    client: &C,
+    partition: u64,
+    from: u64,
+    pages: (u64, u64),
+    revisions: (u64, u64),
+) -> Result<Vec<Numbers>, StoreError> {
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, r.\"offset\", r.page_id, r.revid FROM log.partition p
+           LEFT JOIN log.record r ON r.partition = $1 AND r.\"offset\" >= $2
+                AND ((r.page_id > $3 AND r.page_id <= $4) OR (r.revid > $5 AND r.revid <= $6))
+          WHERE p.partition = $1 ORDER BY r.\"offset\"",
+        &[
+            &partition_to_db(partition),
+            &to_db(from)?,
+            &to_db(pages.0)?,
+            &to_db(pages.1)?,
+            &to_db(revisions.0)?,
+            &to_db(revisions.1)?,
+        ],
+    )
+    .await?;
+    checked(rows, int(2))?
+        .iter()
+        .map(|r| {
+            let id = |i| r.get::<_, Option<i64>>(i).map(from_db).transpose();
+            Ok((from_db(r.get(2))?, id(3)?, id(4)?))
+        })
+        .collect()
 }
 
 /// The offset of the newest record under `key` in the partition, where none of the records
