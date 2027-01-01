@@ -78,6 +78,12 @@ pub(super) const LOADED_LABEL: &str = "loadedlabel8873";
 /// The confidential item's identifier: what `GET /identifiers` is asked for. A request
 /// carries it, so it is not looked for; the item's ID in the answer is.
 const SEALED_KEY: &str = "sealedkey8874";
+/// The host the confidential item has a sitelink to, which `GET /sitelinks` is asked for, and
+/// the page, which `GET /sitelinks/resolve` is: that answers with the item's ID, and the
+/// others with the page's path.
+const SEALED_HOST: &str = "sealed.example";
+const SEALED_PAGE: &str = "https://sealed.example/sealedpath8890";
+const SEALED_PATH: &str = "sealedpath8890";
 /// What the first change set of the sealed item and the first revision of the sealed page
 /// say that their second ones do not: an erasure of the first alone takes these and leaves
 /// the rest (0126 §3; 03 §9.11 step 2).
@@ -138,6 +144,7 @@ pub(super) const SEALED: &[&str] = &[
     SET_ITEM_LABEL,
     LISTED_TITLE,
     UNNAMED_LABEL,
+    SEALED_PATH,
     MAIN_TITLE,
     LOADED_LABEL,
     ITEM_FIRST_LABEL,
@@ -1041,6 +1048,13 @@ fn rest_bundles(f: &Fixtures) -> Vec<Dict> {
         ("property", f.catalog.clone()),
         ("value", SEALED_KEY.to_string()),
     ]));
+    // `GET /sitelinks` and `GET /sitelinks/resolve`: it has this page too.
+    out.push(dict(&[("host", SEALED_HOST.to_string())]));
+    out.push(dict(&[
+        ("host", "example".to_string()),
+        ("parents", "1".to_string()),
+    ]));
+    out.push(dict(&[("url", SEALED_PAGE.to_string())]));
     let mut targets = vec![
         format!("page:{}", f.sealed_id),
         format!("page:{}", f.sub_id),
@@ -1134,6 +1148,7 @@ fn paths(path: &str, f: &Fixtures) -> Vec<String> {
             .map(str::to_string)
             .to_vec(),
             "slug" => vec![TENANT.to_string()],
+            "host" => vec![SEALED_HOST.to_string()],
             // A file's title (12 §5.3): the uploaded one, and one no file has.
             "title" if path.starts_with("/file/") => {
                 vec![f.file.clone(), "Example.png".to_string()]
@@ -2401,6 +2416,8 @@ pub(super) async fn plant_open(
                 "mainsnak": {"snaktype": "value", "property": catalog, "datatype": "external-id",
                     "datavalue": {"value": SEALED_KEY, "type": "string"}},
                 "type": "statement", "rank": "normal"}));
+            // And a sitelink, which `GET /sitelinks` lists it for.
+            data["sitelinks"] = json!({SEALED_HOST: {"site": SEALED_HOST, "url": SEALED_PAGE}});
         }
         let made = alice
             .api_post(&format!(

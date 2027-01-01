@@ -2359,6 +2359,537 @@
         }
       }
     },
+    "/entity/{id}/sitelinks/{host}": {
+      "get": {
+        "operationId": "getEntitySitelink",
+        "summary": "An item's link to a host",
+        "description": "The item's sitelink to the host, in the caller's resolved view: a mirror's link is given as the tenant's own is, and one the wiki leaves out of its pages is not given (chapter 06 §4.4, §4.5; ADR 0026 §7). An entity that does not exist, or that the viewer may not see, answers 404 alike (ADR 0056 §5).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "An entity ID in any form the Action API accepts: `Q6`, `XDQ12`, `Item:Q6`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "description": "The host the link is to (`en.wikipedia.org`), or the ID of a site alias for one (`enwiki`), the wiki's own aliases included (chapter 06 §4.3).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The link.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Tag": {
+                "description": "Public responses only: `entity:{id}` for each entity named.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitySitelink"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "400": {
+            "description": "The ID does not parse (`invalid-entity-id`), or `{host}` is neither a host nor the ID of a site (`not-recognized-site`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read (`permissiondenied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such entity, or none the viewer may see (`entity-not-found`), or it has no link to the host (`no-such-sitelink`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "The host is not a tenant of this instance (`misdirected`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putEntitySitelink",
+        "summary": "Set an item's link to a host",
+        "description": "Gives the item the link, in place of any it has to the host. It is the write `action=wbsetsitelink` makes, with its checks and its rights, but the link is replaced whole: `badges` left out means none, where `wbsetsitelink` keeps those there are (ADR 0026 A22).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "An entity ID in any form the Action API accepts: `Q6`, `XDQ12`, `Item:Q6`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "description": "The host the link is to (`en.wikipedia.org`), or the ID of a site alias for one (`enwiki`), the wiki's own aliases included (chapter 06 §4.3).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SitelinkPut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The item had a link to the host, which this one replaced.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SitelinkWritten"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The item had none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SitelinkWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body does not read (`badbody`); the ID does not parse (`invalid-entity-id`) or is not an item's (`not-item`); `{host}` is neither a host nor the ID of a site (`not-recognized-site`); the URL is on another host (`inconsistent-site`), of a scheme the wiki does not take (`ts-sitelink-scheme`), or no URL (`param-illegal`); the site can have no page of that title (`no-external-page`); a badge is not one (`not-badge`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permissiondenied`, `badtoken`, `blocked`, or a host the farm or the wiki refuses (`ts-sitelink-denied`, with `denied` beside it).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such entity, or none the caller may see (`entity-not-found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another item has the page (`sitelink-conflict`, with the page and, where the caller may read it, the item in `conflict`), or the link changed since `baserevid` (`editconflict`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "The host is not a tenant of this instance (`misdirected`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The wiki takes no writes (`readonly`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteEntitySitelink",
+        "summary": "Take away an item's link to a host",
+        "description": "Removes the tenant's own link. Where that had hidden a mirror's link to the host, the mirror's stands again and is the answer's `sitelink`; a mirror's link itself cannot be removed (chapter 06 §4.5; ADR 0026 A22).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "An entity ID in any form the Action API accepts: `Q6`, `XDQ12`, `Item:Q6`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "description": "The host the link is to (`en.wikipedia.org`), or the ID of a site alias for one (`enwiki`), the wiki's own aliases included (chapter 06 §4.3).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SitelinkDelete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The link is removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SitelinkWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body does not read (`badbody`); the ID does not parse (`invalid-entity-id`) or is not an item's (`not-item`); `{host}` is neither a host nor the ID of a site (`not-recognized-site`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permissiondenied`, `badtoken` or `blocked`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such entity, or none the caller may see (`entity-not-found`), or it has no link to the host (`no-such-sitelink`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The link is a mirror's, which only its provider changes (`ts-foreign-sitelink`, with the provider in `foreign`), or it changed since `baserevid` (`editconflict`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "The host is not a tenant of this instance (`misdirected`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The wiki takes no writes (`readonly`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sitelinks": {
+      "get": {
+        "operationId": "listSitelinks",
+        "summary": "The links to a host",
+        "description": "The sitelinks of the caller's resolved view to a host and, with `parents=1`, to every host beneath it, each with the item that has it (ADR 0026 §7). Paged by host, a domain's hosts together, and then by item: `continue` is given while there may be more. A link the wiki does not show is left out after its page is read, so a page may hold fewer links than `limit`, or none, and still have a `continue`. Labels are not included; `GET /labels` gives a page of them in one call.",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "query",
+            "required": true,
+            "description": "The host, or the ID of a site alias for one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "parents",
+            "in": "query",
+            "required": false,
+            "description": "`1` lists the links to the hosts beneath `host` too: those to `en.wikipedia.org` under `wikipedia.org`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ],
+              "default": "0"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Items per page: 50 by default, 100 at most.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "continue",
+            "in": "query",
+            "required": false,
+            "description": "The `continue` of the page before: the links after it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the links.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Tag": {
+                "description": "Public responses only: `entity:{id}` for each entity named.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sitelinks"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "400": {
+            "description": "No `host` (`param-missing`), one that is neither a host nor the ID of a site (`not-recognized-site`), or another parameter out of its range (`bad-parameter`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read (`permissiondenied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "The host is not a tenant of this instance (`misdirected`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sitelinks/resolve": {
+      "get": {
+        "operationId": "resolveSitelink",
+        "summary": "The item that has a page",
+        "description": "The item whose sitelink is the URL, in the caller's resolved view: the tenant's own before a mirror's (ADR 0026 §7). The URL is normalized first (chapter 06 §4.1). Where no item has it under its own scheme, the one that has it under the other of `http` and `https` is given.",
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "required": true,
+            "description": "The page's URL.",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Tag": {
+                "description": "Public responses only: `entity:{id}` for each entity named.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SitelinkResolution"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "400": {
+            "description": "No `url` (`param-missing`), one that is no URL (`param-illegal`), or one of a scheme the wiki does not take (`ts-sitelink-scheme`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read (`permissiondenied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No item the caller may see has the page (`unresolved`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "The host is not a tenant of this instance (`misdirected`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/settings/schema": {
       "get": {
         "operationId": "getSettingsSchema",
@@ -16801,6 +17332,282 @@
               ]
             },
             "description": "Where it refers, in this order, each at most once."
+          }
+        }
+      },
+      "Sitelink": {
+        "type": "object",
+        "required": [
+          "host",
+          "site",
+          "title",
+          "url",
+          "badges"
+        ],
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "The host the link is to, in A-label form."
+          },
+          "site": {
+            "type": "string",
+            "description": "The site as the entity's JSON names it: an alias's ID where the host has one, else the host."
+          },
+          "title": {
+            "type": "string",
+            "description": "The page's title on a site with an alias, else the URL's path, query and fragment."
+          },
+          "url": {
+            "type": "string",
+            "description": "The page's URL.",
+            "format": "uri"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The items that are the link's badges."
+          }
+        }
+      },
+      "EntitySitelink": {
+        "type": "object",
+        "required": [
+          "id",
+          "sitelink"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The item's ID, in source form."
+          },
+          "sitelink": {
+            "$ref": "#/components/schemas/Sitelink"
+          }
+        }
+      },
+      "SitelinkPut": {
+        "type": "object",
+        "description": "The link, by its `title` or its `url`. A field not listed here is refused.",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The page's title on a site with an alias, or the path, query and fragment of its URL."
+          },
+          "url": {
+            "type": "string",
+            "description": "The page's URL, which is on the host of the path.",
+            "format": "uri"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The link's badges; none when left out."
+          },
+          "summary": {
+            "type": "string",
+            "description": "The edit's summary."
+          },
+          "baserevid": {
+            "type": "integer",
+            "description": "The item's revision the change was made from; a change to the link since then refuses it."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Change tags."
+          },
+          "bot": {
+            "type": "boolean",
+            "description": "Marks the edit as a bot's, for who holds the `bot` right."
+          },
+          "batch": {
+            "type": "string",
+            "description": "The batch the edit joins, as `action=wbeditentity` takes it."
+          },
+          "watchlist": {
+            "type": "string",
+            "enum": [
+              "watch",
+              "unwatch",
+              "preferences",
+              "nochange"
+            ],
+            "description": "What the edit does to the caller's watchlist."
+          },
+          "token": {
+            "type": "string",
+            "description": "The CSRF token, for a session write."
+          }
+        },
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "url"
+            ]
+          }
+        ]
+      },
+      "SitelinkDelete": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The edit's summary."
+          },
+          "baserevid": {
+            "type": "integer",
+            "description": "The item's revision the change was made from; a change to the link since then refuses it."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Change tags."
+          },
+          "bot": {
+            "type": "boolean",
+            "description": "Marks the edit as a bot's, for who holds the `bot` right."
+          },
+          "batch": {
+            "type": "string",
+            "description": "The batch the edit joins, as `action=wbeditentity` takes it."
+          },
+          "watchlist": {
+            "type": "string",
+            "enum": [
+              "watch",
+              "unwatch",
+              "preferences",
+              "nochange"
+            ],
+            "description": "What the edit does to the caller's watchlist."
+          },
+          "token": {
+            "type": "string",
+            "description": "The CSRF token, for a session write."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SitelinkWritten": {
+        "type": "object",
+        "required": [
+          "id",
+          "sitelink",
+          "lastrevid"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The item's ID."
+          },
+          "sitelink": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Sitelink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The link to the host that stands now."
+          },
+          "lastrevid": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The item's latest local revision."
+          },
+          "batch": {
+            "type": "integer",
+            "description": "The batch the edit joined, where it joined one."
+          }
+        }
+      },
+      "Sitelinks": {
+        "type": "object",
+        "required": [
+          "host",
+          "links"
+        ],
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "The host asked for, in A-label form."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "type",
+                "sitelink"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The entity's ID, in source form."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Its page title: `Item:Q42`."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Its entity type."
+                },
+                "sitelink": {
+                  "$ref": "#/components/schemas/Sitelink"
+                }
+              }
+            }
+          },
+          "continue": {
+            "type": "string",
+            "description": "Where the next page starts; absent on the last."
+          }
+        }
+      },
+      "SitelinkResolution": {
+        "type": "object",
+        "required": [
+          "url",
+          "id",
+          "title",
+          "type"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The URL asked for, normalized."
+          },
+          "id": {
+            "type": "string",
+            "description": "The item's ID."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its page title."
+          },
+          "type": {
+            "type": "string",
+            "description": "`item`."
           }
         }
       },

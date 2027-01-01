@@ -23,6 +23,9 @@
 //!   (0012 §7; 18 §5.1).
 //! - `GET /entity/{id}/referrers` ([`referrers`]): the entities that refer to an entity,
 //!   with where, paged (0012 §5, A109; 03 §4.3).
+//! - `GET`, `PUT` and `DELETE /entity/{id}/sitelinks/{host}`, `GET /sitelinks` and
+//!   `GET /sitelinks/resolve` ([`sitelinks`]): an item's link to a host, the links to a host
+//!   and those beneath it, and the item that has a page (0026 §7).
 //!
 //! - `GET /settings/schema`, `GET /settings` and `PATCH /settings` ([`settings`]): the
 //!   registered settings, their resolved values with origins, and saving them through the
@@ -108,6 +111,7 @@ pub mod reports;
 pub mod reserve;
 pub mod resolve;
 pub mod settings;
+pub mod sitelinks;
 pub mod subsidiaries;
 pub mod suggest;
 pub mod tenancy;
@@ -177,6 +181,11 @@ rest_operations! {
     get "/entity/{id}/changes/{partition}/{offset}" => diff::change;
     get "/entity/{id}/compare" => diff::compare;
     get "/entity/{id}/referrers" => referrers::handle;
+    get "/entity/{id}/sitelinks/{host}" => sitelinks::get;
+    put "/entity/{id}/sitelinks/{host}" => sitelinks::put;
+    delete "/entity/{id}/sitelinks/{host}" => sitelinks::delete;
+    get "/sitelinks" => sitelinks::list;
+    get "/sitelinks/resolve" => sitelinks::resolve;
     get "/settings/schema" => settings::schema;
     get "/settings" => settings::get;
     patch "/settings" => settings::patch;

@@ -1927,3 +1927,395 @@ async fn the_update_stream_follows_the_aliases() {
     assert!(!want.contains(&named("Lune")) && !want.contains(&named("Mars")));
     let _ = std::fs::remove_dir_all(&dumps);
 }
+
+const REST: &str = "/w/rest.php/triplespace/v0";
+
+impl Browser {
+    /// A REST request, with the caller's token where it has a body.
+    async fn rest(&mut self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        let body = match body {
+            None => None,
+            Some(mut b) => {
+                let t = self.api("action=query&meta=tokens").await;
+                b["token"] = t["query"]["tokens"]["csrftoken"].clone();
+                Some(("application/json".to_string(), b.to_string().into_bytes()))
+            }
+        };
+        let g = self.send(method, &format!("{REST}{path}"), body).await;
+        let v = serde_json::from_str(&g.body).unwrap_or(Value::Null);
+        (g.status.as_u16(), v)
+    }
+
+    /// Every link `GET /sitelinks` lists, as the item and the URL, page by page.
+    async fn links_to(&mut self, query: &str, limit: usize) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut from = String::new();
+        loop {
+            let at = format!("/sitelinks?{query}&limit={limit}&continue={}", enc(&from));
+            let (status, v) = self.rest("GET", &at, None).await;
+            assert_eq!(status, 200, "{at}: {v}");
+            let rows = v["links"].as_array().unwrap();
+            assert!(rows.len() <= limit, "{at}: {v}");
+            out.extend(rows.iter().map(|r| {
+                let url = r["sitelink"]["url"].as_str().unwrap();
+                (r["id"].as_str().unwrap().to_string(), url.to_string())
+            }));
+            let Some(next) = v["continue"].as_str() else {
+                return out;
+            };
+            assert_ne!(next, from, "{at}: {v}");
+            from = next.to_string();
+        }
+    }
+}
+
+// 0026 §7 (A22); 18 §3.2: an item's link to a host is read, put and deleted by the host or
+// by an alias for it, and the refusals are the Action API's under HTTP's statuses.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn one_link_is_read_put_and_deleted_over_rest() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let o = &mut w.owner;
+    let item = o
+        .new_item(&json!({"labels": {"en": {"language": "en", "value": "Linked"}}}))
+        .await;
+    let at = format!("/entity/{item}/sitelinks/enwiki");
+    let by_host = format!("/entity/{item}/sitelinks/en.wikipedia.org");
+    let (status, v) = o.rest("GET", &at, None).await;
+    assert_eq!((status, &v["code"]), (404, &json!("no-such-sitelink")));
+
+    let put = json!({"title": "earth_(planet)", "badges": ["WDQ17437796"], "summary": "A page"});
+    let (status, v) = o.rest("PUT", &at, Some(put)).await;
+    let earth = json!({"host": "en.wikipedia.org", "site": "enwiki", "title": "Earth (planet)",
+        "url": "https://en.wikipedia.org/wiki/Earth_(planet)", "badges": ["WDQ17437796"]});
+    assert_eq!(status, 201, "{v}");
+    assert_eq!(v["sitelink"], earth, "{v}");
+    let first = v["lastrevid"].as_u64().unwrap();
+    for path in [&at, &by_host] {
+        let (status, v) = w.anon.rest("GET", path, None).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(v, json!({"id": item, "sitelink": earth}));
+    }
+
+    // A link is replaced whole, its badges too.
+    let url = "https://en.wikipedia.org/wiki/Earth";
+    let (status, v) = o.rest("PUT", &by_host, Some(json!({"url": url}))).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["sitelink"]["title"], "Earth", "{v}");
+    assert_eq!(v["sitelink"]["badges"], json!([]), "{v}");
+
+    // What is refused, and how.
+    let missing = "/entity/Q999999/sitelinks/enwiki".to_string();
+    let unknown = format!("/entity/{item}/sitelinks/nosuchwiki");
+    for (method, path, body, status, code) in [
+        ("PUT", &at, json!({}), 400, "badbody"),
+        (
+            "PUT",
+            &at,
+            json!({"title": "A", "badge": []}),
+            400,
+            "badbody",
+        ),
+        (
+            "PUT",
+            &at,
+            json!({"url": "https://de.wikipedia.org/wiki/Erde"}),
+            400,
+            "inconsistent-site",
+        ),
+        (
+            "PUT",
+            &at,
+            json!({"url": "ftp://en.wikipedia.org/a"}),
+            400,
+            "ts-sitelink-scheme",
+        ),
+        (
+            "PUT",
+            &at,
+            json!({"title": "A", "badges": ["WDQ64"]}),
+            400,
+            "not-badge",
+        ),
+        (
+            "PUT",
+            &unknown,
+            json!({"title": "A"}),
+            400,
+            "not-recognized-site",
+        ),
+        (
+            "PUT",
+            &missing,
+            json!({"title": "A"}),
+            404,
+            "entity-not-found",
+        ),
+        (
+            "PUT",
+            &at,
+            json!({"title": "Moon", "baserevid": first}),
+            409,
+            "editconflict",
+        ),
+        (
+            "PUT",
+            &at,
+            json!({"title": "Berlin"}),
+            409,
+            "sitelink-conflict",
+        ),
+        ("DELETE", &missing, json!({}), 404, "entity-not-found"),
+    ] {
+        let (got, v) = o.rest(method, path, Some(body.clone())).await;
+        assert_eq!(
+            (got, v["code"].as_str()),
+            (status, Some(code)),
+            "{method} {path} {body}: {v}"
+        );
+        if code == "sitelink-conflict" {
+            assert!(v["conflict"].to_string().contains("WDQ64"), "{v}");
+        }
+    }
+    // A write without the token is none.
+    let sent = Some((
+        "application/json".to_string(),
+        br#"{"title": "A"}"#.to_vec(),
+    ));
+    let g = o.send("PUT", &format!("{REST}{at}"), sent).await;
+    assert_eq!(g.status, StatusCode::FORBIDDEN, "{}", g.body);
+    assert_eq!(
+        o.rest("GET", &at, None).await.1["sitelink"]["title"],
+        "Earth"
+    );
+
+    let (status, v) = o
+        .rest("DELETE", &at, Some(json!({"summary": "Gone"})))
+        .await;
+    assert_eq!((status, &v["sitelink"]), (200, &Value::Null), "{v}");
+    assert!(v["lastrevid"].as_u64().unwrap() > first, "{v}");
+    let (status, v) = o.rest("DELETE", &at, Some(json!({}))).await;
+    assert_eq!((status, &v["code"]), (404, &json!("no-such-sitelink")));
+
+    // A mirror's link gives way to the tenant's own, comes back when that is removed, and
+    // is not itself removed.
+    let mirrored = "/entity/WDQ42/sitelinks/enwiki";
+    let (status, v) = o
+        .rest("PUT", mirrored, Some(json!({"title": "Douglas"})))
+        .await;
+    assert_eq!(
+        (status, &v["sitelink"]["title"]),
+        (200, &json!("Douglas")),
+        "{v}"
+    );
+    let (status, v) = o.rest("DELETE", mirrored, Some(json!({}))).await;
+    assert_eq!(
+        (status, &v["sitelink"]["title"]),
+        (200, &json!("Douglas Adams")),
+        "{v}"
+    );
+    let (status, v) = o.rest("DELETE", mirrored, Some(json!({}))).await;
+    assert_eq!(
+        (status, &v["code"]),
+        (409, &json!("ts-foreign-sitelink")),
+        "{v}"
+    );
+}
+
+// 0026 §7 (A22); 18 §3.2: the links to a host, and with `parents` to those beneath it, in
+// pages, as the caller may read them; and the item that has a page.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn the_links_to_a_host_are_listed() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let o = &mut w.owner;
+    let mut items = Vec::new();
+    for links in [
+        json!({"enwiki": link("enwiki", "Earth"), "frwiki": link("frwiki", "Terre")}),
+        json!({"museum.example": link("museum.example", "/1")}),
+        json!({"a.museum.example": link("a.museum.example", "/2")}),
+        json!({"notmuseum.example": link("notmuseum.example", "/3")}),
+    ] {
+        items.push(o.new_item(&json!({"sitelinks": links})).await);
+    }
+    let row = |id: &str, url: &str| (id.to_string(), url.to_string());
+    let en = |title: &str| format!("https://en.wikipedia.org/wiki/{title}");
+
+    // A mirror's items and the tenant's, each link once, whatever the page's size; an
+    // edited mirrored item is the tenant's.
+    let set = [
+        ("id", "WDQ42"),
+        ("linksite", "itwiki"),
+        ("linktitle", "Adams"),
+    ];
+    assert_eq!(o.write("wbsetsitelink", &set).await["success"], 1);
+    let mut english = vec![
+        row(&items[0], &en("Earth")),
+        row("WDQ42", &en("Douglas_Adams")),
+        row("WDQ64", &en("Berlin")),
+    ];
+    for limit in [1, 2, 100] {
+        assert_eq!(
+            w.anon.links_to("host=enwiki", limit).await,
+            english,
+            "{limit}"
+        );
+        // `de`, `en`, `fr`, `it`: in the order of the hosts written backwards.
+        let all = w.anon.links_to("host=wikipedia.org&parents=1", limit).await;
+        assert_eq!(all.len(), 6, "{limit}: {all:?}");
+        assert!(
+            all.iter().filter(|r| r.1.contains("//en.")).eq(&english),
+            "{all:?}"
+        );
+    }
+    assert_eq!(w.anon.links_to("host=wikipedia.org", 10).await, []);
+    // The hosts beneath a host are not those whose names merely end as it does.
+    let museum = [
+        row(&items[1], "https://museum.example/1"),
+        row(&items[2], "https://a.museum.example/2"),
+    ];
+    assert_eq!(
+        w.anon.links_to("host=museum.example", 10).await,
+        museum[..1]
+    );
+    assert_eq!(
+        w.anon.links_to("host=museum.example&parents=1", 1).await,
+        museum
+    );
+    let (_, v) = w
+        .anon
+        .rest("GET", "/sitelinks?host=museum.example", None)
+        .await;
+    assert_eq!(
+        v,
+        json!({"host": "museum.example", "links": [{"id": items[1], "type": "item",
+            "title": format!("Item:{}", items[1]), "sitelink": {"host": "museum.example",
+            "site": "museum.example", "title": "/1", "url": "https://museum.example/1",
+            "badges": []}}]})
+    );
+    for (q, code) in [
+        ("", "param-missing"),
+        ("?host=nosuchwiki", "not-recognized-site"),
+        ("?host=enwiki&limit=0", "bad-parameter"),
+        ("?host=enwiki&parents=2", "bad-parameter"),
+        ("?host=enwiki&continue=Q1", "bad-parameter"),
+        ("/resolve", "param-missing"),
+        ("/resolve?url=nowhere", "param-illegal"),
+    ] {
+        let (status, v) = w.anon.rest("GET", &format!("/sitelinks{q}"), None).await;
+        assert_eq!((status, &v["code"]), (400, &json!(code)), "{q}: {v}");
+    }
+
+    // The item that has a page, whichever of the two schemes it is asked by.
+    for url in [
+        "https://en.wikipedia.org/wiki/Berlin",
+        "http://EN.wikipedia.org:80/wiki/Berlin",
+    ] {
+        let at = format!("/sitelinks/resolve?url={}", enc(url));
+        let (status, v) = w.anon.rest("GET", &at, None).await;
+        assert_eq!((status, &v["id"]), (200, &json!("WDQ64")), "{url}: {v}");
+        assert_eq!(v["title"], "Item:WDQ64", "{v}");
+    }
+    let earth = format!("/sitelinks/resolve?url={}", enc(&en("Earth")));
+    let nowhere = format!("/sitelinks/resolve?url={}", enc(&en("Nowhere")));
+    assert_eq!(w.anon.rest("GET", &earth, None).await.1["id"], items[0]);
+    let (status, v) = w.anon.rest("GET", &nowhere, None).await;
+    assert_eq!((status, &v["code"]), (404, &json!("unresolved")), "{v}");
+
+    // An item the caller may not read is in neither, and its link is not there.
+    let hide = json!({"restrictions": {"read": {"group": "owner"}}, "reason": "test"});
+    let (status, v) = w
+        .owner
+        .rest(
+            "PUT",
+            &format!("/acl/entity/{}", items[0]),
+            Some(hide.clone()),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(w.owner.links_to("host=enwiki", 1).await, english);
+    let hidden = english.remove(0);
+    assert_eq!(w.anon.links_to("host=enwiki", 1).await, english);
+    assert_eq!(w.anon.rest("GET", &earth, None).await.0, 404);
+    assert_eq!(w.owner.rest("GET", &earth, None).await.0, 200);
+    let one = format!("/entity/{}/sitelinks/enwiki", items[0]);
+    let (status, v) = w.anon.rest("GET", &one, None).await;
+    assert_eq!(
+        (status, &v["code"]),
+        (404, &json!("entity-not-found")),
+        "{v}"
+    );
+
+    // A mirror's link to a page the tenant's item has is not the mirror's any more, and a
+    // page of the list goes on past one that is left out.
+    sync_dump(
+        &w.database,
+        &[mirrored(
+            "Q65",
+            &json!({"museum.example": link("museum.example", "/1")}),
+        )],
+        "two",
+    )
+    .await;
+    assert_eq!(
+        w.anon.links_to("host=museum.example&parents=1", 1).await,
+        museum
+    );
+
+    // The wiki's own alias names its host and the links to it; a host its list refuses has
+    // none.
+    w.owner
+        .sets(
+            "tenant",
+            &json!({"sitelinks.aliases": [
+            {"id": "museumwiki", "host": "museum.example", "path": "/$1"}]}),
+        )
+        .await;
+    let (_, v) = w.anon.rest("GET", "/sitelinks?host=museumwiki", None).await;
+    assert_eq!(v["links"][0]["sitelink"]["site"], "museumwiki", "{v}");
+    assert_eq!(v["links"][0]["sitelink"]["title"], "1", "{v}");
+    let named = format!("/entity/{}/sitelinks/museumwiki", items[1]);
+    let (status, v) = w.anon.rest("GET", &named, None).await;
+    assert_eq!((status, &v["sitelink"]["title"]), (200, &json!("1")), "{v}");
+    w.owner
+        .sets("tenant", &json!({"sitelinks.hosts": ["a.museum.example"]}))
+        .await;
+    assert_eq!(
+        w.anon.links_to("host=museum.example&parents=1", 1).await,
+        museum[..1]
+    );
+    assert_eq!(w.anon.links_to("host=a.museum.example", 1).await, []);
+    let refused = enc("https://a.museum.example/2");
+    let at = format!("/sitelinks/resolve?url={refused}");
+    assert_eq!(w.anon.rest("GET", &at, None).await.0, 404);
+    let put = Some(json!({"title": "/4"}));
+    let (status, v) = w
+        .owner
+        .rest(
+            "PUT",
+            &format!("/entity/{}/sitelinks/a.museum.example", items[1]),
+            put,
+        )
+        .await;
+    assert_eq!(
+        (status, &v["code"]),
+        (403, &json!("ts-sitelink-denied")),
+        "{v}"
+    );
+    assert!(v.get("denied").is_some(), "{v}");
+
+    // A private wiki says nothing of its links or its aliases to an outsider.
+    let (status, v) = w
+        .owner
+        .rest("PUT", &format!("/acl/tenant/{TENANT}"), Some(hide))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    for at in [
+        "/sitelinks?host=museumwiki",
+        "/sitelinks?host=nosuchwiki",
+        &earth,
+    ] {
+        assert_eq!(w.anon.rest("GET", at, None).await.0, 403, "{at}");
+    }
+    assert_eq!(w.owner.links_to("host=enwiki", 5).await[0], hidden);
+}

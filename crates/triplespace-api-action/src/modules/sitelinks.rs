@@ -223,7 +223,8 @@ fn read(
 }
 
 /// A link as it is served: with its `url`, whether or not it is stored with one (06 §4.3).
-pub(crate) fn served(link: &Sitelink) -> Sitelink {
+#[must_use]
+pub fn served(link: &Sitelink) -> Sitelink {
     let mut link = link.clone();
     if link.url.is_none() {
         link.url = SiteRegistry::default_registry().sitelink_url(&link);
@@ -232,7 +233,8 @@ pub(crate) fn served(link: &Sitelink) -> Sitelink {
 }
 
 /// A stored link as it is served on a wiki with the site aliases `sites`.
-fn shown(link: &Sitelink, sites: &SiteRegistry) -> Sitelink {
+#[must_use]
+pub fn shown(link: &Sitelink, sites: &SiteRegistry) -> Sitelink {
     sites.aliased(link).unwrap_or_else(|| served(link))
 }
 
@@ -628,7 +630,8 @@ pub(super) async fn subject_of(ctx: &Ctx, site: &str, title: &str) -> Result<Ent
 
 /// The link of an entity to a host, whatever it is keyed by; the one a write gives it,
 /// where a mirror's stands beside that under its upstream's own name for the site.
-fn on_host<'a>(
+#[must_use]
+pub fn on_host<'a>(
     sites: &SiteRegistry,
     links: &'a BTreeMap<String, Sitelink>,
     host: &str,
@@ -735,47 +738,209 @@ pub(super) async fn wbsetsitelink(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespo
         return Err(not_item(ctx.params.get("new").unwrap_or_default()));
     }
     let (subject, _) = subject_from_id_or_new(ctx).await?;
-    if subject.base.entity_type != EntityType::Item {
-        return Err(not_item(subject.id.as_str()));
-    }
-    let old = on_host(sites, &subject.base.sitelinks, &host).cloned();
-    let mut after = subject.base.clone();
-    let removes = page.is_none() && (title.is_some() || badges.is_none());
-    if removes {
-        if old.is_some()
-            && let Some(e) = foreign_link(sites, &subject, &host)
-        {
-            return Err(e);
-        }
-        after
-            .sitelinks
-            .retain(|_, l| host_of(sites, l).as_ref() != Some(&host));
-    } else {
-        let mut link = match (page, &old) {
-            (Some(page), _) => page,
-            (None, Some(old)) => old.clone(),
-            (None, None) => return Err(no_such_sitelink(site.unwrap_or(&host))),
-        };
-        link.badges =
-            badges.unwrap_or_else(|| old.as_ref().map(|o| o.badges.clone()).unwrap_or_default());
-        put(sites, &mut after, &host, link);
-    }
-    let (lastrevid, now) = save_with(ctx, &subject, &after, meta, Vec::new()).await?;
-    // What stands now: after a removal, the mirror's link where the local one hid it.
-    let stands = now
-        .as_ref()
-        .and_then(|c| on_host(sites, &c.resolved.entity.sitelinks, &host));
+    let change = match page {
+        None if title.is_some() || badges.is_none() => Change::Remove,
+        page => Change::Set { page, badges },
+    };
+    let named = site.unwrap_or(&host);
+    let written = write_one(ctx, meta, sites, &subject, (&host, named), change).await?;
     let mut links = Map::new();
-    if let Some(link) = stands {
-        links.insert(link.site.clone(), json!(served(link)));
-    } else if let Some(old) = old {
-        let old = shown(&old, sites);
+    if let Some(link) = &written.link {
+        links.insert(link.site.clone(), json!(link));
+    } else if let Some(old) = &written.was {
         links.insert(
             old.site.clone(),
             json!({"site": old.site, "title": old.title, "removed": ""}),
         );
     }
-    Ok(link_response(&subject.id, lastrevid, &links))
+    Ok(link_response(&subject.id, written.lastrevid, &links))
+}
+
+/// What a write makes of an item's one link to a host.
+enum Change {
+    /// The link is to `page`, or to the page it is to already, with `badges`, or with those
+    /// it has already.
+    Set {
+        page: Option<Sitelink>,
+        badges: Option<Vec<EntityId>>,
+    },
+    /// The item has no link to the host.
+    Remove,
+}
+
+/// What a write of an item's one link to a host left.
+#[derive(Debug, Clone)]
+pub struct Written {
+    /// The item.
+    pub id: EntityId,
+    /// Its latest local revision.
+    pub lastrevid: Option<u64>,
+    /// The link that stands now, as it is served: after a removal, a mirror's that the
+    /// local one had hidden.
+    pub link: Option<Sitelink>,
+    /// The link that stood before, as it was served.
+    pub was: Option<Sitelink>,
+}
+
+/// Makes `change` to the link of `subject` to `host`, which the caller called `named`.
+async fn write_one(
+    ctx: &Ctx,
+    meta: &EditMeta,
+    sites: &SiteRegistry,
+    subject: &Subject,
+    (host, named): (&str, &str),
+    change: Change,
+) -> Result<Written, ApiError> {
+    if subject.base.entity_type != EntityType::Item {
+        return Err(not_item(subject.id.as_str()));
+    }
+    let old = on_host(sites, &subject.base.sitelinks, host).cloned();
+    let mut after = subject.base.clone();
+    match change {
+        Change::Remove => {
+            if old.is_some()
+                && let Some(e) = foreign_link(sites, subject, host)
+            {
+                return Err(e);
+            }
+            after
+                .sitelinks
+                .retain(|_, l| host_of(sites, l).as_deref() != Some(host));
+        }
+        Change::Set { page, badges } => {
+            let mut link = match (page, &old) {
+                (Some(page), _) => page,
+                (None, Some(old)) => old.clone(),
+                (None, None) => return Err(no_such_sitelink(named)),
+            };
+            link.badges = badges
+                .unwrap_or_else(|| old.as_ref().map(|o| o.badges.clone()).unwrap_or_default());
+            put(sites, &mut after, host, link);
+        }
+    }
+    let (lastrevid, now) = save_with(ctx, subject, &after, meta, Vec::new()).await?;
+    let stands = now
+        .as_ref()
+        .and_then(|c| on_host(sites, &c.resolved.entity.sitelinks, host));
+    Ok(Written {
+        id: subject.id.clone(),
+        lastrevid,
+        link: stands.map(served),
+        was: old.map(|o| shown(&o, sites)),
+    })
+}
+
+/// The host `site` names on the request's tenant, by an alias's ID or as itself.
+///
+/// # Errors
+///
+/// `not-recognized-site`; the database's.
+pub async fn host_named(ctx: &Ctx, site: &str) -> Result<String, ApiError> {
+    rules_read(ctx)
+        .await?
+        .sites
+        .site_host(site)
+        .ok_or_else(|| unknown_site(site))
+}
+
+/// Gives the item `id` the link to `site`, an alias's ID or a host, that `title` or `url`
+/// names, in place of any it has: what `PUT /entity/{id}/sitelinks/{host}` does
+/// (18 §3.2). The link has the `badges` given and no other. The other parameters of a write
+/// (`summary`, `baserevid`, `tags`, `bot`, `batch`) are the request's.
+///
+/// # Errors
+///
+/// As `wbsetsitelink`; `param-illegal` for neither a title nor a URL, and
+/// `inconsistent-site` for a URL on another host.
+pub async fn put_link(
+    ctx: &Ctx,
+    id: &str,
+    site: &str,
+    (title, url): (Option<&str>, Option<&str>),
+    badges: &[String],
+) -> Result<Written, ApiError> {
+    let meta = super::write::allowed(ctx).await?;
+    let reading = Reading::of(ctx).await?;
+    let sites = reading.sites();
+    let host = sites.site_host(site).ok_or_else(|| unknown_site(site))?;
+    let badges: Vec<EntityId> = badges
+        .iter()
+        .map(|b| super::entities::parse_id(b))
+        .collect::<Result<_, _>>()?;
+    check_badges(ctx, &badges).await?;
+    let page = read(Some(site), title, url, &reading)?;
+    let subject = existing(ctx, super::entities::parse_id(id)?).await?;
+    let change = Change::Set {
+        page: Some(page),
+        badges: Some(badges),
+    };
+    Box::pin(write_one(
+        ctx,
+        &meta,
+        sites,
+        &subject,
+        (&host, site),
+        change,
+    ))
+    .await
+}
+
+/// Takes the link to `site` from the item `id`: what `DELETE /entity/{id}/sitelinks/{host}`
+/// does (18 §3.2).
+///
+/// # Errors
+///
+/// As `wbsetsitelink`, and `no-such-sitelink` where the item has none.
+pub async fn remove_link(ctx: &Ctx, id: &str, site: &str) -> Result<Written, ApiError> {
+    let meta = super::write::allowed(ctx).await?;
+    let rules = rules(ctx).await?;
+    let sites = &rules.sites;
+    let host = sites.site_host(site).ok_or_else(|| unknown_site(site))?;
+    let subject = existing(ctx, super::entities::parse_id(id)?).await?;
+    if subject.base.entity_type == EntityType::Item
+        && on_host(sites, &subject.base.sitelinks, &host).is_none()
+    {
+        return Err(no_such_sitelink(site));
+    }
+    Box::pin(write_one(
+        ctx,
+        &meta,
+        sites,
+        &subject,
+        (&host, site),
+        Change::Remove,
+    ))
+    .await
+}
+
+/// The item that has the page `url`, as the caller may see it, and the page's normalized
+/// URL: what `GET /sitelinks/resolve` answers (18 §3.2). Where no item has the page under
+/// the scheme given, the one that has it under `http` or `https` does.
+///
+/// # Errors
+///
+/// `ts-sitelink-scheme` or `param-illegal` for what no sitelink can be; the database's.
+pub async fn item_at(ctx: &Ctx, url: &str) -> Result<(String, Option<String>), ApiError> {
+    let reading = Reading::of(ctx).await?;
+    let schemes: Vec<&str> = reading.schemes.iter().map(String::as_str).collect();
+    let key = ValueKey::url(url, &schemes).map_err(|e| refused(url, &e, &reading.schemes))?;
+    let normal = triplespace_projections::resolvers::bare_key(&key).to_string();
+    if reading.rules.lists.refuses(&host_of_key(&key)).is_some() {
+        return Ok((normal, None));
+    }
+    let other = match normal.split_once("://") {
+        Some(("https", rest)) => Some(format!("http://{rest}")),
+        Some(("http", rest)) => Some(format!("https://{rest}")),
+        _ => None,
+    };
+    let keys: Vec<ValueKey> = std::iter::once(key)
+        .chain(other.and_then(|u| ValueKey::url(&u, DEFAULT_SCHEMES).ok()))
+        .collect();
+    let found = found(ctx, &keys).await?;
+    let item = keys
+        .iter()
+        .find_map(|k| found.get(k)?.first()?.shown.clone());
+    Ok((normal, item))
 }
 
 /// `wblinktitles`: puts two pages of two sites on one item (0012 A106). Where one of them

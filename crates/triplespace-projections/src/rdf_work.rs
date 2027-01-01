@@ -74,8 +74,8 @@ pub async fn queue(cx: &PgCx, tenant: &str, ids: &[&str]) -> Result<u64, String>
 
 /// Queues, for every stream that is on, the entities it holds with a link to one of `hosts`
 /// or a host beneath one: what a change of the farm's blocklist shows or hides (06 §4.4).
-/// The hosts linked to are walked by the `sitelink_host` index, one probe for each, so the
-/// links themselves are read only under a host that matches.
+/// Each host and those beneath it are two ranges of the `sitelink_host_back` index, so no
+/// link to another host is read.
 ///
 /// # Errors
 ///
@@ -85,23 +85,20 @@ pub(crate) async fn queue_hosts(cx: &PgCx, hosts: &[String]) -> Result<u64, Stri
     if hosts.is_empty() {
         return Ok(0);
     }
+    let (lows, highs): (Vec<String>, Vec<String>) = hosts
+        .iter()
+        .flat_map(|h| crate::sitelinks::host_ranges(h, true))
+        .unzip();
     cx.execute(
-        "WITH RECURSIVE streams AS (
-           SELECT tenant FROM ops.tenant_epoch WHERE enabled AND NOT loading),
-         linked (tenant, host) AS (
-           SELECT s.tenant, (SELECT min(l.host) FROM view.sitelink l WHERE l.tenant = s.tenant)
-             FROM streams s
-           UNION ALL
-           SELECT p.tenant, (SELECT min(l.host) FROM view.sitelink l
-                              WHERE l.tenant = p.tenant AND l.host > p.host)
-             FROM linked p WHERE p.host IS NOT NULL)
-         INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key)
+        "INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key)
          SELECT DISTINCT $1, l.tenant, 0, 0,
                 (pg_current_xact_id()::text::bigint)::text || ':' || l.entity_id
-           FROM linked p JOIN view.sitelink l ON l.tenant = p.tenant AND l.host = p.host
-          WHERE EXISTS (SELECT 1 FROM unnest($2::text[]) d
-                         WHERE p.host = d OR p.host LIKE '%.' || d)",
-        &[&CONSUMER, &hosts],
+           FROM ops.tenant_epoch s
+          CROSS JOIN unnest($2::text[], $3::text[]) AS g(low, high)
+           JOIN view.sitelink l ON l.tenant = s.tenant
+            AND (reverse(l.host) COLLATE \"C\") >= g.low AND (reverse(l.host) COLLATE \"C\") < g.high
+          WHERE s.enabled AND NOT s.loading",
+        &[&CONSUMER, &lows, &highs],
     )
     .await
     .map_err(|e| crate::common::describe(&e))

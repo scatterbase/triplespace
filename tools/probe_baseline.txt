@@ -188,7 +188,6 @@ route DELETE /account/authorizations/{}/{}
 route DELETE /account/links/{}
 route DELETE /acl/set/{}
 route DELETE /category-mappings/{}
-route DELETE /entity/{}/sitelinks/{}
 route DELETE /notifications/fediverse
 route DELETE /page/{}/statements/{}
 route DELETE /palette/{}
@@ -224,7 +223,6 @@ route GET /entity/{}/constraints
 route GET /entity/{}/derivations
 route GET /entity/{}/proposals
 route GET /entity/{}/schemas
-route GET /entity/{}/sitelinks/{}
 route GET /entity/{}/upstream
 route GET /extraction/{}
 route GET /extraction/{}/orphans
@@ -291,8 +289,6 @@ route GET /scope/{}/dumps/{}
 route GET /scope/{}/export
 route GET /scope/{}/facets
 route GET /scope/{}/members
-route GET /sitelinks
-route GET /sitelinks/resolve
 route GET /sparql
 route GET /sparql/prefixes
 route GET /sprint/{}
@@ -377,7 +373,6 @@ route POST /workspace
 route PUT /acl/set/{}
 route PUT /backup-keys
 route PUT /category-mappings/{}
-route PUT /entity/{}/sitelinks/{}
 route PUT /filters[/{}]
 route PUT /notifications/fediverse
 route PUT /page/{}/statements/{}
