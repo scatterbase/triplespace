@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2027-01-01 (A19)
+- **Updated:** 2027-01-01 (A21)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0022](0022-federation.md), [Wikibase contract](../api/wikibase-compat.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -246,3 +246,21 @@ Replaced text: 06 §4.4; 03 §4.3.
 - **Summary:** A mirrored link that lost its page to a tenant's own can still be shown for a while where the instance has a shared cache: from the sync that brings it until the worker has composed the tenant's overlay row. The tenant has no row of the item until then, so it reads the entry every tenant shares, which is made without any tenant's links. Without the cache, A16 holds at once. The wait is the worker's queue, seconds as a rule and longer after a large sync. The lookup, the check on a write and the report are right throughout. The other choice is to ask on each read of a shared entry whether a link of the tenant's wins, which is one more indexed question for each item read, and the cache is there to avoid those. Chapter text: 06 §4.5.
 
 Replaced text: none.
+
+### A20. A tenant's own site aliases are a setting
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, design discussion of 2027-01-01
+- **Change:** amends §2
+- **Summary:** A tenant's own site aliases are kept as one list in the setting `sitelinks.aliases`, on the settings page that is there already, with its lock and its log of changes, as the lists of hosts are (A17). The config kind `site-alias`, one record for each alias, was never built and is retired. That kind would have suited a tenant with hundreds of aliases or more, and needed a route and a page of its own; the list suits tens. Chapter text: 06 §4.3; 23 §2.2, §3.2; 04 §3.11, §3.12.
+
+Replaced text: 06 §4.3, §4.6; 23 §2.2; 04 §3.11, §3.12.
+
+### A21. A link is stored by its host, and a tenant's alias is applied when it is read
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the site aliases of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §2, §6, §7, §8
+- **Summary:** Nothing is stored under a tenant's own alias: a link named by one is stored by its host, and is put under the alias in the step of a read that applies the lists of hosts (A18). Stored under the alias, every link would lose its page on the day the alias was changed or taken away, and an alias added later would leave the links there already under the host. Choices made with it: (1) an alias cannot take the site ID or the host of one in `sites.toml`, as a tenant's badge cannot take a registry badge's item, and where a later `sites.toml` takes a tenant's, the registry's stands; (2) a site ID has no dot, so that it is never read as a host; (3) an alias may say that its site's titles are case-sensitive, a field §2 did not have, since a title is otherwise upper-cased and would name another page; (4) it has no site group, which is Wikimedia's; (5) a source graph, a revision and a diff name the host, since each says what was written; (6) an import by `interwikisource` takes the aliases of `sites.toml` alone, since the server sends the request and a tenant's alias could point it at a host inside the installation's network; (7) a change moves the L0 epoch, queues the tenant's tag and begins a new epoch of its update stream, as a change of its list of hosts does (0014 A54, 0032 A28); (8) a mirror's link under its upstream's own name for the site is under the tenant's alias too, and where an entity has a local link to the same host both are shown, the mirror's under that name, since the two are merged by site ID before the aliases are applied. Chapter text: 06 §4.3; 03 §4.3; 02 §5.5; 18 §2.3; 21 §4.3.
+
+Replaced text: 18 §2.3; 21 §4.3.

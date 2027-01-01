@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2027-01-01 (A53)
+- **Updated:** 2027-01-01 (A54)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -527,5 +527,14 @@ Replaced text: 03 §12.2.
 - **Source:** Direct: Claude, while building the lists of SCA-271, 2027-01-01; unconfirmed
 - **Change:** extends §5, §10
 - **Summary:** A change of the hosts an item may link to (0026 §3) is a setting that changes what every answer about an entity says, and no record names the entities. Each tenant whose lists changed has its L0 epoch moved, which the version `ETag`s hash and under which the lists themselves are held, and its tag queued with a new reason, `setting`. Every public answer of the tenant leaves the proxies, and is fetched again when next asked for; the other choice was to queue a tag for each entity that links to the host, which may be millions. A change of the farm's list does this to every tenant. L1 keeps an entity before the lists are applied, so nothing in it is dropped. Chapter text: 03 §9.6, §12.2.
+
+Replaced text: none.
+
+### A54. A change of a tenant's site aliases moves its L0 epoch and queues its tag
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the site aliases of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §5, §10
+- **Summary:** A tenant's own site aliases (0026 A21) are applied when an entity is read, with the lists of hosts and after L1, so a change of them is a change of what every answer about an entity says, and is treated as a change of the lists is (A53): the tenant's L0 epoch moves and its tag is queued with the reason `setting`. L0 holds the aliases beside the lists. Chapter text: 03 §9.6, §12.2.
 
 Replaced text: none.

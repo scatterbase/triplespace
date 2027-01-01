@@ -309,7 +309,7 @@ pub(crate) async fn lost<C: PgClient>(
         return Ok(Vec::new());
     }
     let (farm, own, listed) =
-        crate::link_hosts::params(&crate::link_hosts::of(client, tenant).await?);
+        crate::link_hosts::params(&crate::link_hosts::of(client, tenant).await?.lists);
     let shown = |alias: &str| {
         format!(
             "NOT {alias}.deleted AND NOT ({alias}.id = ANY($4)) AND NOT ({alias}.type = ANY($5))"

@@ -989,6 +989,8 @@
 	"ts-setting-site-logo-help": "Help text of the setting `site.logo`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
 	"ts-setting-site-name": "Label of the setting `site.name` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",
 	"ts-setting-site-name-help": "Help text of the setting `site.name`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
+	"ts-setting-sitelinks-aliases": "Label of the setting `sitelinks.aliases` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",
+	"ts-setting-sitelinks-aliases-help": "Help text of the setting `sitelinks.aliases`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
 	"ts-setting-sitelinks-denied_hosts": "Label of the setting `sitelinks.denied_hosts` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",
 	"ts-setting-sitelinks-denied_hosts-help": "Help text of the setting `sitelinks.denied_hosts`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
 	"ts-setting-sitelinks-hosts": "Label of the setting `sitelinks.hosts` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",

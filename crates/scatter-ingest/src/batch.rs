@@ -21,11 +21,12 @@ use scatter_wikibase_changeset::{
     Batch, Context, Graph, Mode, Operation, ProviderOrder, Resolution, Typed, validate,
 };
 use scatter_wikibase_model::id::{EntityId, Subject};
+use scatter_wikibase_model::sites::SiteRegistry;
 use scatter_wikibase_model::value::DataType;
 
 use crate::IngestError;
 use crate::job::{Counts, Job, Reject};
-use crate::sitelinks::{Moves, hosts, one_per_host};
+use crate::sitelinks::{Moves, hosts, names_unknown_site, one_per_host};
 use crate::store::IngestStore;
 use crate::write::{
     Attestation, BlockEntry, BlockPayload, Request, hold_numbers, mint_entity_id, write_many,
@@ -286,7 +287,14 @@ async fn prepare<S: IngestStore>(
         types: &datatypes,
         strict_properties: false,
     };
-    let linked: BTreeSet<String> = ok.iter().flat_map(hosts).collect();
+    // A site the embedded aliases do not know may be one of the tenant's own (06 §4.3).
+    let own = if ok.iter().any(names_unknown_site) {
+        Some(store.sites(cx, tenant).await?)
+    } else {
+        None
+    };
+    let sites = own.as_ref().unwrap_or(SiteRegistry::default_registry());
+    let linked: BTreeSet<String> = ok.iter().flat_map(|op| hosts(op, sites)).collect();
     let denied = if linked.is_empty() {
         BTreeMap::new()
     } else {
@@ -302,12 +310,15 @@ async fn prepare<S: IngestStore>(
             }
         };
         op.complete(order);
-        if let Err(reason) = one_per_host(&mut op) {
+        if let Err(reason) = one_per_host(&mut op, sites) {
             out.push((line, Err(reason)));
             continue;
         }
         // A host the farm or the tenant does not permit (06 §4.4; 0026 A18).
-        if let Some((host, list)) = hosts(&op).iter().find_map(|h| denied.get_key_value(h)) {
+        if let Some((host, list)) = hosts(&op, sites)
+            .iter()
+            .find_map(|h| denied.get_key_value(h))
+        {
             let reason = format!(
                 "it links the item to {host}, which `{list}` does not permit (ts-sitelink-denied)"
             );

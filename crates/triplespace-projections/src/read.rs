@@ -234,7 +234,8 @@ pub async fn mapped_alias<C: Partitions>(
 }
 
 /// Reads an entity's current state on a tenant: `None` when no graph holds it. A link to a
-/// host the tenant's lists refuse is not in it (06 §4.4).
+/// host the tenant's lists refuse is not in it (06 §4.4), and one to a host the tenant has
+/// an alias for is under the alias (06 §4.3).
 pub async fn current<C: Partitions>(
     client: &C,
     order: &EntityProjection,
@@ -249,7 +250,8 @@ pub async fn current<C: Partitions>(
 }
 
 /// Takes out of `entity`, read on `tenant`, the links to a host the tenant's lists refuse
-/// (06 §4.4): the last step of every read of an entity, after whatever cache it came from.
+/// (06 §4.4), and puts the others under the tenant's own site aliases (06 §4.3): the last
+/// step of every read of an entity, after whatever cache it came from.
 ///
 /// # Errors
 ///
@@ -261,15 +263,15 @@ pub async fn permitted<C: Partitions>(
     entity: &mut scatter_wikibase_model::entity::Entity,
 ) -> Result<(), String> {
     if !entity.sitelinks.is_empty() {
-        let lists = client.link_hosts(tenant).await?;
-        crate::link_hosts::take_refused(entity, &lists);
+        client.link_rules(tenant).await?.apply(entity);
     }
     Ok(())
 }
 
 /// [`current`], as an edit starts from: with the local graph's own links to a host the lists
 /// refuse, which no reader is shown, so that an edit of something else keeps them and one
-/// that leaves them out takes them away.
+/// that leaves them out takes them away. Every link is as it is stored, under no alias of
+/// the tenant's own.
 pub async fn for_edit<C: Partitions>(
     client: &C,
     order: &EntityProjection,
@@ -280,8 +282,8 @@ pub async fn for_edit<C: Partitions>(
     if let Some(c) = &mut found
         && !c.resolved.entity.sitelinks.is_empty()
     {
-        let lists = client.link_hosts(tenant).await?;
-        let refused = crate::link_hosts::take_refused(&mut c.resolved.entity, &lists);
+        let rules = client.link_rules(tenant).await?;
+        let refused = rules.take_refused(&mut c.resolved.entity);
         let local = |site: &String| {
             let from = c
                 .contributions

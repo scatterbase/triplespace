@@ -265,9 +265,29 @@ A sitelink to another tenant's or instance's entity page is a plain sitelink, as
 | Article path | `/wiki/$1` |
 | Language | `en` |
 
-The defaults ship in `docs/registry/sites.toml` ([23](23-configuration-and-registry.md) §4.1), generated from Wikimedia's site matrix by `tools/sites_gen.py` and committed ([0110](../decisions/0110-remote-pages-and-revisions.md) §5). They are every public wiki the matrix lists, closed and fishbowl wikis included and private wikis left out, with the database name as site ID, the article path `/wiki/$1`, the site's language, and as group the project family (`wikipedia` for the matrix's `wiki`) or `special`. Refreshing them is running the script, reading the diff and committing it; nothing fetches the matrix while the instance runs. The same entries are the `wikimedia` host's site list, from which remote keys take their links ([04](04-entities-and-identifiers.md) §3.11). A tenant adds aliases for other MediaWiki hosts as `config` records of kind `site-alias` ([23](23-configuration-and-registry.md) §2.2). Where a host has an alias, the JSON `sitelinks` map is keyed by the alias's site ID and the entry carries the title in MediaWiki form; where it has none, the map is keyed by the host and `title` is the URL's path, query and fragment. Every entry carries `url`, as Wikibase's JSON already does. Input accepts either form everywhere. A record keeps the `url` only where the site and title do not give it back: another scheme than `https`, a port, or a page of an aliased host outside its article path ([0026](../decisions/0026-sitelinks.md) A12). A title given for an aliased site is stored as MediaWiki writes it, with spaces for underscores and its first letter upper-cased, except on the Wiktionaries and the Lojban Wikipedia, whose titles are case-sensitive; the site itself is not asked, so a redirect there is not followed and a page that does not exist can be linked.
+The defaults ship in `docs/registry/sites.toml` ([23](23-configuration-and-registry.md) §4.1), generated from Wikimedia's site matrix by `tools/sites_gen.py` and committed ([0110](../decisions/0110-remote-pages-and-revisions.md) §5). They are every public wiki the matrix lists, closed and fishbowl wikis included and private wikis left out, with the database name as site ID, the article path `/wiki/$1`, the site's language, and as group the project family (`wikipedia` for the matrix's `wiki`) or `special`. Refreshing them is running the script, reading the diff and committing it; nothing fetches the matrix while the instance runs. The same entries are the `wikimedia` host's site list, from which remote keys take their links ([04](04-entities-and-identifiers.md) §3.11). Where a host has an alias, the JSON `sitelinks` map is keyed by the alias's site ID and the entry carries the title in MediaWiki form; where it has none, the map is keyed by the host and `title` is the URL's path, query and fragment. Every entry carries `url`, as Wikibase's JSON already does. Input accepts either form everywhere. A record keeps the `url` only where the site and title do not give it back: another scheme than `https`, a port, or a page of an aliased host outside its article path ([0026](../decisions/0026-sitelinks.md) A12). A title given for an aliased site is stored as MediaWiki writes it, with spaces for underscores and its first letter upper-cased, except on a site whose titles are case-sensitive, which the Wiktionaries and the Lojban Wikipedia are and a tenant's alias can say its site is; the site itself is not asked, so a redirect there is not followed and a page that does not exist can be linked.
 
-A tenant registers a site alias for its own host too (§4.6).
+**A tenant adds aliases for other MediaWiki hosts** in the setting `sitelinks.aliases` ([23](23-configuration-and-registry.md) §3.2; [0026](../decisions/0026-sitelinks.md) A20), a list of sites changed on the settings page with `ts-config`:
+
+| Field | Meaning |
+|---|---|
+| `id` | The site ID, of letters, digits, `_` and `-`, at most 32, so that it is never taken for a host |
+| `host` | The host, as a Domain key |
+| `path` | The article path, with `$1` for the title; `/wiki/$1` unless it is given |
+| `language` | The language of its pages. Optional |
+| `case` | `first-letter`, the default, or `case-sensitive`, as MediaWiki's `siteinfo` has it |
+
+An entry that does not read is refused with `ts-invalid-setting`, and so is one that takes the site ID or the host of an alias in `sites.toml` or of another entry. Where a later `sites.toml` takes one that a tenant has, the registry's stands and the tenant's is passed over. A tenant registers a site alias for its own host too (§4.6).
+
+**Nothing is stored under a tenant's own alias** ([0026](../decisions/0026-sitelinks.md) A21). A link named by one is stored by its host, with the path as its title, as a host with no alias is, and is put under the alias when the entity is read, in the step that applies the lists of §4.4. So an alias added later names the links there already, a mirror's included; one changed or removed leaves every link where it was; and no row is written for a change. What is read with the tenant's aliases, and what is not:
+
+- **Everything that is asked and answered about an entity**: the sites and titles of the Action API, a bulk job's lines ([05](05-providers-and-ingest.md) §3.5), `Special:EntityData`, the entity's page, the RDF's titles and languages ([02](02-graphs-rdf-and-query.md) §5.5), the dumps and the update stream. An error names the site by the alias.
+- **Not a source graph, a revision or a diff**, which say what is stored, and so name the host.
+- **Not a remote key** ([04](04-entities-and-identifiers.md) §3.11), **nor the wiki an import fetches from** ([18](18-api.md) §2.3): these take the aliases of `sites.toml` alone, the second because the server itself sends the request, and a tenant's alias could point it at any host.
+
+**An upstream's own name for a site** that no alias has comes with a mirror's link, and its URL says the host. Such a link is under the tenant's alias too, unless the entity has another link to that host, and then both are shown, the upstream's under its own name: the rule of §4.5 that a local link wins is applied to links of one site ID.
+
+What a change of the aliases reaches is what a change of the tenant's own list of hosts reaches (§4.4).
 
 ### 4.4 Allow and deny lists
 
@@ -328,7 +348,7 @@ Nothing of this section is built: a link to the tenant's own host is a URL like 
 
 **The invariants of §4.2 give a one-to-one pairing.** For the per-host rule, all of a tenant's own hosts count as one host, so an item has at most one link to the tenant's pages; and a page ID belongs to at most one item, as a URL does. So a paired page leads to one item and the item back to one page, with no disambiguation.
 
-**The tenant's own site alias.** A tenant registers a `site-alias` for its own host (§4.3) with a site ID of its choosing. Then `wbgetentities&sites={site ID}&titles=Douglas Adams`, `wbsetsitelink`, `Special:ItemByTitle` and the sitelink resolver (§3.5) all reach the item from the page's title. **The title becomes a way to reach the item**, with no new mechanism.
+**The tenant's own site alias.** A tenant registers a site alias for its own host (§4.3) with a site ID of its choosing. Then `wbgetentities&sites={site ID}&titles=Douglas Adams`, `wbsetsitelink`, `Special:ItemByTitle` and the sitelink resolver (§3.5) all reach the item from the page's title. **The title becomes a way to reach the item**, with no new mechanism.
 
 **Mirrored sitelinks to the tenant's host** are URLs in their mirror graph. The sitelink projection resolves such a URL to a page by title when it can, and the reconciliation of §4.5 (local wins per host) decides between it and a local link.
 

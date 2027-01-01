@@ -1070,11 +1070,17 @@ impl IngestStore for PgIngest {
         tenant: &str,
         hosts: &BTreeSet<String>,
     ) -> Result<BTreeMap<String, String>, IngestError> {
-        let lists = cx.link_hosts(tenant).await.map_err(IngestError::Store)?;
+        let rules = cx.link_rules(tenant).await.map_err(IngestError::Store)?;
+        let lists = &rules.lists;
         Ok(hosts
             .iter()
             .filter_map(|h| Some((h.clone(), lists.refuses(h)?.setting().to_string())))
             .collect())
+    }
+
+    async fn sites(&self, cx: &mut PgCx, tenant: &str) -> Result<SiteRegistry, IngestError> {
+        let rules = cx.link_rules(tenant).await.map_err(IngestError::Store)?;
+        Ok(rules.sites.clone())
     }
 
     async fn cluster_of(

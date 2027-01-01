@@ -111,6 +111,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0014 A51](0014-caches-and-search.md#a51-a-hiding-purges-what-derived-from-its-target-and-one-for-privacy-the-tenants-answers) | 2026-12-29 | A hiding purges what derived from its target, and one for privacy the tenant's answers |
 | [0014 A52](0014-caches-and-search.md#a52-an-erasure-moves-the-l0-epoch) | 2026-12-29 | An erasure moves the L0 epoch |
 | [0014 A53](0014-caches-and-search.md#a53-a-change-of-the-lists-of-hosts-moves-the-l0-epoch-and-queues-the-tenants-tag) | 2027-01-01 | A change of the lists of hosts moves the L0 epoch and queues the tenant's tag |
+| [0014 A54](0014-caches-and-search.md#a54-a-change-of-a-tenants-site-aliases-moves-its-l0-epoch-and-queues-its-tag) | 2027-01-01 | A change of a tenant's site aliases moves its L0 epoch and queues its tag |
 | [0015 A70](0015-record-format-and-partition-registry.md#a70-the-instances-page-range) | 2026-12-08 | The instance's page range |
 | [0015 A78](0015-record-format-and-partition-registry.md#a78-revision-and-page-ids-are-taken-under-the-partitions-lock) | 2026-12-27 | Revision and page IDs are taken under the partition's lock |
 | [0016 A57](0016-permissions-and-access-control.md#a57-a-hidden-username-is-seen-by-the-suppression-group) | 2026-12-30 | A hidden username is seen by the suppression group |
@@ -161,6 +162,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0026 A16](0026-sitelinks.md#a16-a-link-that-lost-its-page-is-not-shown-and-comes-back) | 2027-01-01 | A link that lost its page is not shown, and comes back |
 | [0026 A18](0026-sitelinks.md#a18-the-lists-are-applied-when-an-entity-is-read) | 2027-01-01 | The lists are applied when an entity is read |
 | [0026 A19](0026-sitelinks.md#a19-with-a-shared-cache-a-link-that-lost-its-page-is-shown-until-the-worker-has-run) | 2027-01-01 | With a shared cache, a link that lost its page is shown until the worker has run |
+| [0026 A21](0026-sitelinks.md#a21-a-link-is-stored-by-its-host-and-a-tenants-alias-is-applied-when-it-is-read) | 2027-01-01 | A link is stored by its host, and a tenant's alias is applied when it is read |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
 | [0029 A13](0029-resolver-namespaces.md#a13-a-sitelinks-url-is-not-unique-in-the-table-the-lookup-gives-it-to-one-entity) | 2026-12-31 | A sitelink's URL is not unique in the table; the lookup gives it to one entity |
@@ -169,6 +171,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0032 A25](0032-sparql-update-stream.md#a25-a-fill-records-the-shared-entities-the-tenant-hides) | 2026-12-26 | A fill records the shared entities the tenant hides |
 | [0032 A26](0032-sparql-update-stream.md#a26-a-hidden-entity-leaves-the-stream-before-the-restriction-is-answered-with-what-held-something-of-it) | 2026-12-29 | A hidden entity leaves the stream before the restriction is answered, with what held something of it |
 | [0032 A27](0032-sparql-update-stream.md#a27-the-stream-is-read-through-a-tenants-own-list-of-hosts) | 2027-01-01 | The stream is read through a tenant's own list of hosts |
+| [0032 A28](0032-sparql-update-stream.md#a28-the-stream-is-read-through-a-tenants-own-site-aliases) | 2027-01-01 | The stream is read through a tenant's own site aliases |
 | [0033 A25](0033-backend-stack.md#a25-tls-to-postgres-when-the-url-says-sslmoderequire) | 2026-10-31 | TLS to Postgres when the URL says `sslmode=require` |
 | [0033 A28](0033-backend-stack.md#a28-dependabot-keeps-dependency-versions-current) | 2026-11-09 | Dependabot keeps dependency versions current |
 | [0033 A30](0033-backend-stack.md#a30-dependabot-ignores-a-major-release-that-cannot-be-taken-yet) | 2026-11-10 | Dependabot ignores a major release that cannot be taken yet |

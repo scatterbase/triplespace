@@ -723,9 +723,9 @@ async fn wbeditentity(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiErro
         ));
     };
     check_badges(ctx, &badges_named(&data)?).await?;
-    let schemes = match data.get("sitelinks") {
-        Some(_) => super::sitelinks::schemes(ctx).await?,
-        None => Vec::new(),
+    let reading = match data.get("sitelinks") {
+        Some(_) => super::sitelinks::Reading::of(ctx).await?,
+        None => super::sitelinks::Reading::default(),
     };
     let (subject, is_new) = subject_from_id_or_new(ctx).await?;
     let h = hasher(ctx, &subject.id);
@@ -736,7 +736,7 @@ async fn wbeditentity(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiErro
     } else {
         subject.base.to_value(Form::Wikibase(&h))
     };
-    merge_edit_data(&mut current, &data, &subject.id, &schemes)?;
+    merge_edit_data(&mut current, &data, &subject.id, &reading)?;
     let after = Entity::from_value(current)
         .map_err(|e| invalid_json(&format!("The edited entity is not valid: {e}")))?
         .entity;
@@ -839,7 +839,7 @@ fn merge_edit_data(
     current: &mut Value,
     data: &Map<String, Value>,
     id: &EntityId,
-    schemes: &[String],
+    reading: &super::sitelinks::Reading,
 ) -> Result<(), ApiError> {
     let Value::Object(cur) = current else {
         return Err(ApiError::internal("entity JSON is not an object"));
@@ -991,7 +991,7 @@ fn merge_edit_data(
             "sitelinks" => {
                 let links = cur.entry("sitelinks").or_insert_with(|| json!({}));
                 if let Value::Object(links) = links {
-                    super::sitelinks::merge(links, value, schemes)?;
+                    super::sitelinks::merge(links, value, reading)?;
                 }
             }
             "datatype" => {
@@ -1586,17 +1586,35 @@ mod tests {
         let id = EntityId::parse("Q6").unwrap();
         let mut cur = json!({"claims": {"P1": [st("Q6$a", "P1", "a"), st("Q6$b", "P1", "b"), st("Q6$c", "P1", "c")]}});
         let data = json!({"claims": [st("Q6$a", "P1", "A")]});
-        merge_edit_data(&mut cur, data.as_object().unwrap(), &id, &[]).unwrap();
+        merge_edit_data(
+            &mut cur,
+            data.as_object().unwrap(),
+            &id,
+            &super::super::sitelinks::Reading::default(),
+        )
+        .unwrap();
         assert_eq!(ids(&cur, "P1"), vec!["Q6$a=A", "Q6$b=b", "Q6$c=c"]);
         // Removed, changed and added in one edit.
         let data = json!({"claims": [{"id": "Q6$b", "remove": ""}, st("Q6$c", "P1", "C"),
             {"mainsnak": {"snaktype": "value", "property": "P1", "datatype": "string",
                 "datavalue": {"type": "string", "value": "d"}}}]});
-        merge_edit_data(&mut cur, data.as_object().unwrap(), &id, &[]).unwrap();
+        merge_edit_data(
+            &mut cur,
+            data.as_object().unwrap(),
+            &id,
+            &super::super::sitelinks::Reading::default(),
+        )
+        .unwrap();
         assert_eq!(ids(&cur, "P1"), vec!["Q6$a=A", "Q6$c=C", "new=d"]);
         // A statement moved to another property goes to the end of that group.
         let data = json!({"claims": [st("Q6$a", "P2", "moved")]});
-        merge_edit_data(&mut cur, data.as_object().unwrap(), &id, &[]).unwrap();
+        merge_edit_data(
+            &mut cur,
+            data.as_object().unwrap(),
+            &id,
+            &super::super::sitelinks::Reading::default(),
+        )
+        .unwrap();
         assert_eq!(ids(&cur, "P2"), vec!["Q6$a=moved"]);
         assert_eq!(ids(&cur, "P1"), vec!["Q6$c=C", "new=d"]);
     }

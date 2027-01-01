@@ -1707,6 +1707,18 @@ meaning = "The wiki's name: `general.sitename` in `siteinfo`, the global header,
 source = "[0085](../decisions/0085-settings-and-preferences.md) §7"
 
 [[setting]]
+key = "sitelinks.aliases"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "json"
+values = "list of sites, each an object with `id` (a MediaWiki site ID), `host`, and optionally `path` (the article path, `/wiki/$1` unless given), `language` and `case` (`first-letter`, the default, or `case-sensitive`)"
+default = []
+default_text = "empty"
+meaning = "The wiki's own site aliases, beside the registry's: other MediaWiki wikis that a sitelink can name by site ID and title ([06](06-statements-and-properties.md) §4.3)"
+source = "[0026](../decisions/0026-sitelinks.md) §2, A20"
+
+[[setting]]
 key = "sitelinks.denied_hosts"
 scope = "instance"
 bound = "instance"

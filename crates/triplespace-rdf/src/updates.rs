@@ -34,7 +34,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use oxrdf::Triple;
+use oxrdf::{NamedNode, Triple};
 use scatter_actors::{
     Effective, GrantRegistry, Group, GroupRegistry, Principal, ReadDecision, Timestamp, evaluate,
     read_decision,
@@ -46,10 +46,10 @@ use scatter_providers::Registry;
 use scatter_vocab::wikibase;
 use scatter_wikibase_ids::TriplespaceIris;
 use scatter_wikibase_ids::rdf::upstream_nodes;
-use scatter_wikibase_model::sites::host_and_path;
+use scatter_wikibase_model::sites::{SiteRegistry, host_and_path};
 use scatter_wikibase_model::{EntityId, Hasher, PageInfo};
 use scatter_wikibase_rdf::{
-    Delta, GraphDelta, IriScheme, Namespaces, Produce, Renderer, canonical_lines, diff,
+    Delta, GraphDelta, IriScheme, Namespaces, Produce, Renderer, canonical_lines, diff, page_title,
     retract_about, retract_request, retract_subject, update_request,
 };
 use triplespace_projections::acl_read;
@@ -149,6 +149,43 @@ fn take_refused(delta: &mut Delta, lists: &HostLists) {
     delta.inserted.retain(shown);
 }
 
+/// Gives the pages of a delta the titles they have on a tenant with site aliases of its own
+/// (06 §4.3). What the stream stores is under the embedded aliases, as the links are, so a
+/// page on a host only the tenant has an alias for is there by its path, which the page's
+/// IRI gives the title for. A line's reading depends on the line alone, so what is deleted
+/// is what was inserted.
+// 0026 §2 (A21)
+fn under_aliases(delta: &mut Delta, sites: &SiteRegistry) {
+    if sites.sites().is_empty() {
+        return;
+    }
+    let own = |host: &str| sites.sites().iter().find(|s| s.host == host);
+    for side in [&mut delta.deleted, &mut delta.inserted] {
+        let mut titles = Vec::new();
+        side.retain(|l| {
+            // An entity's own names have a language; a page's has none where its site has
+            // no alias.
+            let Some((page, NAME, None)) = terms(l).filter(|_| l.ends_with("\" .")) else {
+                return true;
+            };
+            let Some(site) = own(host_and_path(page).0) else {
+                return true;
+            };
+            let scheme = page.split(':').next().unwrap_or_default();
+            let Ok(link) = sites.sitelink_at(page, &[scheme]) else {
+                return true;
+            };
+            let page = NamedNode::new_unchecked(page);
+            titles.extend(page_title(&page, &link.title, site.language.as_deref()));
+            false
+        });
+        if !titles.is_empty() {
+            side.extend(canonical_lines(&titles));
+            side.sort_unstable();
+        }
+    }
+}
+
 /// The reference or value node a line is about, if its subject is one: an IRI ending
 /// `/reference/{hash}` or `/value/{hash}`, under the instance's base or a provider's.
 fn shared_node(line: &str) -> Option<&str> {
@@ -159,6 +196,7 @@ fn shared_node(line: &str) -> Option<&str> {
 }
 
 const ABOUT: &str = "http://schema.org/about";
+const NAME: &str = "http://schema.org/name";
 const PART_OF: &str = "http://schema.org/isPartOf";
 const IN_LANGUAGE: &str = "http://schema.org/inLanguage";
 const ARTICLE: &str = "http://schema.org/Article";
@@ -1576,7 +1614,7 @@ pub async fn events<C: PgClient>(
             .map_err(e)?;
         rows.extend(more);
     }
-    let lists = link_hosts::of(client, tenant).await?;
+    let links = link_hosts::of(client, tenant).await?;
     let mut out: Vec<Event> = Vec::new();
     for r in &rows {
         let row_tenant: String = r.get(1);
@@ -1596,7 +1634,8 @@ pub async fn events<C: PgClient>(
         };
         // A source graph is given as it is (06 §4.4).
         if r.get::<_, &str>(2) == "resolved" {
-            take_refused(&mut delta, &lists);
+            take_refused(&mut delta, &links.lists);
+            under_aliases(&mut delta, &links.sites);
         }
         let retracted = side(8);
         if out.last().is_none_or(|ev| ev.txn != txn) {
@@ -1697,6 +1736,42 @@ mod tests {
         let mut delta = given.clone();
         take_refused(&mut delta, &lists.of_farm());
         assert_eq!(delta.inserted, given.inserted);
+    }
+
+    // 06 §4.3; 0026 §2 (A21): a page on a host the wiki has an alias for is named by its
+    // title in both sides of a delta, and nothing else said of it changes.
+    #[test]
+    fn a_delta_names_pages_as_the_wikis_aliases_do() {
+        let own = serde_json::json!([
+            {"id": "foowiki", "host": "foo.example", "language": "fr"},
+            {"id": "barwiki_x", "host": "bar.example"}
+        ]);
+        let (sites, _) = SiteRegistry::default_registry().with_own(&own);
+        let line = |s: &str, p: &str, o: &str| format!("<{s}> <{p}> {o} .");
+        let page = "https://foo.example/wiki/Caf%C3%A9_bar";
+        let kept = [
+            line(page, ABOUT, "<https://foo.example/entity/Q1>"),
+            line("https://foo.example/entity/Q1", NAME, "\"Q\"@en"),
+            line("https://other.example/wiki/X", NAME, "\"/wiki/X\""),
+        ];
+        let named = line(page, NAME, "\"/wiki/Caf%C3%A9_bar\"");
+        let mut delta = Delta {
+            deleted: vec![named.clone()],
+            inserted: [&kept[..], &[named]].concat(),
+        };
+        delta
+            .inserted
+            .push(line("https://bar.example/wiki/B_c", NAME, "\"/wiki/B_c\""));
+        under_aliases(&mut delta, &sites);
+        let titled = [
+            line(page, IN_LANGUAGE, "\"fr\""),
+            line(page, NAME, "\"Café bar\"@fr"),
+        ];
+        assert_eq!(delta.deleted, titled);
+        let mut want = [&kept[..], &titled].concat();
+        want.push(line("https://bar.example/wiki/B_c", NAME, "\"B c\""));
+        want.sort_unstable();
+        assert_eq!(delta.inserted, want);
     }
 
     // 0032 A17: reference and value nodes are told from every other subject.

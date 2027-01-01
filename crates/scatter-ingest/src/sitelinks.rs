@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use scatter_providers::Registry;
 use scatter_wikibase_changeset::{Operation, SitelinkPatch};
-use scatter_wikibase_model::entity::Sitelink;
+use scatter_wikibase_model::entity::{Entity, Sitelink};
 use scatter_wikibase_model::id::Subject;
 use scatter_wikibase_model::sites::{SiteRegistry, host_and_path};
 
@@ -82,17 +82,18 @@ fn subject(op: &Operation) -> Option<String> {
 
 /// Puts a job's links under the sites they are stored by (06 §4.3): a host with an alias
 /// under the alias, and any other in its A-label form. So `en.wikipedia.org` and `enwiki`
-/// are one site to what is applied, as they are to a reader.
+/// are one site to what is applied, as they are to a reader. `sites` has the tenant's own
+/// aliases, which a job may name a site by and nothing is stored under.
 ///
 /// # Errors
 ///
 /// The host, where the operation gives its entity two links to it.
-pub(crate) fn one_per_host(op: &mut Operation) -> Result<(), String> {
-    fn settle(links: Vec<Sitelink>) -> Result<Vec<Sitelink>, String> {
+pub(crate) fn one_per_host(op: &mut Operation, sites: &SiteRegistry) -> Result<(), String> {
+    let settle = |links: Vec<Sitelink>| -> Result<Vec<Sitelink>, String> {
         let mut hosts = BTreeSet::new();
         let mut out = Vec::with_capacity(links.len());
         for link in links {
-            let link = stored(link);
+            let link = stored(sites.stored(link));
             if let Some(Page { host, .. }) = page(&link)
                 && !hosts.insert(host.clone())
             {
@@ -103,16 +104,25 @@ pub(crate) fn one_per_host(op: &mut Operation) -> Result<(), String> {
             out.push(link);
         }
         Ok(out)
-    }
+    };
+    let whole = |entity: &mut Entity| -> Result<(), String> {
+        let links = std::mem::take(&mut entity.sitelinks);
+        entity.sitelinks = settle(links.into_values().collect())?
+            .into_iter()
+            .map(|l| (l.site.clone(), l))
+            .collect();
+        Ok(())
+    };
     match op {
         Operation::Create { entity, .. } | Operation::CreateOrAdd { entity, .. } => {
-            let links = std::mem::take(&mut entity.sitelinks);
-            entity.sitelinks = settle(links.into_values().collect())?
-                .into_iter()
-                .map(|l| (l.site.clone(), l))
-                .collect();
+            whole(entity)?;
         }
-        Operation::Add { sitelinks, .. } => {
+        Operation::Add {
+            sitelinks, entity, ..
+        } => {
+            if let Some(entity) = entity {
+                whole(entity)?;
+            }
             let links = sitelinks.iter().map(|(s, p)| patched(s, p)).collect();
             *sitelinks = settle(links)?
                 .into_iter()
@@ -129,10 +139,10 @@ pub(crate) fn one_per_host(op: &mut Operation) -> Result<(), String> {
                 .collect();
         }
         Operation::Remove { sitelinks, .. } => {
-            let sites = SiteRegistry::default_registry();
+            let known = SiteRegistry::default_registry();
             for site in sitelinks {
                 if let Some(host) = sites.site_host(site) {
-                    *site = sites.by_host(&host).map_or(host, |alias| alias.id.clone());
+                    *site = known.by_host(&host).map_or(host, |alias| alias.id.clone());
                 }
             }
         }
@@ -141,16 +151,43 @@ pub(crate) fn one_per_host(op: &mut Operation) -> Result<(), String> {
     Ok(())
 }
 
-/// The hosts an operation as written gives its entity links to.
-pub(crate) fn hosts(op: &Operation) -> BTreeSet<String> {
+/// The site IDs an operation names.
+fn named(op: &Operation) -> Vec<&String> {
+    match op {
+        Operation::Create { entity, .. } | Operation::CreateOrAdd { entity, .. } => {
+            entity.sitelinks.values().map(|l| &l.site).collect()
+        }
+        Operation::Add {
+            sitelinks, entity, ..
+        } => {
+            let whole = entity.iter().flat_map(|e| e.sitelinks.values());
+            sitelinks.keys().chain(whole.map(|l| &l.site)).collect()
+        }
+        Operation::Remove { sitelinks, .. } => sitelinks.iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether an operation names a site that is no host and has no embedded alias.
+pub(crate) fn names_unknown_site(op: &Operation) -> bool {
+    let sites = SiteRegistry::default_registry();
+    named(op).iter().any(|s| sites.site_host(s).is_none())
+}
+
+/// The hosts an operation as written gives its entity links to, by the aliases `sites`.
+pub(crate) fn hosts(op: &Operation, sites: &SiteRegistry) -> BTreeSet<String> {
     let links = match op {
         Operation::CreateOrAdd { entity, .. } => entity.sitelinks.values().cloned().collect(),
         op => given(op),
     };
-    let sites = SiteRegistry::default_registry();
     links
-        .iter()
-        .filter_map(|l| page(l).map(|p| p.host).or_else(|| sites.site_host(&l.site)))
+        .into_iter()
+        .map(|l| sites.stored(l))
+        .filter_map(|l| {
+            page(&l)
+                .map(|p| p.host)
+                .or_else(|| sites.site_host(&l.site))
+        })
         .collect()
 }
 

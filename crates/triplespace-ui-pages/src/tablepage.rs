@@ -25,6 +25,7 @@ use triplespace_client::{Incoming, Lookup as Found};
 
 use crate::entity::{Lookup, entity_href};
 use scatter_wikibase_ids::TriplespaceId as _;
+use scatter_wikibase_model::sites::{SiteRegistry, host_and_path};
 use triplespace_ui_kit::Site;
 use triplespace_ui_kit::frame::title_url;
 use triplespace_ui_kit::i18n::Messages;
@@ -185,6 +186,20 @@ fn value_cell(m: &Messages, snak: &Value, labels: &Lookup) -> CellModel {
     }
 }
 
+/// An entity's link to `site`, which a definition names by its host or an alias's ID. The
+/// link may be under either, and a wiki's own alias is known here by the URL beside it.
+fn sitelink<'a>(entity: &'a Value, site: &str) -> Option<&'a Value> {
+    let links = entity["sitelinks"].as_object()?;
+    links.get(site).or_else(|| {
+        let host = SiteRegistry::default_registry().site_host(site)?;
+        links.values().find(|l| {
+            l["url"]
+                .as_str()
+                .is_some_and(|u| host_and_path(u).0 == host)
+        })
+    })
+}
+
 /// A term cell: the term in the column's language, or the first along the reader's chain.
 fn term_cell(entity: &Value, key: &str, lang: &str, chain: &[String]) -> CellModel {
     if let Some(text) = entity[key][lang]["value"].as_str() {
@@ -323,8 +338,8 @@ pub fn model(
                         }
                     }
                     Field::Sitelink(site) => CellModel {
-                        text: entity["sitelinks"][site.as_str()]["title"]
-                            .as_str()
+                        text: sitelink(entity, site)
+                            .and_then(|l| l["title"].as_str())
                             .unwrap_or_default()
                             .to_string(),
                         ..CellModel::default()
@@ -768,5 +783,26 @@ mod tests {
             staged.resume.0,
             "/wiki/Special:CreateManyEntities/Table:Drafts/A/x"
         );
+    }
+
+    // 06 §4.3: a column finds the link by the host or the alias, whichever it is under.
+    #[test]
+    fn a_sitelink_column_goes_by_the_host() {
+        let of = |site: &str, url: &str| json!({"title": site, "url": url});
+        let e = json!({"sitelinks": {
+            "enwiki": of("enwiki", "https://en.wikipedia.org/wiki/A"),
+            "foowiki": of("foowiki", "https://foo.example/wiki/A"),
+        }});
+        let title = |site: &str| sitelink(&e, site).map(|l| l["title"].clone());
+        for (site, under) in [
+            ("enwiki", "enwiki"),
+            ("en.wikipedia.org", "enwiki"),
+            ("foowiki", "foowiki"),
+            ("foo.example", "foowiki"),
+        ] {
+            assert_eq!(title(site), Some(json!(under)), "{site}");
+        }
+        assert_eq!(title("dewiki"), None);
+        assert_eq!(sitelink(&json!({}), "enwiki"), None);
     }
 }

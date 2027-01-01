@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_model::id::EntityId;
-use scatter_wikibase_model::sites::SiteRegistry;
+use scatter_wikibase_model::sites::{SiteRegistry, host_and_path};
 use scatter_wikibase_model::statement::{Rank, Snak, SnakGroups, SnakKind, Statement};
 use scatter_wikibase_model::value::{
     DataType, DataValue, EntityIdValue, GlobeCoordinate, Quantity, Time,
@@ -1923,7 +1923,12 @@ impl Render<'_> {
         let mut by_host: BTreeMap<String, Vec<Sitelink>> = BTreeMap::new();
         for (key, l) in &self.entity.sitelinks {
             let site = registry.by_id(&l.site).or_else(|| registry.by_id(key));
-            let host = site.map_or_else(|| l.site.clone(), |s| s.host.clone());
+            // A wiki's own alias is no host, and the URL beside it has one.
+            let host = match (site, &l.url) {
+                (Some(s), _) => s.host.clone(),
+                (None, Some(url)) => host_and_path(url).0.to_string(),
+                (None, None) => l.site.clone(),
+            };
             let href = registry
                 .sitelink_url(l)
                 .or_else(|| l.url.clone())

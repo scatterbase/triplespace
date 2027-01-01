@@ -155,12 +155,18 @@ impl Sites for SiteRegistry {
     /// link's own or the alias's, the root is the URL's scheme and host, and language and
     /// group come from the alias.
     fn facts(&self, link: &Sitelink) -> Option<SiteFacts> {
-        let site = self.by_id(&link.site).or_else(|| self.by_host(&link.site));
         let url = link.url.clone().or_else(|| self.sitelink_url(link))?;
-        let part_of = url.split_once("://").map(|(scheme, rest)| {
-            let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-            format!("{scheme}://{host}/")
+        let root = url.split_once("://").map(|(scheme, rest)| {
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+            (scheme, authority)
         });
+        let host = root.map_or("", |(_, authority)| {
+            let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+            host.split(':').next().unwrap_or(host)
+        });
+        // An upstream's own name for a site says nothing here, and its URL does.
+        let site = (self.by_id(&link.site)).or_else(|| self.by_host(host));
+        let part_of = root.map(|(scheme, authority)| format!("{scheme}://{authority}/"));
         Some(SiteFacts {
             url,
             language: site.and_then(|s| s.language.clone()),
@@ -597,14 +603,7 @@ impl<'a> Renderer<'a> {
             let article = NamedNode::new_unchecked(crate::iri::escape_iri(&facts.url));
             push(out, &article, rdf::TYPE, schema::ARTICLE);
             push(out, &article, schema::ABOUT, subject.as_ref());
-            if let Some(lang) = &facts.language {
-                push_lit(
-                    out,
-                    &article,
-                    schema::IN_LANGUAGE,
-                    Literal::new_simple_literal(lang),
-                );
-            }
+            out.extend(page_title(&article, &link.title, facts.language.as_deref()));
             if let Some(root) = &facts.part_of {
                 push(
                     out,
@@ -613,12 +612,6 @@ impl<'a> Renderer<'a> {
                     NamedNode::new_unchecked(root).as_ref(),
                 );
             }
-            push_lit(
-                out,
-                &article,
-                schema::NAME,
-                text(&link.title, facts.language.as_deref()),
-            );
             for badge in &link.badges {
                 push(
                     out,
@@ -1183,6 +1176,21 @@ fn text(value: &str, language: Option<&str>) -> Literal {
         }),
         None => Literal::new_simple_literal(value),
     }
+}
+
+/// What a page a sitelink is to is called: its title, in the language of its site, and the
+/// language.
+#[must_use]
+pub fn page_title(page: &NamedNode, title: &str, language: Option<&str>) -> Vec<Triple> {
+    let lang = language.map(Literal::new_simple_literal);
+    lang.map(|l| Triple::new(page.clone(), schema::IN_LANGUAGE, l))
+        .into_iter()
+        .chain([Triple::new(
+            page.clone(),
+            schema::NAME,
+            text(title, language),
+        )])
+        .collect()
 }
 
 fn push(out: &mut Vec<Triple>, s: &NamedNode, p: NamedNodeRef<'_>, o: NamedNodeRef<'_>) {

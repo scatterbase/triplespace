@@ -18,6 +18,7 @@ use scatter_wikibase_changeset::{MatchKey, Operation};
 use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_model::entity::Sitelink;
 use scatter_wikibase_model::id::EntityId;
+use scatter_wikibase_model::sites::SiteRegistry;
 use scatter_wikibase_model::statement::SnakKind;
 use scatter_wikibase_model::value::{DataType, DataValue};
 
@@ -78,6 +79,8 @@ pub struct State {
     pub sitelinks: BTreeMap<(String, String, String), Vec<PageHolder>>,
     /// The hosts items may not link to, each with the setting that says so.
     pub denied_hosts: BTreeMap<String, String>,
+    /// The tenant's own site aliases, as its setting has them.
+    pub site_aliases: serde_json::Value,
     /// The clusters, by tenant.
     pub clusters: Vec<(String, Vec<String>)>,
     /// `(tenant, property)` → data type.
@@ -863,6 +866,12 @@ impl IngestStore for MemoryIngest {
             .filter(|(h, _)| hosts.contains(*h))
             .map(|(h, list)| (h.clone(), list.clone()))
             .collect())
+    }
+
+    async fn sites(&self, cx: &mut MemoryCx, _tenant: &str) -> Result<SiteRegistry, IngestError> {
+        Ok(SiteRegistry::default_registry()
+            .with_own(&cx.state.site_aliases)
+            .0)
     }
 
     async fn cluster_of(

@@ -54,7 +54,7 @@ pub use iri::{
 };
 pub use render::{
     EARTH, Flavor, GENID, Produce, Renderer, Seen, SiteFacts, Sites, UNIT_ONE, genid_hash,
-    property_type_name,
+    page_title, property_type_name,
 };
 pub use time::{JULIAN, xsd_date_time};
 pub use write::{CC0, FORMAT_VERSION, ONTOLOGY, dump_header, to_ntriples, to_turtle};
