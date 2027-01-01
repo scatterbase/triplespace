@@ -8,10 +8,10 @@ use scatter_log::header::Header;
 use scatter_log::record::Record;
 use scatter_log::registry::PAYLOAD_CONFIG;
 use scatter_projection::{Applied, Backend, BoxFuture, Projection, Step};
-use scatter_wikibase_resolve::hosts::HostLists;
 
 use crate::backend::PgCx;
 use crate::common::{attestation, attested, content, offset_db, split_key, tenant_of, to_jsonb};
+use crate::link_hosts::LinkRules;
 use scatter_log_postgres::PgClient;
 
 /// The registry projection.
@@ -131,13 +131,13 @@ async fn put(cx: &PgCx, record: &Record) -> Result<u64, String> {
     Ok(rows)
 }
 
-/// The lists of hosts every wiki's items may link to, where the entry about to change bears
-/// on them (06 §4.4; 0026 A18).
+/// The lists of hosts every wiki's items may link to, and its site aliases, where the entry
+/// about to change bears on them (06 §4.3, §4.4; 0026 A18, A21).
 async fn lists_before(
     cx: &PgCx,
     kind: &str,
     code: &str,
-) -> Result<Option<BTreeMap<String, HostLists>>, String> {
+) -> Result<Option<BTreeMap<String, LinkRules>>, String> {
     if !crate::link_hosts::concerns(kind, code) {
         return Ok(None);
     }

@@ -356,6 +356,12 @@ impl<R: Rights + ?Sized> Planner<'_, R> {
             self.refuse("ts-invalid-setting", &def.key, e);
             return false;
         }
+        if def.key == "sitelinks.aliases"
+            && let Some(e) = triplespace_projections::link_hosts::not_aliases(v)
+        {
+            self.refuse("ts-invalid-setting", &def.key, e);
+            return false;
+        }
         if !self.snap.names_something(def, v) {
             self.refuse(
                 "ts-invalid-setting",

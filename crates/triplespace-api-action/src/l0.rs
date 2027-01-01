@@ -45,10 +45,10 @@ use moka::future::Cache;
 use scatter_actors::Acl;
 use scatter_actors::acl::SetMember;
 use scatter_log_postgres::PgClient;
-use scatter_wikibase_resolve::hosts::HostLists;
 use tokio_postgres::{Error, Statement};
 use triplespace_projections::common::{L0_CHANNEL, PartitionInfo, Partitions};
 use triplespace_projections::identity::Membership;
+use triplespace_projections::link_hosts::LinkRules;
 use triplespace_projections::read::Version;
 
 /// Entries each of L0's caches holds at most, before the least recently used go.
@@ -115,9 +115,9 @@ struct Inner {
     /// from, as `acls` and `sets` are what a chain is (09 §9.2).
     enclosing: Cache<EpochKey, Arc<Vec<Acl>>>,
     members: Cache<EpochKey, Vec<SetMember>>,
-    /// Which hosts a tenant's items may link to (06 §4.4): one entry a tenant and epoch,
-    /// under the empty key.
-    hosts: Cache<EpochKey, Arc<HostLists>>,
+    /// Which hosts a tenant's items may link to, and its site aliases (06 §4.3, §4.4): one
+    /// entry a tenant and epoch, under the empty key.
+    hosts: Cache<EpochKey, Arc<LinkRules>>,
     nothing_hidden: Cache<EpochKey, ()>,
     versions: Cache<Key, Vec<Version>>,
     drawn: Cache<Key, Arc<crate::version_etag::Drawn>>,
@@ -767,10 +767,10 @@ impl<C: Partitions> Partitions for Reader<'_, C> {
             .collect())
     }
 
-    async fn link_hosts(&self, tenant: &str) -> Result<Arc<HostLists>, String> {
+    async fn link_rules(&self, tenant: &str) -> Result<Arc<LinkRules>, String> {
         // The shared view is no tenant's, and has no epoch a change of its list would move.
         if tenant.is_empty() {
-            return self.client.link_hosts(tenant).await;
+            return self.client.link_rules(tenant).await;
         }
         let answers = self
             .at_epoch(
@@ -779,7 +779,7 @@ impl<C: Partitions> Partitions for Reader<'_, C> {
                 &[String::new()],
                 Arc::default(),
                 |_| async move {
-                    let lists = self.client.link_hosts(tenant).await?;
+                    let lists = self.client.link_rules(tenant).await?;
                     Ok(BTreeMap::from([(String::new(), lists)]))
                 },
             )

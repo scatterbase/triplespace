@@ -6,6 +6,11 @@
 //! Adams` and `https://en.wikipedia.org/wiki/Douglas_Adams` are one sitelink. There is no
 //! site table: an alias exists only for compatibility, and a host without one is linked
 //! by URL with the host as its site ID.
+//!
+//! A wiki adds aliases of its own ([`SiteRegistry::with_own`]). What is stored is never
+//! under one: a link is stored under the embedded alias or the host
+//! ([`SiteRegistry::stored`]) and put under the wiki's alias as it is read
+//! ([`SiteRegistry::aliased`]), so a wiki's aliases can change and no link is lost.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -45,6 +50,95 @@ pub struct Site {
     pub language: Option<String>,
     /// The MediaWiki site group, informational.
     pub group: Option<String>,
+    /// Whether the site's titles keep the case of their first letter.
+    pub case_sensitive: bool,
+}
+
+/// The longest site ID, as MediaWiki's `sites` table has it.
+const MAX_ID: usize = 32;
+
+/// Whether `s` has the form of a language tag: parts of letters and digits with hyphens
+/// between them, the first of letters.
+fn is_language(s: &str) -> bool {
+    let part = |p: &str| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric());
+    s.split('-').all(part)
+        && s.split('-')
+            .next()
+            .is_some_and(|p| p.len() > 1 && p.bytes().all(|b| b.is_ascii_alphabetic()))
+}
+
+impl RawSite {
+    /// The alias, where its host, its path and its case can be read.
+    fn read(self) -> Result<Site, SiteRegistryError> {
+        if !scatter_normalize::domain::is_key(&self.host) {
+            let reason = scatter_normalize::domain::normalize(&self.host)
+                .map_or_else(|e| e.to_string(), |k| format!("not canonical; `{k}` is"));
+            return Err(SiteRegistryError::Host {
+                id: self.id,
+                host: self.host,
+                reason,
+            });
+        }
+        if !self.path.contains("$1") {
+            return Err(SiteRegistryError::Path {
+                id: self.id,
+                path: self.path,
+            });
+        }
+        // The Wiktionaries and the Lojban Wikipedia have case-sensitive titles; the site
+        // matrix the file is made from does not say so.
+        let case_sensitive = match self.case.as_deref() {
+            None => self.group.as_deref() == Some("wiktionary") || self.id == "jbowiki",
+            Some("first-letter") => false,
+            Some("case-sensitive") => true,
+            Some(case) => {
+                return Err(SiteRegistryError::Entry(format!(
+                    "site `{}`: case `{case}` is neither `first-letter` nor `case-sensitive`",
+                    self.id
+                )));
+            }
+        };
+        Ok(Site {
+            id: self.id,
+            host: self.host,
+            path: self.path,
+            language: self.language,
+            group: self.group,
+            case_sensitive,
+        })
+    }
+
+    /// The alias as one of a wiki's own, which is asked more: an ID that is no host, a path
+    /// that gives each title back from its URL, a language tag.
+    fn read_own(self) -> Result<Site, SiteRegistryError> {
+        let id = &self.id;
+        let in_id = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+        if id.is_empty() || id.len() > MAX_ID || !id.bytes().all(in_id) {
+            return Err(SiteRegistryError::Entry(format!(
+                "`{id}` is not a site ID: letters, digits, `_` and `-`, at most {MAX_ID}"
+            )));
+        }
+        if let Some(l) = self.language.as_deref().filter(|l| !is_language(l)) {
+            return Err(SiteRegistryError::Entry(format!(
+                "site `{id}`: `{l}` is not a language code"
+            )));
+        }
+        let site = self.read()?;
+        // A title with what a path or a query has a use for.
+        let title = "Aa b/C:d & é?";
+        let gives_back = site.path.starts_with('/')
+            && !site.path.contains('#')
+            && site.path.matches("$1").count() == 1
+            && normalize_url(&site.url_for_title(title), &["https"])
+                .is_ok_and(|u| site.title_for_url(&u).as_deref() == Some(title));
+        if !gives_back {
+            return Err(SiteRegistryError::Entry(format!(
+                "site `{}`: `{}` is not an article path, such as `/wiki/$1`",
+                site.id, site.path
+            )));
+        }
+        Ok(site)
+    }
 }
 
 impl Site {
@@ -84,9 +178,11 @@ impl Site {
     }
 }
 
-/// The parsed site-alias registry.
+/// The parsed site-alias registry, or a wiki's own aliases over one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SiteRegistry {
+    /// What a wiki's own aliases are over.
+    base: Option<&'static SiteRegistry>,
     version: u32,
     sites: Vec<Site>,
     by_id: BTreeMap<String, usize>,
@@ -133,6 +229,9 @@ pub enum SiteRegistryError {
         /// The path.
         path: String,
     },
+    /// Something else is wrong with an alias, or with a wiki's list of them.
+    #[error("{0}")]
+    Entry(String),
 }
 
 #[derive(Deserialize)]
@@ -155,6 +254,23 @@ struct RawSite {
     path: String,
     language: Option<String>,
     group: Option<String>,
+    case: Option<String>,
+}
+
+/// A wiki's own alias, as its setting has it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOwn {
+    id: String,
+    host: String,
+    #[serde(default = "default_path")]
+    path: String,
+    language: Option<String>,
+    case: Option<String>,
+}
+
+fn default_path() -> String {
+    "/wiki/$1".to_string()
 }
 
 impl SiteRegistry {
@@ -165,53 +281,91 @@ impl SiteRegistry {
         if raw.version != 1 {
             return Err(SiteRegistryError::Version(raw.version));
         }
-        let mut sites = Vec::with_capacity(raw.sites.len());
-        let mut by_id = BTreeMap::new();
-        let mut by_host = BTreeMap::new();
-        for s in raw.sites {
-            if !scatter_normalize::domain::is_key(&s.host) {
-                let reason = scatter_normalize::domain::normalize(&s.host)
-                    .map_or_else(|e| e.to_string(), |k| format!("not canonical; `{k}` is"));
-                return Err(SiteRegistryError::Host {
-                    id: s.id,
-                    host: s.host,
-                    reason,
-                });
-            }
-            if !s.path.contains("$1") {
-                return Err(SiteRegistryError::Path {
-                    id: s.id,
-                    path: s.path,
-                });
-            }
-            let i = sites.len();
-            let dup =
-                |what, value: &str, j: usize, sites: &Vec<Site>| SiteRegistryError::Duplicate {
-                    a: sites[j].id.clone(),
-                    b: s.id.clone(),
-                    what,
-                    value: value.to_string(),
-                };
-            if let Some(j) = by_id.insert(s.id.clone(), i) {
-                return Err(dup("id", &s.id, j, &sites));
-            }
-            if let Some(j) = by_host.insert(s.host.clone(), i) {
-                return Err(dup("host", &s.host, j, &sites));
-            }
-            sites.push(Site {
-                id: s.id,
-                host: s.host,
-                path: s.path,
-                language: s.language,
-                group: s.group,
-            });
-        }
-        Ok(Self {
+        let mut registry = Self {
+            base: None,
             version: raw.version,
-            sites,
-            by_id,
-            by_host,
-        })
+            sites: Vec::with_capacity(raw.sites.len()),
+            by_id: BTreeMap::new(),
+            by_host: BTreeMap::new(),
+        };
+        for s in raw.sites {
+            registry.add(s.read()?)?;
+        }
+        Ok(registry)
+    }
+
+    /// Adds an alias, whose ID and host no other may have.
+    fn add(&mut self, site: Site) -> Result<(), SiteRegistryError> {
+        for (what, value, held) in [
+            ("id", &site.id, self.by_id(&site.id)),
+            ("host", &site.host, self.by_host(&site.host)),
+        ] {
+            if let Some(held) = held {
+                return Err(SiteRegistryError::Duplicate {
+                    a: held.id.clone(),
+                    b: site.id.clone(),
+                    what,
+                    value: value.clone(),
+                });
+            }
+        }
+        let i = self.sites.len();
+        self.by_id.insert(site.id.clone(), i);
+        self.by_host.insert(site.host.clone(), i);
+        self.sites.push(site);
+        Ok(())
+    }
+
+    /// A wiki's own aliases over this registry, from its `sitelinks.aliases` (0026 §2): a
+    /// JSON list of `{id, host, path, language, case}`, where `path` is `/wiki/$1` unless it
+    /// says otherwise. An entry that does not read, or that takes an ID or a host another
+    /// alias has, is left out, and given back as what is wrong with it: a setting is
+    /// refused for it, and a reader goes on without it.
+    ///
+    /// ```
+    /// use scatter_wikibase_model::SiteRegistry;
+    /// let own = serde_json::json!([{"id": "foowiki", "host": "foo.example", "language": "fr"}]);
+    /// let (sites, wrong) = SiteRegistry::default_registry().with_own(&own);
+    /// assert!(wrong.is_empty());
+    /// assert_eq!(sites.by_id("foowiki").unwrap().url_for_title("A b"), "https://foo.example/wiki/A_b");
+    /// assert!(sites.by_id("enwiki").is_some());
+    /// ```
+    #[must_use]
+    pub fn with_own(&'static self, aliases: &serde_json::Value) -> (Self, Vec<SiteRegistryError>) {
+        let mut registry = Self {
+            base: Some(self),
+            version: self.version,
+            sites: Vec::new(),
+            by_id: BTreeMap::new(),
+            by_host: BTreeMap::new(),
+        };
+        let mut wrong = Vec::new();
+        let entries = match aliases {
+            serde_json::Value::Null => &[][..],
+            serde_json::Value::Array(a) => a,
+            _ => {
+                wrong.push(SiteRegistryError::Entry("it is not a list of sites".into()));
+                &[]
+            }
+        };
+        for entry in entries {
+            let added = serde_json::from_value::<RawOwn>(entry.clone())
+                .map_err(|e| SiteRegistryError::Entry(format!("{entry}: {e}")))
+                .and_then(|raw| {
+                    RawSite {
+                        id: raw.id,
+                        host: raw.host,
+                        path: raw.path,
+                        language: raw.language,
+                        group: None,
+                        case: raw.case,
+                    }
+                    .read_own()
+                })
+                .and_then(|site| registry.add(site));
+            wrong.extend(added.err());
+        }
+        (registry, wrong)
     }
 
     /// The embedded default registry, parsed once.
@@ -233,7 +387,7 @@ impl SiteRegistry {
         self.version
     }
 
-    /// Every alias, in registry order.
+    /// Every alias, in registry order; of a wiki's own ([`Self::with_own`]), those alone.
     #[must_use]
     pub fn sites(&self) -> &[Site] {
         &self.sites
@@ -242,13 +396,19 @@ impl SiteRegistry {
     /// The alias with this MediaWiki site ID.
     #[must_use]
     pub fn by_id(&self, id: &str) -> Option<&Site> {
-        self.by_id.get(id).map(|&i| &self.sites[i])
+        self.by_id
+            .get(id)
+            .map(|&i| &self.sites[i])
+            .or_else(|| self.base?.by_id(id))
     }
 
     /// The alias for this host.
     #[must_use]
     pub fn by_host(&self, host: &str) -> Option<&Site> {
-        self.by_host.get(host).map(|&i| &self.sites[i])
+        self.by_host
+            .get(host)
+            .map(|&i| &self.sites[i])
+            .or_else(|| self.base?.by_host(host))
     }
 
     /// The URL a sitelink names, before normalization: the URL the source wrote, or, for
@@ -342,6 +502,61 @@ impl SiteRegistry {
         }
         Ok(l)
     }
+
+    /// A link as it is stored: one under a wiki's own alias under its host, and any other
+    /// as it is.
+    ///
+    /// ```
+    /// use scatter_wikibase_model::{SiteRegistry, entity::Sitelink};
+    /// let own = serde_json::json!([{"id": "foowiki", "host": "foo.example"}]);
+    /// let (sites, _) = SiteRegistry::default_registry().with_own(&own);
+    /// let link = sites.sitelink_at("https://foo.example/wiki/A_b", &["https"]).unwrap();
+    /// assert_eq!((link.site.as_str(), link.title.as_str()), ("foowiki", "A b"));
+    /// let stored = sites.stored(link.clone());
+    /// assert_eq!((stored.site.as_str(), stored.title.as_str()), ("foo.example", "/wiki/A_b"));
+    /// assert_eq!(sites.aliased(&stored).unwrap().title, link.title);
+    /// ```
+    #[must_use]
+    pub fn stored(&self, link: Sitelink) -> Sitelink {
+        let Some(base) = self.base.filter(|_| self.by_id.contains_key(&link.site)) else {
+            return link;
+        };
+        let Some(url) = self.sitelink_url(&link) else {
+            return link;
+        };
+        let scheme = url.split(':').next().unwrap_or_default();
+        match base.sitelink_at(&url, &[scheme]) {
+            Ok(under) => Sitelink {
+                badges: link.badges,
+                ..under
+            },
+            Err(_) => link,
+        }
+    }
+
+    /// A stored link as a reader is given it, where that is another form: one whose host has
+    /// an alias under the alias, with the title as the site has it. Its `url` is the link's
+    /// own, always there, so that who knows none of the aliases has the page. `None` for a
+    /// link that stays as it is.
+    #[must_use]
+    pub fn aliased(&self, link: &Sitelink) -> Option<Sitelink> {
+        let url = self.sitelink_url(link)?;
+        if self.by_id(&link.site).is_some() {
+            let bare = self.by_id.contains_key(&link.site) && link.url.is_none();
+            return bare.then(|| Sitelink {
+                url: Some(url),
+                ..link.clone()
+            });
+        }
+        let scheme = url.split(':').next()?;
+        let under = self.sitelink_at(&url, &[scheme]).ok()?;
+        self.by_id(&under.site)?;
+        Some(Sitelink {
+            badges: link.badges.clone(),
+            url: Some(url),
+            ..under
+        })
+    }
 }
 
 /// MediaWiki's title ↔ URL encoding, kept local to this module.
@@ -410,6 +625,85 @@ mod tests {
         assert_eq!(en.host, "en.wikipedia.org");
         assert!(std::ptr::eq(r.by_host("en.wikipedia.org").unwrap(), en));
         assert!(r.by_id("nosuchwiki").is_none());
+    }
+
+    /// 0026 §2 (A21): a wiki's own alias is one beside the embedded ones, which it cannot
+    /// take the ID or the host of; what does not read is left out and said.
+    #[test]
+    fn a_wikis_own_aliases() {
+        let base = SiteRegistry::default_registry();
+        let (r, wrong) = base.with_own(&serde_json::json!([
+            {"id": "foowiki", "host": "foo.example", "path": "/w/index.php?title=$1", "case": "case-sensitive"},
+            {"id": "enwiki", "host": "bar.example"},
+            {"id": "my_en", "host": "en.wikipedia.org"},
+            {"id": "foo2", "host": "foo.example"},
+            {"id": "a.b", "host": "b.example"},
+            {"id": "c", "host": "https://c.example"},
+            {"id": "d", "host": "d.example", "path": "/wiki/"},
+            {"id": "e", "host": "e.example", "path": "wiki/$1"},
+            {"id": "f", "host": "f.example", "path": "/wiki#$1"},
+            {"id": "g", "host": "g.example", "language": "not a code"},
+            {"id": "h", "host": "h.example", "case": "upper"},
+            {"id": "i"},
+            {"id": "j", "host": "j.example", "group": "wikipedia"}
+        ]));
+        assert_eq!(wrong.len(), 12, "{wrong:?}");
+        assert_eq!(r.sites().len(), 1);
+        let foo = r.by_id("foowiki").unwrap();
+        assert!(foo.case_sensitive);
+        assert_eq!(r.by_id("enwiki"), base.by_id("enwiki"));
+        assert_eq!(r.by_host("foo.example"), Some(foo));
+        assert_eq!(base.with_own(&serde_json::json!({"id": "x"})).1.len(), 1);
+        assert!(base.with_own(&serde_json::Value::Null).1.is_empty());
+    }
+
+    /// 0026 §2 (A21): a link is stored by its host and read by the alias, whichever of the
+    /// two it was written by, and a page outside the article path keeps its URL.
+    #[test]
+    fn a_link_is_stored_by_host_and_read_by_alias() {
+        let base = SiteRegistry::default_registry();
+        let (r, _) = base.with_own(&serde_json::json!([
+            {"id": "foowiki", "host": "foo.example", "language": "fr"}
+        ]));
+        for (url, title) in [
+            ("https://foo.example/wiki/Caf%C3%A9_(bar)", "Café (bar)"),
+            (
+                "https://foo.example/index.php?curid=3",
+                "/index.php?curid=3",
+            ),
+            ("http://foo.example/wiki/A", "/wiki/A"),
+        ] {
+            let schemes = &["https", "http"];
+            let stored = base.sitelink_at(url, schemes).unwrap();
+            assert_eq!(stored.site, "foo.example");
+            let read = r.aliased(&stored).unwrap();
+            assert_eq!(
+                (read.site.as_str(), read.title.as_str()),
+                ("foowiki", title)
+            );
+            assert_eq!(read.url.as_deref(), Some(url));
+            assert_eq!(r.stored(read.clone()), stored);
+            assert_eq!(r.sitelink_key(&read), base.sitelink_key(&stored));
+            assert_eq!(r.aliased(&read), None);
+        }
+        // What an upstream calls the site gives way to the alias; a link to no aliased host,
+        // or under an embedded alias, stays.
+        let link = |site: &str, url: Option<&str>| Sitelink {
+            site: site.into(),
+            title: "X".into(),
+            badges: Vec::new(),
+            url: url.map(Into::into),
+        };
+        let theirs = link("foo_fr", Some("https://foo.example/wiki/X"));
+        assert_eq!(r.aliased(&theirs).unwrap().site, "foowiki");
+        for l in [
+            link("foo_fr", None),
+            link("other", Some("https://other.example/wiki/X")),
+            link("enwiki", None),
+        ] {
+            assert_eq!(r.aliased(&l), None);
+            assert_eq!(r.stored(l.clone()), l);
+        }
     }
 
     /// 0026 §1, §2: one link however it is written, and a `url` only where the site and

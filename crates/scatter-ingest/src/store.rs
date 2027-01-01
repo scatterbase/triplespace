@@ -19,6 +19,7 @@ use scatter_providers::Registry;
 use scatter_wikibase_changeset::MatchKey;
 use scatter_wikibase_model::entity::Sitelink;
 use scatter_wikibase_model::id::EntityId;
+use scatter_wikibase_model::sites::SiteRegistry;
 use scatter_wikibase_model::value::DataType;
 
 use crate::IngestError;
@@ -626,6 +627,13 @@ pub trait IngestStore: Backend {
         tenant: &str,
         hosts: &BTreeSet<String>,
     ) -> impl Future<Output = Result<BTreeMap<String, String>, IngestError>> + Send;
+
+    /// The site aliases of the tenant: its own over the embedded ones (06 §4.3).
+    fn sites(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+    ) -> impl Future<Output = Result<SiteRegistry, IngestError>> + Send;
 
     /// The members of the cluster an entity is in on a tenant, itself included; none where
     /// it is in none.

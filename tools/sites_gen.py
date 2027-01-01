@@ -72,7 +72,7 @@ HEADER = """\
 # Every public wiki in Wikimedia's site matrix (API:Sitematrix) is listed, closed and
 # fishbowl wikis included and private wikis left out. To refresh it, run
 # `python3 tools/sites_gen.py`, read the diff and commit it. A tenant adds aliases for other
-# MediaWiki hosts as config records of kind `site-alias`.
+# MediaWiki hosts in its setting `sitelinks.aliases`.
 #
 # id         MediaWiki site ID (the global ID in the sites table): the wiki's database name.
 # host       The host, as a Domain key (0009 §2).

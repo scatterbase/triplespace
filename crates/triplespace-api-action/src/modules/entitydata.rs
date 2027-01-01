@@ -231,7 +231,12 @@ async fn rdf(
     );
     let hasher =
         Hasher::local().with_iris(crate::entity_json::value_iris(registry, &ctx.tenant.base));
-    let renderer = Renderer::new(&iris, &hasher, flavor.produce()).with_upstream(&upstream);
+    let links = crate::modules::sitelinks::rules_read(ctx)
+        .await
+        .map_err(|e| e.info.clone())?;
+    let renderer = Renderer::new(&iris, &hasher, flavor.produce())
+        .with_upstream(&upstream)
+        .with_sites(&links.sites);
     let mut triples = renderer.entity(&entity, page.as_ref());
 
     let mut queue: VecDeque<EntityId> = renderer.mentions(&entity).into();

@@ -1172,6 +1172,34 @@ async fn a_rollback_takes_no_page_from_another_item() {
     common::rebuilds_alike(&w.database, TENANT).await;
 }
 
+/// Runs a bulk job of `lines` on the wiki as its owner.
+async fn run_job(w: &Wiki, lines: &[Value]) -> scatter_ingest::BatchOutcome {
+    let text: Vec<String> = lines.iter().map(Value::to_string).collect();
+    let text = text.join("\n");
+    let farm = triplespace_cli::common::farm_of(&w.db).await.unwrap();
+    let owner: String =
+        w.db.query_one(
+            "SELECT actor_key FROM view.membership WHERE \"group\" = 'owner' LIMIT 1",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let (store, pipeline) = triplespace_cli::common::store(&w.database, &farm).unwrap();
+    scatter_ingest::run_batch(
+        &store,
+        &pipeline,
+        TENANT,
+        scatter_ingest::Attestation::by(&owner),
+        &text,
+        &scatter_wikibase_changeset::ProviderOrder::default(),
+        scatter_providers::Registry::default_registry(),
+        triplespace_cli::common::now(),
+    )
+    .await
+    .unwrap()
+}
+
 // 06 §4.2; 05 §3.5 (0026 A15): a bulk job asks who has a page as an edit does, of the
 // resolved view, a mirror's items included, and of what the job itself has written, which
 // is not composed while it runs.
@@ -1207,29 +1235,7 @@ async fn a_bulk_job_takes_no_page_from_another_item() {
         new("$f", "enwiki", "Bulk Moon"),
         json!({"op": "same-as", "ids": ["$f", "WDQ405"]}),
     ];
-    let text = lines.map(|l| l.to_string()).join("\n");
-    let farm = triplespace_cli::common::farm_of(&w.db).await.unwrap();
-    let owner: String =
-        w.db.query_one(
-            "SELECT actor_key FROM view.membership WHERE \"group\" = 'owner' LIMIT 1",
-            &[],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    let (store, pipeline) = triplespace_cli::common::store(&w.database, &farm).unwrap();
-    let out = scatter_ingest::run_batch(
-        &store,
-        &pipeline,
-        TENANT,
-        scatter_ingest::Attestation::by(&owner),
-        &text,
-        &scatter_wikibase_changeset::ProviderOrder::default(),
-        scatter_providers::Registry::default_registry(),
-        triplespace_cli::common::now(),
-    )
-    .await
-    .unwrap();
+    let out = run_job(&w, &lines).await;
     assert_eq!(
         out.rejects.iter().map(|r| r.line).collect::<Vec<_>>(),
         [2, 3, 5],
@@ -1601,5 +1607,323 @@ async fn the_update_stream_follows_the_lists() {
     );
     assert!(says(&want, "<https://en.wikipedia.org/wiki/Moon>"), "{own}");
     assert!(!says(&want, "de.wikipedia.org") && !says(&want, "fr.wikipedia.org"));
+    let _ = std::fs::remove_dir_all(&dumps);
+}
+
+// 06 §4.3; 0026 §2 (A20, A21): a wiki's own site aliases name pages of other wikis by site
+// ID and title, in what is asked and what is answered, and nothing is stored under them.
+#[tokio::test]
+async fn a_wikis_own_aliases_name_its_links() {
+    aliases_name(false).await;
+}
+
+#[tokio::test]
+async fn a_wikis_own_aliases_hold_over_the_shared_cache() {
+    aliases_name(true).await;
+}
+
+#[allow(clippy::too_many_lines)]
+async fn aliases_name(cached: bool) {
+    let Some(mut w) = wiki_with(DB, cached).await else {
+        return;
+    };
+    let o = &mut w.owner;
+    let item = o
+        .new_item(&json!({"sitelinks": {
+            "foo.example": link("foo.example", "/wiki/Caf%C3%A9_bar"),
+            "frwiki": link("frwiki", "Lune"),
+        }}))
+        .await;
+    assert_eq!(o.linked(&item).await, ["foo.example", "frwiki"]);
+
+    // What is no alias is refused, and so is one that takes a shipped alias's place.
+    for bad in [
+        json!("foowiki"),
+        json!([{"id": "foowiki"}]),
+        json!([{"id": "foowiki", "host": "https://foo.example/"}]),
+        json!([{"id": "foo.wiki", "host": "foo.example"}]),
+        json!([{"id": "foowiki", "host": "foo.example", "path": "/wiki/"}]),
+        json!([{"id": "foowiki", "host": "en.wikipedia.org"}]),
+        json!([{"id": "enwiki", "host": "foo.example"}]),
+        json!([{"id": "foowiki", "host": "foo.example"}, {"id": "foo2", "host": "foo.example"}]),
+    ] {
+        let g = o.set("tenant", &json!({"sitelinks.aliases": bad})).await;
+        assert_eq!(g.status, StatusCode::BAD_REQUEST, "{bad}: {}", g.body);
+        assert!(g.body.contains("ts-invalid-setting"), "{bad}: {}", g.body);
+    }
+
+    // A link there already is under the alias from the next read, and is found by it.
+    let own = json!([{"id": "foowiki", "host": "foo.example", "language": "fr"}]);
+    o.sets("tenant", &json!({"sitelinks.aliases": own})).await;
+    let url = "https://foo.example/wiki/Caf%C3%A9_bar";
+    for c in [&mut w.owner, &mut w.anon] {
+        assert_eq!(c.linked(&item).await, ["foowiki", "frwiki"]);
+        for (site, title) in [
+            ("foowiki", "Café bar"),
+            ("foo.example", "/wiki/Café_bar"),
+            ("foo.example", "Café bar"),
+        ] {
+            let at = c.item_at(site, title).await;
+            assert_eq!(at.as_deref(), Some(&*item), "{site}:{title}");
+        }
+        let r = c
+            .api(&format!(
+                "action=wbgetentities&ids={item}&props=sitelinks&sitefilter=foowiki"
+            ))
+            .await;
+        assert_eq!(
+            r["entities"][&item]["sitelinks"],
+            json!({"foowiki": {"site": "foowiki", "title": "Café bar", "badges": [], "url": url}}),
+            "{r}"
+        );
+        let rdf = c.get(&format!("/wiki/Special:EntityData/{item}.nt")).await;
+        for line in [
+            format!("<{url}> <http://schema.org/name> \"Café bar\"@fr ."),
+            format!("<{url}> <http://schema.org/inLanguage> \"fr\" ."),
+        ] {
+            assert!(rdf.body.contains(&line), "{line}: {}", rdf.body);
+        }
+        let page = c.get(&format!("/wiki/Item:{item}?tab=sitelinks")).await;
+        for text in [url, "Domain:foo.example", ">Café bar<"] {
+            assert!(page.body.contains(text), "{text}: {}", page.body);
+        }
+    }
+
+    // Writes name pages by the alias, and answer with it.
+    let o = &mut w.owner;
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[("id", &item), ("linksite", "foowiki"), ("linktitle", "thé")],
+        )
+        .await;
+    assert_eq!(r["entity"]["sitelinks"]["foowiki"]["title"], "Thé", "{r}");
+    let r = o
+        .write(
+            "wbeditentity",
+            &[
+                ("new", "item"),
+                (
+                    "data",
+                    &json!({"sitelinks": [{"site": "foowiki", "title": "Thé"}]}).to_string(),
+                ),
+            ],
+        )
+        .await;
+    assert_eq!(code(&r), "sitelink-conflict", "{r}");
+    assert_eq!(r["error"]["conflict"]["site"], "foowiki", "{r}");
+    assert_eq!(r["error"]["conflict"]["entity"], item, "{r}");
+    let r = o
+        .write(
+            "wblinktitles",
+            &[
+                ("fromsite", "foowiki"),
+                ("fromtitle", "Eau"),
+                ("tosite", "enwiki"),
+                ("totitle", "Water"),
+            ],
+        )
+        .await;
+    let water = r["entity"]["id"].as_str().expect("an item").to_string();
+    assert_eq!(r["entity"]["sitelinks"]["foowiki"]["title"], "Eau", "{r}");
+
+    // What was read can be sent back whole, and changes nothing.
+    let r = o.api(&format!("action=wbgetentities&ids={water}")).await;
+    let was = r["entities"][&water].clone();
+    let r = o
+        .write(
+            "wbeditentity",
+            &[("id", &water), ("data", &was.to_string())],
+        )
+        .await;
+    assert_eq!(r["entity"]["lastrevid"], was["lastrevid"], "{r}");
+
+    // A bulk job names sites by the alias too.
+    let create = |handle: &str, links: Value| {
+        json!({"op": "create", "ref": handle, "entity": {"type": "item", "id": handle,
+            "labels": {}, "descriptions": {}, "aliases": {}, "claims": {}, "sitelinks": links}})
+    };
+    let out = run_job(
+        &w,
+        &[
+            json!({"job": {"source": "alias-links", "graph": "local"}}),
+            create("$a", json!({"foowiki": link("foowiki", "Pain")})),
+            create("$b", json!({"foowiki": link("foowiki", "Eau")})),
+            create(
+                "$c",
+                json!({"foowiki": link("foowiki", "Un"),
+                       "foo.example": link("foo.example", "/wiki/Deux")}),
+            ),
+            json!({"op": "remove", "id": item, "sitelinks": ["foowiki"]}),
+        ],
+    )
+    .await;
+    let rejected: Vec<_> = out.rejects.iter().map(|r| r.line).collect();
+    assert_eq!(rejected, [3, 4], "{:?}", out.rejects);
+    let o = &mut w.owner;
+    assert_eq!(o.linked(&item).await, ["frwiki"]);
+    let bread = o.item_at("foowiki", "Pain").await;
+    assert_eq!(bread.as_ref(), Some(&out.ids["$a"].to_string()));
+
+    // A mirror's link under its upstream's name for the site is read by the alias. Sent back
+    // as it was read it stays the mirror's, and another page of the site takes its place.
+    let theirs = json!({"foo_fr": {"site": "foo_fr", "title": "Lune", "badges": [],
+        "url": "https://foo.example/wiki/Lune"}});
+    sync_dump(&w.database, &[mirrored("Q405", &theirs)], "2026-12-30").await;
+    let o = &mut w.owner;
+    assert_eq!(o.linked("WDQ405").await, ["foowiki"]);
+    let r = o
+        .api("action=wbgetentities&ids=WDQ405&props=sitelinks")
+        .await;
+    let links = json!({"sitelinks": r["entities"]["WDQ405"]["sitelinks"],
+        "labels": {"fr": {"language": "fr", "value": "Lune"}}});
+    let r = o
+        .write(
+            "wbeditentity",
+            &[("id", "WDQ405"), ("data", &links.to_string())],
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let of_it = "SELECT graph, title FROM view.sitelink
+                  WHERE entity_id = 'WDQ405' AND tenant <> '' ORDER BY title";
+    let rows = async |db: &tokio_postgres::Client| -> Vec<(String, String)> {
+        let rows = db.query(of_it, &[]).await.unwrap();
+        rows.iter().map(|r| (r.get(0), r.get(1))).collect()
+    };
+    assert_eq!(
+        rows(&w.db).await,
+        [("mirror/wikidata".into(), "Lune".into())]
+    );
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[
+                ("id", "WDQ405"),
+                ("linksite", "foowiki"),
+                ("linktitle", "Satellite"),
+            ],
+        )
+        .await;
+    assert_eq!(
+        r["entity"]["sitelinks"]["foowiki"]["title"], "Satellite",
+        "{r}"
+    );
+    let r = o
+        .api("action=wbgetentities&ids=WDQ405&props=sitelinks")
+        .await;
+    assert_eq!(
+        r["entities"]["WDQ405"]["sitelinks"]["foowiki"]["title"], "Satellite",
+        "{r}"
+    );
+
+    // The lists of hosts go by the host, and the refusal says the site as it is called.
+    o.sets("tenant", &json!({"sitelinks.hosts": ["foo.example"]}))
+        .await;
+    assert_eq!(o.linked(&water).await, ["enwiki"]);
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[("id", &item), ("linksite", "foowiki"), ("linktitle", "Sel")],
+        )
+        .await;
+    assert_eq!(code(&r), "ts-sitelink-denied", "{r}");
+    assert_eq!(r["error"]["denied"]["site"], "foowiki", "{r}");
+    o.sets("tenant", &json!({"sitelinks.hosts": []})).await;
+
+    // Another name for the host, or none, is a reading of the same links.
+    let other = json!([{"id": "my-foo", "host": "foo.example"}]);
+    o.sets("tenant", &json!({"sitelinks.aliases": other})).await;
+    assert_eq!(o.linked(&water).await, ["enwiki", "my-foo"]);
+    o.sets("tenant", &json!({"sitelinks.aliases": []})).await;
+    assert_eq!(o.linked(&water).await, ["enwiki", "foo.example"]);
+    assert_eq!(
+        o.item_at("foo.example", "/wiki/Eau").await.as_ref(),
+        Some(&water)
+    );
+    let stored: i64 =
+        w.db.query_one(
+            "SELECT count(*) FROM view.sitelink
+              WHERE host = 'foo.example' AND site_id IS NULL AND entity_id <> 'WDQ405'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(stored, 2);
+    drain(&w.database).await;
+    common::rebuilds_alike(&w.database, TENANT).await;
+}
+
+// 06 §4.3; 02 §6.4; 0026 §2 (A21): a dump and the stream say the same under a wiki's own
+// aliases, of its own items and of a mirror's, whose deltas every wiki shares.
+#[tokio::test]
+async fn the_update_stream_follows_the_aliases() {
+    use triplespace_rdf::updates;
+    let Some(mut w) = wiki(DB).await else { return };
+    let dumps = std::env::temp_dir().join(format!("tssitelinks-aliases-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dumps);
+    let o = &mut w.owner;
+    o.sets("tenant", &json!({"updates.enabled": true})).await;
+    updates::reconcile(&w.db).await.unwrap();
+    drain(&w.database).await;
+    let own = json!([{"id": "foowiki", "host": "foo.example", "language": "fr"}]);
+    o.sets("tenant", &json!({"sitelinks.aliases": own})).await;
+    let head = updates::head(&w.db, TENANT).await.unwrap();
+    assert!(head.is_none(), "not served until it is filled again");
+    drain(&w.database).await;
+
+    let theirs = |title: &str| {
+        let url = format!("https://foo.example/wiki/{title}");
+        json!({"foo_fr": {"site": "foo_fr", "title": title, "badges": [], "url": url}})
+    };
+    let sync = async |items: &[Value], version: &str| {
+        sync_with(&w.database, items, version, true).await;
+        drain(&w.database).await;
+    };
+    sync(
+        &[
+            mirrored("Q405", &theirs("Lune")),
+            mirrored("Q406", &theirs("Mars")),
+        ],
+        "two",
+    )
+    .await;
+    assert_eq!(o.linked("WDQ405").await, ["foowiki"]);
+    let (from, mut store) = dumped(&w.database, &dumps).await;
+    let named = |title: &str| {
+        format!("<https://foo.example/wiki/{title}> <http://schema.org/name> \"{title}\"@fr .")
+    };
+    assert!(store.contains(&named("Lune")) && store.contains(&named("Mars")));
+
+    sync(
+        &[
+            mirrored("Q405", &theirs("Lunes")),
+            mirrored("Q406", &json!({})),
+        ],
+        "three",
+    )
+    .await;
+    o.new_item(&json!({"sitelinks": {"foowiki": link("foowiki", "Terre")}}))
+        .await;
+    drain(&w.database).await;
+    let base = format!("https://{HOST}/");
+    let events = updates::events(&w.db, TENANT, &base, &["resolved".into()], from.seq, 1000)
+        .await
+        .unwrap();
+    for (_, delta) in events.iter().flat_map(|e| &e.parts) {
+        for l in &delta.deleted {
+            assert!(store.remove(l), "deleted and never said: {l}");
+        }
+        store.extend(delta.inserted.iter().cloned());
+    }
+    let (_, want) = dumped(&w.database, &dumps).await;
+    let missing: Vec<_> = want.difference(&store).collect();
+    let extra: Vec<_> = store.difference(&want).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:#?}; extra {extra:#?}"
+    );
+    assert!(want.contains(&named("Lunes")) && want.contains(&named("Terre")));
+    assert!(!want.contains(&named("Lune")) && !want.contains(&named("Mars")));
     let _ = std::fs::remove_dir_all(&dumps);
 }

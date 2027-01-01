@@ -14,7 +14,7 @@ use triplespace_projections::badges::ClassWalk;
 use crate::api::Ctx;
 use crate::edit;
 use crate::entity_json;
-use crate::modules::sitelinks::{Asked, SiteFilter, items_of};
+use crate::modules::sitelinks::{Asked, SiteFilter, items_of, rules_read};
 use crate::response::{ApiError, ApiResponse};
 use scatter_wikibase_ids::TriplespaceId as _;
 use triplespace_projections::read;
@@ -298,9 +298,10 @@ async fn wanted(ctx: &Ctx) -> Result<Wanted, ApiError> {
                 "Normalize is only allowed if exactly one site and one page have been given.",
             ));
         }
+        let rules = rules_read(ctx).await?;
         let mut asked = Vec::with_capacity(pairs);
         for (site, title) in sites.iter().cycle().zip(titles.iter().cycle()).take(pairs) {
-            let mut a = Asked::new("sites", site, title)?;
+            let mut a = Asked::new(&rules, "sites", site, title)?;
             if normalize {
                 a = a.normalized();
                 if a.title != *title {
@@ -361,7 +362,7 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     } = wanted(ctx).await?;
     let props = ctx.params.list("props");
     let languages = ctx.params.list("languages");
-    let sites = SiteFilter::of(&ctx.params.list("sitefilter"))?;
+    let sites = SiteFilter::of(ctx).await?;
     // Another item can come to have a page without a change to the one that had it, so no
     // purge reaches an answer that a page chose: no shared cache keeps one.
     if ctx.params.get("titles").is_some() {

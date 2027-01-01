@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2027-01-01 (A27)
+- **Updated:** 2027-01-01 (A28)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [Wikibase contract](../api/wikibase-compat.md)
 
@@ -330,5 +330,14 @@ Replaced text: 02 §6.3; 03 §4.11.
 - **Source:** Direct: Claude, while building the lists of SCA-271, 2027-01-01; unconfirmed
 - **Change:** extends §2, §4, §6
 - **Summary:** The lists of hosts that may be linked (0026 §3) hold in the stream as they do in a dump. (1) What is stored has the farm's list applied, which is one for every tenant; a tenant's own is applied as its stream is read, so the shared deltas stay one set for all. (2) The count of an entity's sitelinks, which a shared delta gives for every tenant, is left out for a tenant with a list of its own, in the dump as in the stream: it would be wrong there, and the stream could not say the right one without a delta for each tenant. (3) A change of a tenant's own list begins a new epoch of its stream, so its consumers load a dump again; the other choice is to render every entity the list concerns for that tenant. (4) A change of the farm's list queues the entities that link to a host it added or removed, and begins no epoch. (5) The stream of a source graph is not read through the lists. Chapter text: 02 §5.5, §6.2, §6.4.
+
+Replaced text: none.
+
+### A28. The stream is read through a tenant's own site aliases
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the site aliases of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §2, §6
+- **Summary:** A tenant's own site aliases (0026 A21) hold in the stream as they do in a dump, and are applied as its own list of hosts is (A27): what is stored is under the aliases every tenant has, and the title and the language of a page on a host that only the tenant has an alias for are given as its stream is read. Each line is read alone, so that a consumer is told to delete just what it was given. A change of the aliases begins a new epoch of the tenant's stream. Chapter text: 02 §5.5, §6.2.
 
 Replaced text: none.
