@@ -366,6 +366,45 @@ async fn errors_and_warnings_are_said_as_asked() {
             "apierror-show",
             json!([]),
         ),
+        // Wikibase's, as Wikimedia Commons answers them, but that a text of ours has a
+        // parameter where it says more (0012 A116).
+        (
+            "action=wbgetclaims",
+            "param-missing",
+            "wikibase-api-param-missing",
+            json!([]),
+        ),
+        (
+            "action=wbgetentities",
+            "param-missing",
+            "wikibase-api-illegal-ids-or-sites-titles-selector",
+            json!([]),
+        ),
+        (
+            "action=wbformatvalue&datavalue=x",
+            "baddatavalue",
+            "wikibase-api-baddatavalue",
+            json!([{"plaintext": "Failed to decode datavalue"}]),
+        ),
+        (
+            "action=wbformatvalue&datavalue=%7B%22type%22:%22time%22,%22value%22:%22x%22%7D",
+            "param-illegal",
+            "wikibase-api-param-illegal",
+            json!([]),
+        ),
+        (
+            "action=wbparsevalue&datatype=string&values=x&options=x",
+            "malformed-options",
+            "wikibase-api-malformed-options",
+            json!([{"plaintext": "Malformed options parameter"}]),
+        ),
+        // Wikibase has no message for it, and answers its English text as the key.
+        (
+            "action=wbgetentities&sites=enwiki%7Cdewiki&titles=A%7CB%7CC",
+            "params-illegal",
+            "ts-apierror-sites-and-titles-uneven",
+            json!([]),
+        ),
     ] {
         let (r, header) = ask(&mut anon, &v2(&format!("{query}&errorformat=raw"))).await;
         let e = &r["errors"][0];

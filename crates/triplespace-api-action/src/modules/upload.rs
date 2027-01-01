@@ -334,7 +334,7 @@ async fn append(
             store
                 .lock_partition(&mut cx, partition)
                 .await
-                .map_err(|e| ApiError::new("failed-save", e.to_string()))?;
+                .map_err(|e| ApiError::failed_save(&e))?;
             Ok::<_, ApiError>(queries::files::may_put_back(&cx, version).await?)
         }
         .await;
@@ -368,7 +368,7 @@ async fn append(
                         "A file with this name was created while this one was being uploaded.",
                     ));
                 }
-                return Err(ApiError::new("failed-save", text));
+                return Err(ApiError::failed_save(&text));
             }
         }
     }

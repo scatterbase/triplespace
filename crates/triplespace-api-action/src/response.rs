@@ -82,6 +82,12 @@ impl ApiError {
         Self::says("deprecation", key, params)
     }
 
+    /// `failed-save`: an edit, a move or an upload that could not be stored, and why.
+    #[must_use]
+    pub fn failed_save(why: &dyn std::fmt::Display) -> Self {
+        Self::says("failed-save", "wikibase-api-failed-save", &[why])
+    }
+
     /// The message it says.
     #[must_use]
     pub fn message(&self) -> Message {

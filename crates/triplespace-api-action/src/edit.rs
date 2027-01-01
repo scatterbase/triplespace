@@ -547,8 +547,9 @@ pub async fn commit(
             }
             Err(e) => {
                 let _ = store.rollback(cx).await;
-                return Err(crate::signing::refusal(&e)
-                    .unwrap_or_else(|| ApiError::new("failed-save", e.to_string())));
+                return Err(
+                    crate::signing::refusal(&e).unwrap_or_else(|| ApiError::failed_save(&e))
+                );
             }
         }
     }

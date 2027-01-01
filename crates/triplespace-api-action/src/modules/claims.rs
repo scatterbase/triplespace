@@ -111,9 +111,10 @@ pub async fn wbgetclaims(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         None => None,
     };
     let Some(id) = entity.or_else(|| claim.as_ref().map(|(_, owner)| owner.clone())) else {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "param-missing",
-            "Either the entity parameter or the claim parameter need to be set",
+            "wikibase-api-param-missing",
+            &[],
         ));
     };
     let property = match ctx.params.get("property") {
@@ -134,9 +135,10 @@ pub async fn wbgetclaims(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             .iter()
             .any(|n| n == owner.as_str())
     {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "param-illegal",
-            "If both entity id and claim key are provided they need to point to the same entity",
+            "ts-apierror-claim-of-another-entity",
+            &[],
         ));
     }
     let filter = Filter {

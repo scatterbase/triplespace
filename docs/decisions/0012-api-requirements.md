@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2027-01-01 (A115)
+- **Updated:** 2027-01-01 (A116)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -1002,5 +1002,14 @@ Replaced text: in 18 §2.3, "A monolingual text's language is given by its code.
 - **Source:** Direct: Claude, while giving the Action API's errors their keys, second stage (SCA-271), 2027-01-01; unconfirmed
 - **Change:** extends §4
 - **Summary:** The second stage of A108's keys is the errors for which MediaWiki has a message that says what Triplespace says, 71 places in the code. Codes do not change. Some of MediaWiki's keys have no `apierror-` prefix (`selfmove`, `edit-conflict`), and are taken as they are. An error about several parameters takes their names as a list and their number, as MediaWiki's does, and the word before the last name is the message `and`. Where one of MediaWiki's texts says less than Triplespace's did and nothing is lost by it, the text is MediaWiki's: a rollback no longer names the page's only author, and the two refusals of a move to a taken title have become one. An error that says more than MediaWiki's message, such as why a rollback was refused or which rule protects a page, keeps `rawmessage` until it gets a key of Triplespace's own, and so do Wikibase's remaining ones. Chapter text: 18 §2.6.
+
+Replaced text: none.
+
+### A116. Keys for the errors Wikibase also has
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while giving the Action API's errors their keys, third stage (SCA-271), 2027-01-01; unconfirmed
+- **Change:** extends §4
+- **Summary:** The third stage of A108's keys is the errors Wikibase has too, in 33 places in the code, and what `wbparsevalue` finds against a value. Codes do not change. The keys were read from Wikimedia Commons, whose Wikibase answers `wikibase-api-` and the code, with its English text as the one parameter where it has no such message (`wikibase-api-baddatavalue`, `wikibase-api-malformed-options`); these do the same here. Triplespace's texts stay where they say more than Wikibase's, which for a missing `entity` and `claim` shows an unfilled `$1`. Where Wikibase uses its general `param-illegal` message and Triplespace says which error it is, and where Wikibase has no message at all (`sites` and `titles` that do not pair up), the key is Triplespace's own, so a client that branches on `wikibase-api-param-illegal` must use the code instead. `failed-save` says `wikibase-api-failed-save` for pages, moves, uploads and rollbacks as for entities, one error under one key, and its text now begins "The save has failed:". `modification-failed` keeps `rawmessage`, since what it lists is found below the API and has no keys there yet, as do Triplespace's own errors. Chapter text: 18 §2.6.
 
 Replaced text: none.

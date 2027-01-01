@@ -277,9 +277,10 @@ fn read(
         (None, _, Some(url)) => at(url)?,
         (Some(_), None, None) => return Err(ApiError::missing_param("title")),
         (None, _, None) => {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "not-recognized-site",
-                "A sitelink needs a \"site\" and \"title\", or a \"url\".",
+                "ts-apierror-sitelink-incomplete",
+                &[],
             ));
         }
     };
@@ -408,9 +409,10 @@ pub(super) fn merge(
             continue;
         }
         if !named.insert(read_site.clone()) {
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "sitelink-conflict",
-                format!("The edit gives the item two links to {read_site}; it can have one."),
+                "ts-apierror-sitelink-twice",
+                &[&read_site],
             ));
         }
         let mut link = match (&old, title, url) {
@@ -660,16 +662,24 @@ fn conflict(link: &Sitelink, shown: Option<&str>) -> ApiError {
     let url = &link.url;
     let page = format!("{}:{}", link.site, link.title);
     match shown {
-        Some(id) => ApiError::new(
+        Some(id) => ApiError::says(
             "sitelink-conflict",
-            format!("The sitelink {page} is already used by item {id}. Perhaps the items should be merged."),
+            "wikibase-validator-sitelink-conflict",
+            &[&page, &id],
         )
-        .with("conflict", json!({"entity": id, "site": link.site, "title": link.title, "url": url})),
-        None => ApiError::new(
+        .with(
+            "conflict",
+            json!({"entity": id, "site": link.site, "title": link.title, "url": url}),
+        ),
+        None => ApiError::says(
             "sitelink-conflict",
-            format!("The sitelink {page} is already used by another item."),
+            "ts-apierror-sitelink-conflict",
+            &[&page],
         )
-        .with("conflict", json!({"site": link.site, "title": link.title, "url": url})),
+        .with(
+            "conflict",
+            json!({"site": link.site, "title": link.title, "url": url}),
+        ),
     }
 }
 
@@ -1205,9 +1215,10 @@ pub(super) async fn wblinktitles(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespon
     let (from, from_link) = page("fromsite", "fromtitle").await?;
     let (to, to_link) = page("tosite", "totitle").await?;
     if from_link.site == to_link.site {
-        return Err(ApiError::new(
+        return Err(ApiError::says(
             "param-illegal",
-            "The from site can not match the to site.",
+            "ts-apierror-link-within-site",
+            &[],
         ));
     }
     let items = items_of(ctx, &[from, to]).await?;
@@ -1242,12 +1253,10 @@ pub(super) async fn wblinktitles(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespon
         if let Some(old) = on_host(sites, &after.sitelinks, &host) {
             let old = told(ctx, &reading.rules, old).await?;
             // The item has another page of that site: linking the two would unlink it.
-            return Err(ApiError::new(
+            return Err(ApiError::says(
                 "sitelink-conflict",
-                format!(
-                    "Item {} already has a sitelink to {}:{}.",
-                    subject.id, old.site, old.title
-                ),
+                "ts-apierror-sitelink-other-page",
+                &[&subject.id, &format!("{}:{}", old.site, old.title)],
             )
             .with(
                 "conflict",

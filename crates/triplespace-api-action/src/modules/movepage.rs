@@ -496,11 +496,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             .await;
             if let Err(e) = out {
                 let _ = store.rollback(cx).await;
-                let code = match e {
-                    AclWriteError::Changed(_) => "editconflict",
-                    _ => "failed-save",
-                };
-                return Err(ApiError::new(code, e.to_string()));
+                return Err(match e {
+                    AclWriteError::Changed(_) => ApiError::new("editconflict", e.to_string()),
+                    _ => ApiError::failed_save(&e),
+                });
             }
         }
         let leaves_redirect =
@@ -510,7 +509,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 Ok(id) => Some(id),
                 Err(e) => {
                     let _ = store.rollback(cx).await;
-                    return Err(ApiError::new("failed-save", e.to_string()));
+                    return Err(ApiError::failed_save(&e));
                 }
             }
         } else {
@@ -527,7 +526,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             Ok(id) => Some(id),
             Err(e) => {
                 let _ = store.rollback(cx).await;
-                return Err(ApiError::new("failed-save", e.to_string()));
+                return Err(ApiError::failed_save(&e));
             }
         };
         let op = PageOp::Move {
@@ -553,7 +552,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 e if e.to_string().contains("page_title") => {
                     ApiError::says("articleexists", "articleexists", &[&new_prefixed])
                 }
-                e => ApiError::new("failed-save", e.to_string()),
+                e => ApiError::failed_save(&e),
             });
         }
         if let Some(rid) = redirect_id {
@@ -578,7 +577,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             };
             if let Err(e) = write_raw(store, pipeline, &mut cx, &request, raw).await {
                 let _ = store.rollback(cx).await;
-                return Err(ApiError::new("failed-save", e.to_string()));
+                return Err(ApiError::failed_save(&e));
             }
             redirect_count += 1;
             if i == 0 {
