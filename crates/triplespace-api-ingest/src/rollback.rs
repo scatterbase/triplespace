@@ -29,6 +29,7 @@
 
 use scatter_ingest::IngestError;
 use scatter_ingest::IngestStore as _;
+use scatter_ingest::sitelinks::{Taken, taken};
 use scatter_ingest::write::{Attestation, RawRecord, Request, write_operation, write_raw};
 use scatter_log::cbor::Value;
 use scatter_pages::PageOp;
@@ -152,7 +153,7 @@ pub enum RollbackError {
     /// The earlier state links a page that another item has now (06 §4.2; 0026 A14). The
     /// text names neither, since a job keeps it (`crate::nuke`).
     #[error("a page the earlier revision was linked to is another item's now")]
-    Taken(crate::sitelinks::Taken),
+    Taken(Taken),
     /// The earlier state cannot be restored, for the reason given.
     #[error("{0}")]
     NoState(String),
@@ -359,7 +360,7 @@ async fn run(
             };
             // A page the earlier state links may have been given to another item since (06
             // §4.2).
-            if let Some(taken) = crate::sitelinks::taken(cx, tenant, registry, key, &ops).await? {
+            if let Some(taken) = taken(store, cx, tenant, registry, &ops).await? {
                 return Err(RollbackError::Taken(taken));
             }
             for op in &ops {

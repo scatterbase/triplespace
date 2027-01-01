@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-31 (A14)
+- **Updated:** 2027-01-01 (A15)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0022](0022-federation.md), [Wikibase contract](../api/wikibase-compat.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -199,5 +199,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the fixes of the 2026-12-31 review, 2026-12-31; unconfirmed
 - **Change:** extends §2 (A11)
 - **Summary:** An edit that gives an item a page another item has is refused (A11), and a rollback and the revert of a job wrote the same link unasked: where an item had let a page go and another had taken it, putting the first back left two items with one page. Both now ask what an edit asks, of the links their operations add or change alone. (1) `action=rollback` is refused with `sitelink-conflict`, naming the other item to a caller who may read it, and writes nothing; nothing is rolled back in part, since a rollback is written together or not at all (0117 §1). (2) A job's revert, and `Special:Nuke`, list the record or the entity as left, with a reason that names neither the page nor the item, because the job's record keeps it. A job that moved a page from one item to another is still taken back whole, since its records are undone newest first and the page is free by the time the first item gets it back. (3) They read what is composed, as the edit's check does, so an edit of another item at the same moment can still pass. (4) An undeletion of an item is not asked: it edits no link, and the lookup decides who has the page (06 §4.5). Chapter text: 06 §4.2; 05 §3.3; 09 §6.7.
+
+Replaced text: none.
+
+### A15. A bulk job asks who has the page, of its own lines too
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the sitelinks of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §2 (A11)
+- **Summary:** A bulk job's operations pass the check an edit passes: a line that gives an item a page another item has is a reject, and fails an atomic batch. (1) A job's records are not composed while it runs, so the view is read together with what the job has written: what one line gives is taken for the next, and what one line takes away is free. What a rejected line would have given was never given. (2) Lines are read in order, in an atomic batch as well, so a job that moves a page says the removal first. (3) A `same-as` counts on whichever line of the job it is, and not only on an earlier one. (4) The reason names the site alone, since the job's record keeps it, as with a revert (A14). (5) A link named by a host that has a site alias is written under the alias, and two links to one host in one operation are refused: under two names both would have been stored. (6) Not checked on a bulk job: the allowed schemes, and whether a badge is one the tenant has. (7) An adoption is not asked. Its revisions are the source's history, in which a page may pass from one item to another, and refusing one would leave the copy incomplete; where an adopted link meets a mirror's, §4 decides. An import brings no entity, and a mirror's or a source's sync is never refused (§4). Chapter text: 06 §4.2; 05 §3.5.
 
 Replaced text: none.

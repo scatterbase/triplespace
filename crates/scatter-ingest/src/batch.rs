@@ -4,6 +4,10 @@
 //! property type map, and each record-shaped operation is written. An `atomic` batch is
 //! one unit of work and fails as a whole; a streamed one records the rejects on the job.
 //!
+//! An operation that gives an entity a page another item has is refused, as an edit of it
+//! would be ([`crate::sitelinks`]; 06 §4.2): it fails an atomic batch and is a reject of a
+//! streamed one.
+//!
 //! The operations are written in blocks ([`write_many`]; 0013 A90), [`BLOCK`] at a time.
 //! A streamed batch commits each block; a block that fails is rolled back and its
 //! operations are written again each on its own, so that the one that fails is rejected
@@ -21,6 +25,7 @@ use scatter_wikibase_model::value::DataType;
 
 use crate::IngestError;
 use crate::job::{Counts, Job, Reject};
+use crate::sitelinks::{Moves, one_per_host};
 use crate::store::IngestStore;
 use crate::write::{
     Attestation, BlockEntry, BlockPayload, Request, hold_numbers, mint_entity_id, write_many,
@@ -291,6 +296,10 @@ async fn prepare<S: IngestStore>(
             }
         };
         op.complete(order);
+        if let Err(reason) = one_per_host(&mut op) {
+            out.push((line, Err(reason)));
+            continue;
+        }
         // A snak stored without its property's data type is passed over by what reads it
         // by type, the identifier index among them (05 §3.7).
         op.type_snaks(&datatypes);
@@ -403,19 +412,30 @@ pub async fn run_batch_in<S: IngestStore>(
             request.budget = scatter_projection::Budget::NONE;
             // The operations before the first line that has problems are written, as
             // they were one at a time, so that a failure among them is the one reported.
-            let mut ops: Vec<&Operation> = Vec::new();
+            let mut ops: Vec<(usize, &Operation)> = Vec::new();
             let mut problem = None;
             for (line, line_ops) in &prepared {
                 match line_ops {
-                    Ok(line_ops) => ops.extend(line_ops),
+                    Ok(line_ops) => ops.extend(line_ops.iter().map(|op| (*line, op))),
                     Err(reason) => {
                         problem = Some(IngestError::Adapter(format!("line {line}: {reason}")));
                         break;
                     }
                 }
             }
-            for ops in ops.chunks(block) {
-                write_ops(store, pipeline, &mut cx, &request, ops, registry).await?;
+            let mut moves = Moves::of(ops.iter().map(|(_, op)| *op));
+            for chunk in ops.chunks(block) {
+                let ops: Vec<&Operation> = chunk.iter().map(|(_, op)| *op).collect();
+                let taken = moves.admit(store, &mut cx, tenant, registry, &ops).await?;
+                let free = taken.as_ref().map_or(ops.len(), |(i, _)| *i);
+                write_ops(store, pipeline, &mut cx, &request, &ops[..free], registry).await?;
+                if let Some((i, taken)) = taken {
+                    let reason = IngestError::PageTaken(taken.link.site);
+                    return Err(IngestError::Adapter(format!(
+                        "line {}: {reason}",
+                        chunk[i].0
+                    )));
+                }
                 for op in ops {
                     count(&mut counts, op);
                 }
@@ -470,6 +490,8 @@ pub async fn run_batch_in<S: IngestStore>(
         // problems is rejected after the operations before it are written, so that the
         // rejects come in batch order.
         let mut waiting: Vec<(usize, &Operation)> = Vec::new();
+        let good = prepared.iter().filter_map(|(_, ops)| ops.as_ref().ok());
+        let mut moves = Moves::of(good.flatten());
         for (line, ops) in &prepared {
             match ops {
                 Ok(ops) => {
@@ -483,7 +505,7 @@ pub async fn run_batch_in<S: IngestStore>(
                                 &request,
                                 &ops,
                                 registry,
-                                (&mut counts, &mut job, &mut rejects),
+                                (&mut counts, &mut job, &mut rejects, &mut moves),
                             )
                             .await?;
                         }
@@ -497,7 +519,7 @@ pub async fn run_batch_in<S: IngestStore>(
                         &request,
                         &ops,
                         registry,
-                        (&mut counts, &mut job, &mut rejects),
+                        (&mut counts, &mut job, &mut rejects, &mut moves),
                     )
                     .await?;
                     counts.rejected += 1;
@@ -517,7 +539,7 @@ pub async fn run_batch_in<S: IngestStore>(
             &request,
             &waiting,
             registry,
-            (&mut counts, &mut job, &mut rejects),
+            (&mut counts, &mut job, &mut rejects, &mut moves),
         )
         .await?;
         let mut cx = store.begin().await?;
@@ -550,7 +572,7 @@ async fn write_streamed<S: IngestStore>(
     request: &Request,
     block: &[(usize, &Operation)],
     registry: &Registry,
-    (counts, job, rejects): (&mut Counts, &mut Job, &mut Vec<Reject>),
+    (counts, job, rejects, moves): (&mut Counts, &mut Job, &mut Vec<Reject>, &mut Moves),
 ) -> Result<(), IngestError> {
     if block.is_empty() {
         return Ok(());
@@ -565,20 +587,33 @@ async fn write_streamed<S: IngestStore>(
         .collect();
     let mut cx = store.begin().await?;
     hold_numbers(store, &mut cx, &named.iter().collect::<Vec<_>>(), registry).await?;
-    if write_ops(store, pipeline, &mut cx, request, &ops, registry)
-        .await
-        .is_ok()
-    {
+    let tenant = &request.tenant;
+    let written = async {
+        if let Some((_, taken)) = moves.admit(store, &mut cx, tenant, registry, &ops).await? {
+            return Err(IngestError::PageTaken(taken.link.site));
+        }
+        write_ops(store, pipeline, &mut cx, request, &ops, registry).await
+    }
+    .await;
+    if written.is_ok() {
         store.commit(cx).await?;
+        moves.keep();
         for op in ops {
             count(counts, op);
         }
         return Ok(());
     }
     store.rollback(cx).await?;
+    moves.forget();
     for (line, op) in block {
         let mut cx = store.begin().await?;
         let result = async {
+            if let Some((_, taken)) = moves
+                .admit(store, &mut cx, tenant, registry, &[*op])
+                .await?
+            {
+                return Err(IngestError::PageTaken(taken.link.site));
+            }
             let graph = crate::write::destination(op, registry)?;
             write_to(store, pipeline, &mut cx, request, op, &graph, registry).await
         }
@@ -586,10 +621,12 @@ async fn write_streamed<S: IngestStore>(
         match result {
             Ok(_) => {
                 store.commit(cx).await?;
+                moves.keep();
                 count(counts, op);
             }
             Err(e) => {
                 store.rollback(cx).await?;
+                moves.forget();
                 counts.rejected += 1;
                 let r = Reject {
                     line: *line,
