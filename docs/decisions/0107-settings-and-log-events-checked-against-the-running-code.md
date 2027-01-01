@@ -77,7 +77,7 @@ Replaced text: 22 §4.9; 24 §11.
 ### A3. An entry added to the baseline gives its reason
 
 - **Date:** 2027-01-01
-- **Source:** Direct: James, 2027-01-01, chose that CI fails on an entry added to the baseline with no reason (SCA-683). The form of the reason, the comparison with the branch the change goes into, leaving the entries already there without one, and holding the audit's list (0056 A36) to the same rule, Claude, while building it, 2027-01-01; unconfirmed
+- **Source:** Direct: James, 2027-01-01, chose that CI fails on an entry added to the baseline with no reason (SCA-683). How, Claude, while building it, 2027-01-01; confirmed by James, 2027-01-01: the form of the reason, the comparison with the branch the change goes into, leaving the entries already there without one, and holding the audit's list (0056 A36) to the same rule
 - **Change:** extends A2
 - **Summary:** A2 left a new baseline entry to a reviewer's eye, and the file said nothing of why an entry is there. An entry may now carry a reason (`{kind} {name}  # reason`), and `tools/known_list.py`, in CI's *Catalogues exercised* job, fails on one the base branch's file has not and that gives none. `--write-baseline` keeps the reasons. The 516 entries already there stay as they are. Chapter text: 22 §4.9; 24 §11.
 
