@@ -336,6 +336,8 @@ So the home keeps every one of these (§3.7), and a listing adds only visibility
 
 `attach` lists the thread on another talk page or board; `detach` removes one listing (§1.2). Both carry a summary in the comment part, as `move` does, `target` in the content part and the target's talk page ID in the attestation map (§1.5); `also` on `create` and `keep` on `move` are in the field table of §1.5.
 
+**A target that is not there, and one the writer may not read, are refused alike** (0019 A46): `ts-no-target`, 404, with the same message, for every operation that names a target. It is asked first, before the base offset and the rest of the record, so that what else is wrong with a write does not say which of the two it was ([09](09-security-and-moderation.md) §5.3, §5.5). A page is readable here when the page and the talk page its threads are listed on both are. The refusal does not hide that a target otherwise known to be there, a public page or an account on the list of users, has a confidential talk page: its writer is refused where others are not.
+
 **Validation**, against the thread's state:
 
 - An `attach` or an `also` entry is refused if the target does not exist or is deleted, is an `actor` target, is already attached, or would take the thread past `thread.max_attachments`.
