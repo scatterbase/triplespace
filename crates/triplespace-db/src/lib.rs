@@ -461,6 +461,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0105_private_partitions",
         sql: include_str!("../migrations/0105_private_partitions.sql"),
     },
+    Migration {
+        name: "0106_sitelink_host",
+        sql: include_str!("../migrations/0106_sitelink_host.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

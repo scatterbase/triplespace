@@ -197,6 +197,8 @@ async fn nothing_is_served_from_views_a_rebuild_has_not_finished() {
         format!("/w/index.php?title=Project:Hidden&oldid={first}"),
         // What these are asked for in the query, which the catalogue's paths leave out.
         format!("{REST}/identifiers?property=P1&value=x"),
+        format!("{REST}/sitelinks?host=museum.example"),
+        format!("{REST}/sitelinks/resolve?url=https://museum.example/7"),
         format!("{REST}/labels?ids=Q1&language=en"),
         format!("{REST}/resolve?q=Q1"),
         format!("{REST}/suggest?q=Hidden&language=en"),

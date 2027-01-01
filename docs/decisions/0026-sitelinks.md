@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2027-01-01 (A21)
+- **Updated:** 2027-01-01 (A22)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0022](0022-federation.md), [Wikibase contract](../api/wikibase-compat.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -28,11 +28,11 @@ Two constraints shape the rest. The **host of a URL is a Domain** ([0009](0009-k
 
 ### 3. Allow and deny lists (extends 0015 §3 and 0018 §3)
 
-*Current text: [06](../architecture/06-statements-and-properties.md) §4.4.*
+*Current text: [06](../architecture/06-statements-and-properties.md) §4.4; [21](../architecture/21-special-pages.md) §3.2.*
 
 ### 4. Reconciliation (amends 0002 §3)
 
-*Current text: [06](../architecture/06-statements-and-properties.md) §4.5.*
+*Current text: [06](../architecture/06-statements-and-properties.md) §4.5; [21](../architecture/21-special-pages.md) §3.2.*
 
 ### 5. Sitelinks and Domains (extends 0009 §5)
 
@@ -44,7 +44,7 @@ Two constraints shape the rest. The **host of a URL is a Domain** ([0009](0009-k
 
 ### 7. API (extends 0012 §4 and §5)
 
-*Current text: [18](../architecture/18-api.md) §2.2, §2.3, §3.2, §3.4.*
+*Current text: [18](../architecture/18-api.md) §2.2, §2.3, §3.2, §3.4, §3.5.*
 
 ### 8. RDF
 
@@ -264,3 +264,12 @@ Replaced text: 06 §4.3, §4.6; 23 §2.2; 04 §3.11, §3.12.
 - **Summary:** Nothing is stored under a tenant's own alias: a link named by one is stored by its host, and is put under the alias in the step of a read that applies the lists of hosts (A18). Stored under the alias, every link would lose its page on the day the alias was changed or taken away, and an alias added later would leave the links there already under the host. Choices made with it: (1) an alias cannot take the site ID or the host of one in `sites.toml`, as a tenant's badge cannot take a registry badge's item, and where a later `sites.toml` takes a tenant's, the registry's stands; (2) a site ID has no dot, so that it is never read as a host; (3) an alias may say that its site's titles are case-sensitive, a field §2 did not have, since a title is otherwise upper-cased and would name another page; (4) it has no site group, which is Wikimedia's; (5) a source graph, a revision and a diff name the host, since each says what was written; (6) an import by `interwikisource` takes the aliases of `sites.toml` alone, since the server sends the request and a tenant's alias could point it at a host inside the installation's network; (7) a change moves the L0 epoch, queues the tenant's tag and begins a new epoch of its update stream, as a change of its list of hosts does (0014 A54, 0032 A28); (8) a mirror's link under its upstream's own name for the site is under the tenant's alias too, and where an entity has a local link to the same host both are shown, the mirror's under that name, since the two are merged by site ID before the aliases are applied. Chapter text: 06 §4.3; 03 §4.3; 02 §5.5; 18 §2.3; 21 §4.3.
 
 Replaced text: 18 §2.3; 21 §4.3.
+
+### A22. What building the sitelink routes of the REST API settled
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the sitelink routes of SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §6, §7
+- **Summary:** The five routes of §7 are built over the code `wbsetsitelink` runs, so that the two cannot come to differ. Choices made with them: (1) `PUT` replaces a link whole, so that badges left out are none, as HTTP and the Wikibase REST API have it, where `wbsetsitelink` keeps them; the cost is that a client moving from one to the other must send the badges it wants kept; (2) `{host}` takes an alias's ID too, the tenant's own included, as `linksite` does; (3) a field a write does not know is refused, so that a misspelled `baserevid` does not pass for none; (4) a mirror's link that `DELETE` is asked to remove is `409` and not `403`, since no right would allow it; (5) the listing answers links and not entities, so that an item with links to two hosts beneath one domain is listed for each, in the order of the hosts; (6) a link no reader is shown is left out after its page is read, so a page may come short or empty with more to follow: counting only what is shown would read without bound under a tenant whose lists refuse most of what its mirrors link to; (7) a URL is looked up under the other of `http` and `https` where its own has no item, as the lookup by `sites` and `titles` does; (8) the index of hosts holds them backwards, in place of the one by host, so that the hosts beneath a domain are one range; the update stream's queue for a change of the farm's list reads it too. Chapter text: 18 §3.5, §3.2; 03 §4.3.
+
+Replaced text: 18 §3.2; 03 §4.3.

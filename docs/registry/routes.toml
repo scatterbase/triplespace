@@ -340,7 +340,7 @@ sources = "[0064](../decisions/0064-entityschema-and-validation.md) §7"
 
 [[route]]
 routes = ["GET /entity/{id}/sitelinks/{host}", "PUT /entity/{id}/sitelinks/{host}", "DELETE /entity/{id}/sitelinks/{host}"]
-purpose = "One sitelink by host"
+purpose = "An item's link to a host, which is named as itself or by a site alias: read, set whole, removed (§3.5)"
 sources = "[0026](../decisions/0026-sitelinks.md) §7"
 
 [[route]]
@@ -846,12 +846,12 @@ sources = "[0085](../decisions/0085-settings-and-preferences.md) §3"
 
 [[route]]
 routes = ["GET /sitelinks?host="]
-purpose = "The entities linked to a host or, with `parents=1`, to it and every host beneath it"
+purpose = "The links to a host or, with `parents=1`, to it and every host beneath it, each with the item that has it, paged (§3.5)"
 sources = "[0026](../decisions/0026-sitelinks.md) §7"
 
 [[route]]
 routes = ["GET /sitelinks/resolve?url="]
-purpose = "The entity for a URL"
+purpose = "The item that has a page as its sitelink (§3.5)"
 sources = "[0026](../decisions/0026-sitelinks.md) §7"
 
 [[route]]

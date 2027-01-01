@@ -495,9 +495,10 @@ fn statement_value(ctx: &Ctx, entity: &Entity, guid: &StatementId) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// Dispatches a write module.
-pub async fn run(ctx: &mut Ctx, action: &str) -> Result<ApiResponse, ApiError> {
-    ctx.caller.check_csrf(&ctx.app, &ctx.params)?;
+/// What every write of an entity asks before it is read, its CSRF token apart: the `edit`
+/// right, a tenant the caller may read, and the parameters all writes share, which are the
+/// answer.
+pub(super) async fn allowed(ctx: &Ctx) -> Result<EditMeta, ApiError> {
     ctx.caller.require("edit")?;
     // Nobody outside a private tenant writes to it (09 §4.7).
     if crate::pages::private_to(ctx).await? {
@@ -516,6 +517,13 @@ pub async fn run(ctx: &mut Ctx, action: &str) -> Result<ApiResponse, ApiError> {
     if let Some(e) = ctx.params.get("watchlistexpiry") {
         super::moderation::expiry(e)?;
     }
+    Ok(meta)
+}
+
+/// Dispatches a write module.
+pub async fn run(ctx: &mut Ctx, action: &str) -> Result<ApiResponse, ApiError> {
+    ctx.caller.check_csrf(&ctx.app, &ctx.params)?;
+    let meta = allowed(ctx).await?;
     match action {
         "wbeditentity" => wbeditentity(ctx, &meta).await,
         "wbcreateclaim" => wbcreateclaim(ctx, &meta).await,

@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use scatter_log_postgres::PgClient;
 use scatter_normalize::ValueKey;
-use scatter_wikibase_model::entity::Entity;
+use scatter_wikibase_model::entity::{Entity, Sitelink};
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::sites::{SiteRegistry, host_and_path};
 use scatter_wikibase_resolve::Contribution;
@@ -28,7 +28,7 @@ use scatter_wikibase_resolve::Contribution;
 use crate::acl_read::Hidden;
 use crate::backend::PgCx;
 use crate::common::Partitions;
-use crate::entities::EntityProjection;
+use crate::entities::{EntityProjection, GraphOrder};
 
 /// The longest key the table holds, in bytes: an index entry must fit in a third of a
 /// Postgres page. A longer URL has no row, and a local write of one is refused.
@@ -271,19 +271,212 @@ pub async fn drop_lost<C: Partitions>(
     let held = holders(client, order, tenant, &Hidden::NONE, &keys).await?;
     let graphs = order.graph_order(client, tenant, &entity.id).await?;
     for (site, key, graph) in may_lose {
-        for other in held.get(&key).into_iter().flatten() {
-            let before = other.local() || graphs.rank(&other.graph) < graphs.rank(&graph);
-            if other.graph == graph || !before || members.contains(&other.entity_id) {
-                continue;
-            }
-            let id = EntityId::parse(&other.entity_id).map_err(|e| e.to_string())?;
-            if tenant.is_empty() || crate::inverse::public(client, tenant, &id).await? {
-                entity.sitelinks.remove(&site);
-                break;
-            }
+        let held = held.get(&key).map_or(&[][..], Vec::as_slice);
+        if loses(client, tenant, &graphs, &graph, held, members).await? {
+            entity.sitelinks.remove(&site);
         }
     }
     Ok(())
+}
+
+/// Whether a link that `graph` gives an entity loses its page to one of `held`, who has the
+/// page too: by the rules of [`drop_lost`].
+async fn loses<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    graphs: &GraphOrder,
+    graph: &str,
+    held: &[Holder],
+    members: &[String],
+) -> Result<bool, String> {
+    for other in held {
+        let before = other.local() || graphs.rank(&other.graph) < graphs.rank(graph);
+        if other.graph == graph || !before || members.contains(&other.entity_id) {
+            continue;
+        }
+        let id = EntityId::parse(&other.entity_id).map_err(|e| e.to_string())?;
+        if tenant.is_empty() || crate::inverse::public(client, tenant, &id).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The ranges of a host written backwards that are `host` itself and, with `beneath`, every
+/// host beneath it, as `(from, to)` with `to` left out: what the `sitelink_host_back` index
+/// is read by.
+pub(crate) fn host_ranges(host: &str, beneath: bool) -> Vec<(String, String)> {
+    let back: String = host.chars().rev().collect();
+    // No host holds a space, and `/` is the character after the dot.
+    let mut ranges = vec![(back.clone(), format!("{back} "))];
+    if beneath {
+        ranges.push((format!("{back}."), format!("{back}/")));
+    }
+    ranges
+}
+
+/// A sitelink as [`linked`] lists it: the entity, and the link as it is stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Linked {
+    /// The entity that has the link.
+    pub entity_id: String,
+    /// Its type.
+    pub entity_type: String,
+    /// The host the link is to.
+    pub host: String,
+    /// The link, in the form its URL gives it.
+    pub link: Sitelink,
+}
+
+/// Where a page of [`linked`] ends: the host and the entity of its last row.
+pub type After = (String, String);
+
+/// The sitelinks of the tenant's resolved view to `host` and, with `beneath`, to every host
+/// beneath it, as `viewer` may read them, and where the page ends if there is more: in the
+/// order of the host written backwards and then of the entity, so that the hosts of one
+/// domain stand together. An item is listed by its own ID, once for each link.
+///
+/// A link that no reader is shown is left out after the page is read: to a host the
+/// tenant's lists refuse (06 §4.4), or to a page that another item has (§4.5). A page may
+/// so hold fewer than `limit`, or nothing, with more to come; what one page costs is
+/// bounded by its size whatever it leaves out.
+///
+/// # Errors
+///
+/// The database's.
+// 0026 §7
+pub async fn linked<C: Partitions>(
+    client: &C,
+    order: &EntityProjection,
+    tenant: &str,
+    hidden: &Hidden,
+    (host, beneath): (&str, bool),
+    after: Option<&After>,
+    limit: i64,
+) -> Result<(Vec<Linked>, Option<After>), String> {
+    let rules = client.link_rules(tenant).await?;
+    if hidden.every_entity() || (!beneath && rules.lists.refuses(host).is_some()) {
+        return Ok((Vec::new(), None));
+    }
+    let (lows, highs): (Vec<String>, Vec<String>) = host_ranges(host, beneath).into_iter().unzip();
+    let back: String = after.map_or_else(String::new, |(h, _)| h.chars().rev().collect());
+    let id = after.map_or("", |(_, id)| id.as_str());
+    // A page is whole entities: two graphs can each give one a link to a host. Whether the
+    // tenant has its own row is asked as a value, one probe for each row read: an `EXISTS`
+    // may be planned as a hash of every entity the tenant has.
+    let rows = client
+        .query(
+            &format!(
+                "SELECT p.host, p.entity_id, p.type, p.links
+                   FROM (SELECT DISTINCT x FROM unnest(ARRAY[$1, '']) AS u(x)) AS ten(slug)
+                  CROSS JOIN unnest($2::text[], $3::text[]) AS g(low, high)
+                  CROSS JOIN LATERAL (
+                    SELECT min(s.host) AS host, s.entity_id, min(e.type) AS type,
+                           jsonb_agg(jsonb_build_array(s.url_key, s.graph, to_jsonb(s.badges))
+                                     ORDER BY s.url_key) AS links
+                      FROM view.sitelink s
+                      JOIN view.entity e ON e.tenant = s.tenant AND e.id = s.entity_id
+                     WHERE s.tenant = ten.slug
+                       AND (reverse(s.host) COLLATE \"C\") >= g.low
+                       AND (reverse(s.host) COLLATE \"C\") < g.high
+                       AND ((reverse(s.host) COLLATE \"C\"), s.entity_id) > ($4, $5)
+                       AND (s.tenant = $1 OR (
+                         SELECT true FROM view.entity o
+                          WHERE o.tenant = $1 AND o.id = s.entity_id) IS NULL)
+                       AND {}
+                     GROUP BY (reverse(s.host) COLLATE \"C\"), s.entity_id
+                     ORDER BY (reverse(s.host) COLLATE \"C\"), s.entity_id
+                     LIMIT $6) p
+                  ORDER BY (reverse(p.host) COLLATE \"C\"), p.entity_id
+                  LIMIT $6",
+                crate::queries::entities::readable("e", "$7", "$8", "$9"),
+            ),
+            &[
+                &tenant,
+                &lows,
+                &highs,
+                &back,
+                &id,
+                &(limit + 1),
+                &hidden.entity_ids(),
+                &hidden.entity_types(),
+                &hidden.graph_list(),
+            ],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    let size = usize::try_from(limit).unwrap_or(usize::MAX);
+    let next = (rows.len() > size)
+        .then(|| rows.get(size.checked_sub(1)?))
+        .flatten()
+        .map(|r| (r.get(0), r.get(1)));
+    let mut found: Vec<(ValueKey, String, Linked)> = Vec::new();
+    for r in rows.iter().take(size) {
+        let host: String = r.get(0);
+        if rules.lists.refuses(&host).is_some() {
+            continue;
+        }
+        let links: Vec<(String, String, Vec<String>)> =
+            serde_json::from_value(r.get(3)).map_err(|e| e.to_string())?;
+        for (key, graph, badges) in links {
+            let Some((key, mut link)) = crate::resolvers::stored_key(&key).and_then(|k| {
+                let link = at_key(&k)?;
+                Some((k, link))
+            }) else {
+                continue;
+            };
+            link.badges = badges
+                .iter()
+                .filter_map(|b| EntityId::parse(b).ok())
+                .collect();
+            let row = Linked {
+                entity_id: r.get(1),
+                entity_type: r.get(2),
+                host: host.clone(),
+                link,
+            };
+            found.push((key, graph, row));
+        }
+    }
+    Ok((standing(client, order, tenant, found).await?, next))
+}
+
+/// Those of `found`, each with its page and the graph that gives it, that do not lose the
+/// page to another entity, by the rules of [`drop_lost`].
+async fn standing<C: Partitions>(
+    client: &C,
+    order: &EntityProjection,
+    tenant: &str,
+    found: Vec<(ValueKey, String, Linked)>,
+) -> Result<Vec<Linked>, String> {
+    let keys: Vec<ValueKey> = (found.iter().filter(|(_, g, _)| g != LOCAL))
+        .map(|(k, _, _)| k.clone())
+        .collect();
+    let held = holders(client, order, tenant, &Hidden::NONE, &keys).await?;
+    let mut out = Vec::with_capacity(found.len());
+    for (key, graph, row) in found {
+        let others = held.get(&key).map_or(&[][..], Vec::as_slice);
+        if graph != LOCAL && others.len() > 1 {
+            let id = EntityId::parse(&row.entity_id).map_err(|e| e.to_string())?;
+            let graphs = order.graph_order(client, tenant, &id).await?;
+            let mut members = crate::identity::members(client, tenant, id.as_str()).await?;
+            members.push(row.entity_id.clone());
+            if loses(client, tenant, &graphs, &graph, others, &members).await? {
+                continue;
+            }
+        }
+        out.push(row);
+    }
+    Ok(out)
+}
+
+/// The link a page's normalized URL makes, as it is stored, without badges.
+fn at_key(key: &ValueKey) -> Option<Sitelink> {
+    let url = crate::resolvers::bare_key(key);
+    let scheme = url.split(':').next()?;
+    SiteRegistry::default_registry()
+        .sitelink_at(url, &[scheme])
+        .ok()
 }
 
 /// The links [`drop_lost`] takes out because of a tenant's own, for the report
