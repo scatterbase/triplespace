@@ -219,7 +219,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0051 A10](0051-page-redirects.md#a10-a-move-over-a-redirect-is-logged-as-movemoveredir-and-its-record-names-what-it-displaced) | 2026-12-06 | A move over a redirect is logged as `move/move_redir`, and its record names what it displaced |
-| [0056 A36](0056-security-model.md#a36-the-battery-is-audited-in-ci-and-a-new-surface-brings-its-attack) | 2027-01-01 | The battery is audited in CI, and a new surface brings its attack |
 | [0057 A10](0057-web-tier.md#a10-stopping-on-sigterm-and-the-build-id-a-component-sends) | 2026-11-15 | Stopping on `SIGTERM`, and the build ID a component sends |
 | [0057 A13](0057-web-tier.md#a13-the-pages-scope-what-a-sub-request-shares-and-when-it-stops) | 2026-12-05 | The page's scope: what a sub-request shares, and when it stops |
 | [0057 A14](0057-web-tier.md#a14-the-embedded-calls-headers-a-fixed-upstream-host-webmode-and-the-asset-base) | 2026-12-05 | The embedded call's headers, a fixed upstream host, `web.mode` and the asset base |
@@ -286,7 +285,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0106 A7](0106-create-entities-grid-and-drafts.md#a7-a-quantitys-unit-in-the-text-found-while-building) | 2026-11-10 | A quantity's unit in the text, found while building |
 | [0106 A8](0106-create-entities-grid-and-drafts.md#a8-a-literal-backslash-in-a-cell-of-several-values) | 2026-11-10 | A literal backslash in a cell of several values |
 | [0106 A11](0106-create-entities-grid-and-drafts.md#a11-keeping-a-table-runs-past-500-rows-locked-columns-and-reference-chips-found-while-building) | 2026-11-16 | Keeping a table, runs past 500 rows, locked columns and reference chips, found while building |
-| [0107 A3](0107-settings-and-log-events-checked-against-the-running-code.md#a3-an-entry-added-to-the-baseline-gives-its-reason) | 2027-01-01 | An entry added to the baseline gives its reason |
 | [0108 A1](0108-routes-modules-and-tenancy-switches-checked-against-the-running-code.md#a1-the-routes-outside-restphp-that-the-route-catalogue-lists-are-reported) | 2026-12-10 | The routes outside `rest.php` that the route catalogue lists are reported |
 | [0110 A13](0110-remote-pages-and-revisions.md#a13-a-propertys-only-scheme-is-filled-in-and-scheme-statements-are-checked) | 2026-11-30 | A property's only scheme is filled in, and scheme statements are checked |
 | [0111 A1](0111-creating-a-tenant-by-request.md#a1-calls-made-building-the-provisioner) | 2026-11-16 | Calls made building the provisioner |
