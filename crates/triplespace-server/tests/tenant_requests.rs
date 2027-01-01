@@ -1028,6 +1028,7 @@ impl Instance {
             shares: vec![],
             without_private: true,
             blob_dir: None,
+            without_blobs: false,
             accept_lost: false,
         })
         .await
@@ -1277,6 +1278,7 @@ async fn an_address_is_used_once_unless_a_new_use_is_declared() {
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     })
     .await

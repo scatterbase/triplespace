@@ -313,6 +313,7 @@ fn args(database: &str) -> restore::Restore {
         shares: vec![fixture().join("holder.share")],
         without_private: false,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     }
 }

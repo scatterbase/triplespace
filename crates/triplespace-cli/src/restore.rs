@@ -3,8 +3,10 @@
 //!
 //! 1. the bundle is checked: a backup of the whole instance, every partition with its
 //!    registry row, and its carried sections; its sealed sections opened with `k` shares,
-//!    unless it has none or `--without-private` leaves them ([`crate::backup`]); and no
-//!    record of it lost, unless `--accept-lost` takes it without them (0103 A24);
+//!    unless it has none or `--without-private` leaves them ([`crate::backup`]); a store
+//!    named for the files' bytes it carries, unless `--without-blobs` leaves them (0039
+//!    A30); and no record of it lost, unless `--accept-lost` takes it without them (0103
+//!    A24);
 //! 2. the database is migrated, which makes the schemas, the roles and their grants. For
 //!    a backup written under an older schema (0103 A11), it is migrated only as far as the
 //!    migrations the backup records; the carried and sealed tables are loaded there; the
@@ -76,9 +78,14 @@ pub struct Restore {
     #[arg(long)]
     pub without_private: bool,
     /// The blob store's directory, as the server will be given it: the files' bytes a
-    /// backup carries (`export --blobs include`) are copied into it.
+    /// backup carries (`export --blobs include`) are copied into it. A backup that carries
+    /// them is refused without this or `--without-blobs`.
     #[arg(long, env = "TRIPLESPACE_BLOB_DIR")]
     pub blob_dir: Option<PathBuf>,
+    /// Restore without the files' bytes the backup carries, whatever `--blob-dir` or its
+    /// variable says: `triplespace restore-blobs` copies them later.
+    #[arg(long)]
+    pub without_blobs: bool,
     /// Restore a backup that lacks records the log had lost when it was made, which
     /// `triplespace verify` names, and which a restore refuses otherwise: they stay lost, and
     /// the wiki is rebuilt without what they held, or what a record that rests on one of them
@@ -96,7 +103,7 @@ pub enum Files {
     None,
     /// The backup lists this many references and carries no bytes.
     Listed(usize),
-    /// The backup carries the bytes of this many references, and no store was named.
+    /// The backup carries the bytes of this many references, and they were left there.
     Carried(usize),
     /// This many objects were copied into the store.
     Copied(u64),
@@ -653,6 +660,17 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
         }
         _ => None,
     };
+    // The bytes are copied last of all, so a store is asked for now.
+    let blob_dir = args.blob_dir.as_deref().filter(|_| !args.without_blobs);
+    if blob_dir.is_none()
+        && !args.without_blobs
+        && let Files::Carried(n @ 1..) = restore_files(&args.bundle, None).await?
+    {
+        bail!(
+            "the backup carries the bytes of {n} file references: give the blob store's \
+             directory with --blob-dir, or --without-blobs to restore without them"
+        );
+    }
     preflight(&carried, sealed.as_ref())?;
     // Read for now, and not found as the log loads, so that no database is left half made.
     let Accepted {
@@ -883,7 +901,7 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
     restored.passed_over = views.passed_over;
     // The files' bytes, last: the database is whole without them, and the step can be
     // run again alone.
-    restored.files = restore_files(&args.bundle, args.blob_dir.as_deref())
+    restored.files = restore_files(&args.bundle, blob_dir)
         .await
         .context("the files' bytes")?;
     Ok(restored)
@@ -914,15 +932,17 @@ pub async fn run(args: Restore) -> Result<()> {
         println!("note: the backup is not whole: {gone}");
     }
     match (&r.files, &args.blob_dir) {
-        (Files::None, _) | (Files::Copied(_), None) => {}
+        (Files::None | Files::Carried(0), _) | (Files::Copied(_), None) => {}
         (Files::Copied(n), Some(dir)) => {
             println!("files: {n} objects copied into {}", dir.display());
         }
         (Files::Listed(n), _) => println!(
-            "note: the backup lists {n} file references and carries no bytes: the blob store              must hold them already (`triplespace verify-blobs` checks it)"
+            "note: the backup lists {n} file references and carries no bytes: the blob store \
+             must hold them already (`triplespace verify-blobs` checks it)"
         ),
         (Files::Carried(n), _) => println!(
-            "note: the backup carries the bytes of {n} file references, which were NOT              restored: no --blob-dir was given. Run the restore's file step with              `triplespace restore-blobs --bundle … --blob-dir …`"
+            "note: restored without the bytes of {n} file references, which the backup \
+             carries: `triplespace restore-blobs --bundle … --blob-dir …` copies them"
         ),
     }
     println!(

@@ -220,9 +220,10 @@ triplespace restore --database "$NEW" --bundle /backups/instance-20261113 \
 ```
 
 For a backup that carries file bytes, add `--blob-dir data/blobs`, the directory the new server
-will be given: the restore copies them in and checks each against its hash. If you leave it
-out, the restore says so, and `triplespace restore-blobs --bundle … --blob-dir …` does that
-step later. Once the new server's store is in place, `triplespace verify-blobs --database "$NEW"
+will be given: the restore copies them in and checks each against its hash. Without it the
+restore is refused, before it touches the database. To leave the files for later, pass
+`--without-blobs` instead, and run `triplespace restore-blobs --bundle … --blob-dir …` when you
+are ready. Once the new server's store is in place, `triplespace verify-blobs --database "$NEW"
 --blob-dir data/blobs` checks that every file the log names is there.
 
 Pass `--share` once per share the set's threshold needs. The restore reads every file of the

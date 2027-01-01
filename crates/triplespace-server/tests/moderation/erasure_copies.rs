@@ -362,6 +362,7 @@ async fn a_backup_holds_why(
         shares: vec![],
         without_private: true,
         blob_dir: None,
+        without_blobs: false,
         accept_lost: false,
     })
     .await
