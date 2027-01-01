@@ -55364,7 +55364,7 @@
   },
   {
     "method": "GET",
-    "path_and_query": "/w/rest.php/triplespace/v0/labels?ids=P10%7CP11%7CP12%7CP2%7CP3%7CP4%7CP5%7CP6%7CP7%7CP8%7CP9%7CQ1%7CQ2%7CQ3%7CQ5%7CWDQ2&language=en%7Cmul",
+    "path_and_query": "/w/rest.php/triplespace/v0/labels?ids=P10%7CP11%7CP12%7CP2%7CP3%7CP4%7CP5%7CP6%7CP7%7CP8%7CP9%7CQ1%7CQ2%7CQ3%7CQ5%7CWDQ2&language=en%7Cmul&formatters=P7",
     "credentialed": true,
     "status": 200,
     "headers": {
@@ -55466,7 +55466,7 @@
   },
   {
     "method": "GET",
-    "path_and_query": "/w/rest.php/triplespace/v0/labels?ids=P10%7CP11%7CP12%7CP2%7CP3%7CP5%7CP6%7CP7%7CP8%7CP9%7CQ1%7CQ2%7CQ3%7CQ5%7CWDQ2&language=ar%7Cmul%7Cen",
+    "path_and_query": "/w/rest.php/triplespace/v0/labels?ids=P10%7CP11%7CP12%7CP2%7CP3%7CP5%7CP6%7CP7%7CP8%7CP9%7CQ1%7CQ2%7CQ3%7CQ5%7CWDQ2&language=ar%7Cmul%7Cen&formatters=P7",
     "credentialed": true,
     "status": 200,
     "headers": {
@@ -55564,7 +55564,7 @@
   },
   {
     "method": "GET",
-    "path_and_query": "/w/rest.php/triplespace/v0/labels?ids=P10%7CP11%7CP12%7CP2%7CP3%7CP5%7CP6%7CP7%7CP8%7CP9%7CQ1%7CQ2%7CQ3%7CQ5%7CWDQ2&language=en%7Cmul",
+    "path_and_query": "/w/rest.php/triplespace/v0/labels?ids=P10%7CP11%7CP12%7CP2%7CP3%7CP5%7CP6%7CP7%7CP8%7CP9%7CQ1%7CQ2%7CQ3%7CQ5%7CWDQ2&language=en%7Cmul&formatters=P7",
     "credentialed": true,
     "status": 200,
     "headers": {
@@ -55661,7 +55661,7 @@
   },
   {
     "method": "GET",
-    "path_and_query": "/w/rest.php/triplespace/v0/labels?ids=P10%7CP11%7CP12%7CP2%7CP3%7CP5%7CP6%7CP7%7CP8%7CP9%7CQ1%7CQ2%7CQ3%7CQ5%7CWDQ2&language=pt-br%7Cpt%7Cmul%7Cen",
+    "path_and_query": "/w/rest.php/triplespace/v0/labels?ids=P10%7CP11%7CP12%7CP2%7CP3%7CP5%7CP6%7CP7%7CP8%7CP9%7CQ1%7CQ2%7CQ3%7CQ5%7CWDQ2&language=pt-br%7Cpt%7Cmul%7Cen&formatters=P7",
     "credentialed": true,
     "status": 200,
     "headers": {
@@ -55760,7 +55760,7 @@
   },
   {
     "method": "GET",
-    "path_and_query": "/w/rest.php/triplespace/v0/labels?ids=P10%7CP12%7CP2%7CP5%7CP6%7CP7%7CP8%7CQ1%7CQ2%7CQ3%7CQ5%7CWDQ2&language=en%7Cmul",
+    "path_and_query": "/w/rest.php/triplespace/v0/labels?ids=P10%7CP12%7CP2%7CP5%7CP6%7CP7%7CP8%7CQ1%7CQ2%7CQ3%7CQ5%7CWDQ2&language=en%7Cmul&formatters=P7",
     "credentialed": true,
     "status": 200,
     "headers": {

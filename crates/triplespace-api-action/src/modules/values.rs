@@ -17,6 +17,7 @@ use scatter_wikibase_model::value::{
     DataType, DataValue, EntityIdValue, MonolingualText, Time, ValueType,
 };
 use scatter_wikibase_model::{format, value::GlobeCoordinate};
+use scatter_wikibase_shape::formatter;
 use serde_json::{Map, Value, json};
 
 use crate::api::Ctx;
@@ -764,8 +765,31 @@ fn url_title(title: &str) -> String {
     scatter_wikitext::html::url_encode_title(title)
 }
 
-/// A string by its data type: a URL and a file on Commons are links. An external identifier is
-/// not: no role says yet which property holds a property's formatter URL.
+/// An external identifier, linked by its property's formatter URL.
+fn identifier(form: Form, formatter: &str, text: &str) -> String {
+    let (plain, url) = (form.text(text), formatter::link(formatter, text));
+    match form {
+        Form::Plain => plain,
+        Form::Html => format!(
+            "<a class=\"wb-external-id external\" href=\"{}\" rel=\"nofollow\">{plain}</a>",
+            escape_html(&url)
+        ),
+        Form::Wiki => format!("[{url} {plain}]"),
+    }
+}
+
+/// The formatter URL of a property the caller may read (06 §1.2; 0003 A28).
+async fn formatter_of(ctx: &Ctx, property: &EntityId) -> Result<Option<String>, ApiError> {
+    let id = canonical_in(property.clone(), ctx.registry().await?);
+    let asked = std::slice::from_ref(&id);
+    let found = crate::formatters::of(&ctx.app, ctx.db(), &ctx.reader(), &ctx.tenant.slug, asked)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(found.into_values().next())
+}
+
+/// A string by its data type: a URL and a file on Commons are links. An external identifier
+/// is one by its property ([`identifier`]), and by its data type alone is its text.
 fn string(form: Form, datatype: Option<&DataType>, text: &str) -> String {
     let plain = form.text(text);
     match (form, datatype) {
@@ -919,9 +943,11 @@ pub async fn wbformatvalue(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     }
     let mut datatype = listed(ctx)?;
     let mut note = None;
+    let mut formatter = None;
     if let Some(property) = ctx.params.get("property").map(str::to_string) {
         let id = named(ctx, &property).await.map_err(|_| no_property())?;
-        match find(ctx, &id).await?.and_then(|f| f.datatype) {
+        let found = find(ctx, &id).await?;
+        match found.and_then(|f| f.datatype) {
             None => {
                 note = Some(format!(
                     "Property {} not found, cannot determine the data type to use.",
@@ -937,6 +963,9 @@ pub async fn wbformatvalue(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                         "The value's type \"{kind}\" does not match Property's type \"{want}\"."
                     ));
                 } else {
+                    if d == DataType::ExternalId && form != Form::Plain {
+                        formatter = formatter_of(ctx, &id).await?;
+                    }
                     datatype = Some(d);
                 }
             }
@@ -946,7 +975,10 @@ pub async fn wbformatvalue(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let options = options(ctx).unwrap_or_default();
     let chain = language_chain(&language(ctx, &options), false);
     let text = match &value {
-        DataValue::String(s) => string(form, datatype.as_ref(), s),
+        DataValue::String(s) => match &formatter {
+            Some(f) => identifier(form, f, s),
+            None => string(form, datatype.as_ref(), s),
+        },
         DataValue::EntityId(e) => {
             let id = named(ctx, e.id.as_str()).await.map_err(|_| {
                 ApiError::new(

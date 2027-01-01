@@ -10,6 +10,7 @@
 //! - [`classify`]: the shape, the order of values, best values and folds, the Table's
 //!   columns and Matrix view, hoisted qualifiers and footnotes.
 //! - [`Roles`]: which properties are `time-point`, `time-start` and the other roles.
+//! - [`formatter`]: where an external identifier links to, by the `formatter-url` role.
 //! - [`order`]: how values compare, for row order and the time axis.
 //! - [`table`]: the `triplespace-table` content model's definition (0045 §3, §4; 0106 §9):
 //!   validation and the canonical text.
@@ -19,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 mod classify;
+pub mod formatter;
 pub mod order;
 mod roles;
 pub mod table;

@@ -20,6 +20,10 @@
 //! - `describe`, optional, names up to 50 IDs whose descriptions are wanted too, in the
 //!   same chain, read from each entity's record: `descriptions` in the answer, keyed as
 //!   `labels` is. A badge's tooltip is its item's description (19 §1.6).
+//! - `formatters`, optional, names up to 1,000 properties whose formatter URLs are wanted:
+//!   `formatters` in the answer, keyed as `labels` is, `{"WDP214": "https://viaf.org/viaf/$1"}`,
+//!   which a statement's external identifiers link by (06 §1.2; 0003 A28). A property with
+//!   none is left out.
 //! - **The public form only.** The labels are those anyone may read: an entity under a
 //!   `read` restriction, a deleted one, and every entity of a private wiki is left out,
 //!   whoever asks. The response is therefore cacheable by its URL and not by viewer.
@@ -86,10 +90,10 @@ fn params(query: Option<&str>) -> (Vec<String>, Vec<String>) {
 pub const MAX_DESCRIBED: usize = 50;
 
 /// `describe`, the IDs whose descriptions are wanted too, `|`-separated, each once.
-fn describe_param(query: Option<&str>) -> Vec<String> {
+fn list_param(query: Option<&str>, name: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (k, v) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
-        if k == "describe" {
+        if k == name {
             for part in v.split('|').map(str::trim).filter(|p| !p.is_empty()) {
                 if !out.iter().any(|x| x == part) {
                     out.push(part.to_string());
@@ -260,6 +264,44 @@ fn body(chain: &[String], labels: &BTreeMap<String, Label>) -> Value {
     json!({"language": chain, "labels": out})
 }
 
+/// The formatter URLs of the properties `given` names, by the ID as given, of those anyone may
+/// read.
+async fn formatter_urls(
+    app: &App,
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    registry: &scatter_providers::Registry,
+    hidden: &Hidden,
+    given: &[String],
+) -> Result<BTreeMap<String, String>, String> {
+    let asked: Vec<(&String, EntityId)> = given
+        .iter()
+        .filter_map(|g| {
+            let id = parse_id(g).ok()?;
+            Some((g, entity_json::canonical_in(id, registry)))
+        })
+        .collect();
+    let ids: Vec<String> = asked.iter().map(|(_, id)| id.as_str().into()).collect();
+    let readable: BTreeSet<String> =
+        triplespace_projections::queries::entities::readable_among(client, tenant, hidden, &ids)
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .collect();
+    let properties: Vec<EntityId> = asked
+        .iter()
+        .filter(|(_, id)| readable.contains(id.as_str()))
+        .map(|(_, id)| id.clone())
+        .collect();
+    let reader = app.l0().reader(client);
+    let found =
+        triplespace_api_action::formatters::of(app, client, &reader, tenant, &properties).await?;
+    Ok(asked
+        .into_iter()
+        .filter_map(|(g, id)| Some((g.clone(), found.get(id.as_str())?.clone())))
+        .collect())
+}
+
 /// The handler.
 #[allow(clippy::too_many_lines)]
 pub async fn handle(
@@ -271,7 +313,14 @@ pub async fn handle(
 ) -> Response {
     let bad = |code: &str, message: String| error(StatusCode::BAD_REQUEST, code, message);
     let (given, chain) = params(query.as_deref());
-    let describe = describe_param(query.as_deref());
+    let describe = list_param(query.as_deref(), "describe");
+    let formatters = list_param(query.as_deref(), "formatters");
+    if formatters.len() > MAX_IDS {
+        return bad(
+            "toomanyvalues",
+            format!("`formatters` takes at most {MAX_IDS} IDs"),
+        );
+    }
     if describe.len() > MAX_DESCRIBED {
         return bad(
             "toomanyvalues",
@@ -592,6 +641,17 @@ pub async fn handle(
     let mut body = body(&chain, &labels);
     if !descriptions.is_empty() {
         body["descriptions"] = Value::Object(descriptions);
+    }
+    if !formatters.is_empty() {
+        let found = match formatter_urls(&app, client, &tenant.slug, registry, &hidden, &formatters)
+            .await
+        {
+            Ok(f) => f,
+            Err(e) => return internal(&e),
+        };
+        if !found.is_empty() {
+            body["formatters"] = json!(found);
+        }
     }
     let body = body.to_string();
     let credentialed = caller.has_session() || bearer(&headers).is_some();

@@ -37,6 +37,7 @@ pub mod entity_cache;
 pub mod entity_json;
 pub mod external;
 pub mod flows;
+pub mod formatters;
 pub mod forwarded;
 pub mod group_api;
 pub mod http_cache;

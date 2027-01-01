@@ -28,7 +28,7 @@
 {%- elif v.kind == "time" %}<span class="ts-time">{{ v.text }}</span>{% if v.julian %} <span class="ts-subtle">{{ msg("plain-time-julian") }}</span>{% endif %}
 {%- elif v.kind == "text" %}<bdi>{{ v.text }}</bdi>
 {%- elif v.kind == "quantity" %}<span class="ts-number">{{ v.amount }}</span>{% if v.plus %}±{{ v.plus }}{% endif %}{% if v.bounds %} <span class="ts-subtle">[{{ v.bounds[0] }}, {{ v.bounds[1] }}]</span>{% endif %}{% if v.unit %} <span class="ts-unit">{{ unit(v.unit) }}</span>{% endif %}
-{%- elif v.kind == "external-id" %}<span class="ts-mono" dir="ltr">{{ v.text }}</span>
+{%- elif v.kind == "external-id" %}{% if v.href %}<a href="{{ v.href }}" class="ts-mono external" rel="nofollow ugc noopener" dir="ltr">{{ v.text }}</a>{% else %}<span class="ts-mono" dir="ltr">{{ v.text }}</span>{% endif %}
 {%- elif v.kind == "url" %}<a href="{{ v.href }}" class="external" rel="nofollow ugc noopener" dir="ltr">{{ v.href }}</a>
 {%- elif v.kind == "special" %}<span class="ts-special-value">{{ v.text }}</span>
 {%- elif v.kind == "media" %}<a href="{{ v.href }}" class="external" rel="nofollow noopener">{{ v.text }}</a>
@@ -71,7 +71,7 @@
 {%- elif val.kind == "time" %}<span class="ts-time">{{ val.text }}</span>{% if val.julian %} <span class="ts-subtle">{{ msg("plain-time-julian") }}</span>{% endif %}
 {%- elif val.kind == "text" %}<bdi>{{ val.text }}</bdi>
 {%- elif val.kind == "quantity" %}<span class="ts-number">{{ val.amount }}</span>{% if val.plus %}±{{ val.plus }}{% endif %}{% if val.bounds %} <span class="ts-subtle">[{{ val.bounds[0] }}, {{ val.bounds[1] }}]</span>{% endif %}{% if val.unit %} <span class="ts-unit">{{ unit(val.unit) }}</span>{% endif %}
-{%- elif val.kind == "external-id" %}<span class="ts-mono" dir="ltr">{{ val.text }}</span>
+{%- elif val.kind == "external-id" %}{% if val.href %}<a href="{{ val.href }}" class="ts-mono external" rel="nofollow ugc noopener" dir="ltr">{{ val.text }}</a>{% else %}<span class="ts-mono" dir="ltr">{{ val.text }}</span>{% endif %}
 {%- elif val.kind == "url" %}<a href="{{ val.href }}" class="external" rel="nofollow ugc noopener" dir="ltr">{{ val.href }}</a>
 {%- elif val.kind == "special" %}<span class="ts-special-value">{{ val.text }}</span>
 {%- elif val.kind == "media" %}<a href="{{ val.href }}" class="external" rel="nofollow noopener">{{ val.text }}</a>

@@ -38,7 +38,7 @@ use triplespace_client::revisions::{EntityDiff, RevisionFacts};
 use triplespace_client::{Change, ClientError, Comparison, Provenance, SiteInfo};
 
 use super::model::{self, Link, Qualifier, StatementsTab};
-use super::{Lookup, Render, page_title, referenced, site_roles};
+use super::{Lookup, Render, identifier_properties, page_title, referenced, site_roles};
 use triplespace_ui_kit::Site;
 use triplespace_ui_kit::choice::{Choice, Switch};
 use triplespace_ui_kit::codex::{Chip, ChipKind, ChipModel, MessageKind, MessageModel};
@@ -796,7 +796,11 @@ fn parse_statement(v: Option<&Value>) -> Option<Statement> {
 }
 
 /// The IDs a diff refers to, for the label lookup: both sides' statements.
-fn referenced_in(diff: &EntityDiff, entity: &Entity, site: &SiteInfo) -> Vec<String> {
+fn referenced_in(
+    diff: &EntityDiff,
+    entity: &Entity,
+    site: &SiteInfo,
+) -> (Vec<String>, Vec<String>) {
     let mut probe = Entity::new(entity.id.clone(), entity.entity_type.clone());
     for g in &diff.claims {
         let Ok(property) = EntityId::parse(&g.property) else {
@@ -812,7 +816,10 @@ fn referenced_in(diff: &EntityDiff, entity: &Entity, site: &SiteInfo) -> Vec<Str
         }
         probe.statements.insert(property, sts);
     }
-    referenced(&probe, site)
+    (
+        referenced(&probe, site),
+        identifier_properties(&probe, &BTreeMap::new()),
+    )
 }
 
 /// The page's tabs: the entity's, with History current.
@@ -830,17 +837,26 @@ async fn lookup_for(
 ) -> Result<Lookup, ClientError> {
     let chain = cx.m.term_chain();
     let mut ids = referenced(entity, &cx.site);
+    let mut formatters = identifier_properties(entity, &BTreeMap::new());
     if let Some(d) = diff {
-        ids.extend(referenced_in(d, entity, &cx.site));
+        let (more, linked) = referenced_in(d, entity, &cx.site);
+        ids.extend(more);
+        formatters.extend(linked);
     }
+    ids.extend(formatters.iter().cloned());
     ids.sort();
     ids.dedup();
     let mut lookup = if ids.is_empty() {
         Lookup::default()
     } else {
-        let f = site.client().labels(incoming, &ids, &chain).await?;
+        let f = site
+            .client()
+            .terms(incoming, &ids, &chain, &[], &formatters)
+            .await?;
         cx.inputs.push(f.cache);
-        Lookup::from_labels(f.value)
+        let mut lookup = Lookup::from_labels(f.value.labels);
+        lookup.add_formatters(f.value.formatters);
+        lookup
     };
     lookup.add_self(entity, &chain);
     Ok(lookup)

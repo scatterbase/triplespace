@@ -726,7 +726,7 @@ The shapes are arrangements of thirteen shared components, not separate widgets.
 | Property row | The property label (a link), the value count, and the group card |
 | Group card | A header with the sort note, view switch, Add value button and menu; a body holding the shape; a footer with hoisted qualifiers, the reference every value cites, and the count of values without a source |
 | View switch | A segmented control listing only the shapes this group allows; hidden when only one applies |
-| Value cell | The value, formatted by data type; quantities use tabular numerals |
+| Value cell | The value, formatted by data type; quantities use tabular numerals; an external identifier is a link where its property has a formatter URL ([06](06-statements-and-properties.md) §1.2) |
 | Qualifier column | A header with the qualifier property's label, and a cell for each row |
 | Footnote marker | A numbered pill linking to its entry in the tab's References (§4.5) |
 | Badge | A badge as §1.6 draws it; in a group, the "Best value" badge, a check icon and "Best value" with the tooltip from §4.4 |

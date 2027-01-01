@@ -17,6 +17,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0003 A24](0003-statement-ui.md#a24-the-group-editor-keeps-a-tables-shape-as-a-grid-predicts-the-row-add-value-adds-takes-pasted-rows-and-asks-a-deprecated-value-for-its-reason-in-place) | 2026-12-04 | The group editor keeps a Table's shape as a grid, predicts the row "Add value" adds, takes pasted rows, and asks a deprecated value for its reason in place |
 | [0003 A25](0003-statement-ui.md#a25-the-group-editor-corrects-or-replaces-a-value-another-source-owns-and-says-which-under-the-row) | 2026-12-05 | The group editor corrects or replaces a value another source owns, and says which under the row |
 | [0003 A26](0003-statement-ui.md#a26-a-values-menu-is-put-on-the-page-by-its-script-and-holds-the-two-rank-items) | 2026-12-05 | A value's menu is put on the page by its script and holds the two rank items |
+| [0003 A29](0003-statement-ui.md#a29-what-building-links-of-external-identifiers-settled) | 2027-01-01 | What building links of external identifiers settled |
 | [0004 A24](0004-identity-clusters-and-equivalence.md#a24-tier-1-clusters-and-which-links-a-conflict-holds) | 2026-11-23 | Tier-1 clusters, and which links a conflict holds |
 | [0004 A25](0004-identity-clusters-and-equivalence.md#a25-a-clusters-members-read-as-its-fused-body) | 2026-11-23 | A cluster's members read as its fused body |
 | [0004 A26](0004-identity-clusters-and-equivalence.md#a26-the-first-rewriting-of-responses) | 2026-11-23 | The first rewriting of responses |
@@ -63,6 +64,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A107](0012-api-requirements.md#a107-wbparsevalue-and-wbformatvalue-are-served) | 2026-12-31 | `wbparsevalue` and `wbformatvalue` are served |
 | [0012 A110](0012-api-requirements.md#a110-what-building-errorformat-settled) | 2026-12-31 | What building `errorformat` settled |
 | [0012 A111](0012-api-requirements.md#a111-what-building-requests-from-other-sites-settled) | 2026-12-31 | What building requests from other sites settled |
+| [0012 A112](0012-api-requirements.md#a112-get-labels-gives-formatter-urls) | 2027-01-01 | `GET /labels` gives formatter URLs |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |

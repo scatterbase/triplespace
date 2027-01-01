@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-31 (A111)
+- **Updated:** 2027-01-01 (A112)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -968,3 +968,12 @@ Replaced text: 18 §2.6, which said that every Wikibase error is `main`'s, that 
 - **Summary:** The farm's list is the instance setting `api.cors_origins`, and only an owner writes it: A109 gives it to the operator, and `ts-config` at the farm base is held by the bureaucrats of the farm's primary wiki too. An entry is one exact origin over `https`, or on the reader's own machine, where MediaWiki's setting takes patterns: a pattern trusts hosts nobody has looked at. The session cookie stays `SameSite=Lax`, so the cookie makes a request logged in only from another host of the wiki's own site, and a listed site elsewhere sends a key in `Authorization`; `SameSite=None` would take a defence from every reader of the farm, for a cookie that Safari and Firefox would still keep back. `origin=*` drops an `Authorization` as it does a cookie, gives no token and opens no session, and counts against the address's rate limit. `origin` is read from the URL; in a body it still makes a request anonymous, but the answer has no headers for it. The rest is as MediaWiki answers: the headers, the `403` where `origin` is not the `Origin` header, and an unlisted site's request served without them. Chapter text: 18 §1.7.
 
 Replaced text: none.
+
+### A112. `GET /labels` gives formatter URLs
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building links of external identifiers (SCA-271), 2027-01-01; unconfirmed
+- **Change:** extends §4, §5
+- **Summary:** `GET /labels` takes `formatters`, up to 1,000 properties, and answers each one's formatter URL, as it takes `describe` for descriptions. A page's labels call then carries what its identifiers link by, and an old revision and a diff, which have no page bundle, are served by the same call. The cost is that the route is the public form only: an identifier of a property under a `read` restriction is not linked on the site, even for who may read the property, and a changed formatter URL shows once the answer's `s-maxage` has passed. `wbformatvalue` decides for its caller instead. What a property has is held in each process under the property's version, since a page may ask for hundreds. Chapter text: 18 §2.3, §3.2; 06 §1.2; 03 §12.2.
+
+Replaced text: 18 §2.3, `wbformatvalue`, which said that an external identifier is not linked.

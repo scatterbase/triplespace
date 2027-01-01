@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-31 (A28)
+- **Updated:** 2027-01-01 (A29)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [MediaWiki API contract](../api/mediawiki-compat.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -315,3 +315,12 @@ Replaced text: 19 §4.7.
 - **Summary:** The role `formatter-url` names the property whose value on another property says where its external identifiers link to. An instance that mirrors Wikidata has `WDP1630` play it with nothing bound, as the statement UI's roles have theirs. `wbformatvalue` and the value cell read it, so that an external identifier is a link in both, which it is in neither today. Chapter text: 06 §1.2, §1.4, §3.4.
 
 Replaced text: 06 §3.4, which said that the value cell already linked by formatter URLs.
+
+### A29. What building links of external identifiers settled
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building links of external identifiers (SCA-271), 2027-01-01; unconfirmed
+- **Change:** extends §7
+- **Summary:** An identifier is linked wherever the site shows a value, qualifiers, references, old revisions and diffs among them, and not in the value cell alone. Where the tenant binds properties to `formatter-url`, they are read before `WDP1630`, so a wiki can give its own URL for a mirrored property. Only a `string` or `url` property can be bound, since a binding to any other would do nothing and say nothing. The identifier is encoded as Wikidata's own links encode it, which keeps `/`. An old revision links by the formatter URL of today, as it names properties by their labels of today. A site in front of a stock Wikibase links none, since that says nothing of roles. Chapter text: 06 §1.2, §1.3, §3.4; 19 §4.8.
+
+Replaced text: 06 §1.2 and §3.4, which said that this was not built.

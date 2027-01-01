@@ -19,7 +19,7 @@ use scatter_wikibase_model::value::{
     DataType, DataValue, EntityIdValue, GlobeCoordinate, Quantity, Time,
 };
 use scatter_wikibase_shape::order::{amount, cmp_cells, cmp_snaks, snak_time};
-use scatter_wikibase_shape::{Group, Role, Shape, Thresholds, classify};
+use scatter_wikibase_shape::{Group, Role, Shape, Thresholds, classify, formatter};
 use serde::Serialize;
 
 use super::{Render, chart, values};
@@ -63,10 +63,12 @@ pub enum Value {
         /// The URL.
         href: String,
     },
-    /// An external identifier.
+    /// An external identifier, linked where its property says where to (06 §1.2).
     ExternalId {
         /// The identifier.
         text: String,
+        /// Where it links to.
+        href: Option<String>,
     },
     /// A file on Commons, linked.
     Media {
@@ -787,7 +789,7 @@ impl Render<'_> {
     #[must_use]
     pub fn snak_model(&self, snak: &Snak) -> Value {
         match &snak.kind {
-            SnakKind::Value(v) => self.value_model(v, snak.datatype.as_ref()),
+            SnakKind::Value(v) => self.value_model(v, snak),
             SnakKind::SomeValue => Value::Special {
                 text: self.m.get("ts-value-somevalue"),
             },
@@ -797,14 +799,21 @@ impl Render<'_> {
         }
     }
 
-    /// A data value, by its data type where that matters and by its value type
-    /// otherwise.
-    #[must_use]
-    pub fn value_model(&self, value: &DataValue, datatype: Option<&DataType>) -> Value {
+    /// The value of a snak, by its property's data type where that matters, which the snak
+    /// says or the page has looked up, and by its value type otherwise.
+    fn value_model(&self, value: &DataValue, snak: &Snak) -> Value {
+        let property = snak.property.as_str();
+        let datatype = snak.datatype.as_ref().map(DataType::id);
         match value {
-            DataValue::String(s) => match datatype.map(DataType::id) {
+            DataValue::String(s) => match datatype.or_else(|| self.lookup.datatype(property)) {
                 Some("url") if linkable(s) => Value::Url { href: s.clone() },
-                Some("external-id") => Value::ExternalId { text: s.clone() },
+                Some("external-id") => Value::ExternalId {
+                    text: s.clone(),
+                    href: self
+                        .lookup
+                        .formatter(property)
+                        .map(|f| formatter::link(f, s)),
+                },
                 Some("commonsMedia") => Value::Media {
                     href: format!("https://commons.wikimedia.org/wiki/File:{}", title_url(s)),
                     text: s.clone(),
