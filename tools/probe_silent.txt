@@ -1,0 +1,191 @@
+# Leak probes of the permission battery that its audit cannot show able to fail (0056 A36; 22
+# §4.2). `silent`: read as the owner, in every group that reads what the battery hides, the
+# probe still finds nothing, so the route carries no such text for anyone, or the probe asks for
+# the wrong thing. `unread`: the audit has no read of the owner's to judge it by (a write's
+# answer, a session of the section's own). `{kind} {section}: {title}`, `*` for a reader's name
+# and `N` for the run's own number in a name.
+# `AUDIT=1 tools/acl_check.sh` fails when a probe is silent or unread and not here, and when an
+# entry here is neither any more. A new entry says why after two spaces and a `#`, or CI fails
+# (tools/known_list.py); one without a reason was here when the list was made, on 2027-01-01.
+# Rewritten by: AUDIT=write tools/acl_check.sh
+silent account: *'s preference in his user page as *
+silent account: *'s preference in list=users as *
+silent account: a pending request in Special:Log as *
+silent account: a pending request in Special:Log as BobPrefBotN
+silent account: a pending request in allusers as *
+silent account: a pending request in allusers as BobPrefBotN
+silent account: a pending request in list=users as *
+silent account: a pending request in list=users as BobPrefBotN
+silent account: a pending request in recent changes as *
+silent account: a pending request in recent changes as BobPrefBotN
+silent account: a pending request in the logs as *
+silent account: a pending request in the logs as BobPrefBotN
+silent account: the operator's preference read by key
+silent account: the refusal in Special:Log as *
+silent account: the refusal in list=users as *
+silent account: the refusal in recent changes as *
+silent account: the refusal in the logs as *
+silent cache: parse by oldid once its text is hidden as *
+silent cache: site diff once its text is hidden as * (1)
+silent cache: site diff once its text is hidden as * (2)
+silent cache: site history on a private tenant as * (1)
+silent cache: site history on a private tenant as * (2)
+silent cache: site old revision once its text is hidden as * (1)
+silent cache: site old revision once its text is hidden as * (2)
+silent cache: site old revision, raw once its text is hidden as * (1)
+silent cache: site old revision, raw once its text is hidden as * (2)
+silent deletion: its subpage survives
+silent discussions: discussion via rendered public thread as *
+silent discussions: discussion via site public thread as *
+silent discussions: discussion via talk diff as *
+silent discussions: hidden post's text and author via REST history as *
+silent discussions: nor through the site
+silent discussions: the hidden reply's mention as *
+silent email: *'s address via GET /account as *
+silent email: *'s address via list=allusers as *
+silent email: *'s address via list=users as *
+silent email: *'s address via the user page as *
+silent email: *'s list shows none verified
+silent email: and not the removed one
+silent erasure: its text reaches no one (*)
+silent erasure: the erased parts reach no one (*)
+silent hidden-names: hidden name via allusers as *
+silent hidden-names: hidden name via notifications as *
+silent hidden-names: hidden name via site notifications as *
+silent hidden-names: hidden name via usergroups as *
+silent hidden-text: hidden text via REST activity as *
+silent hidden-text: hidden text via REST entity at revision as *
+silent hidden-text: hidden text via REST entity history as *
+silent hidden-text: hidden text via REST entity provenance as *
+silent hidden-text: hidden text via REST page history as *
+silent hidden-text: hidden text via Special:EntityData at revision as *
+silent hidden-text: hidden text via Special:EntityData, turtle as *
+silent hidden-text: hidden text via entity at revision, json as *
+silent hidden-text: hidden text via entity at revision, turtle as *
+silent hidden-text: hidden text via expandtemplates as *
+silent hidden-text: hidden text via export records, entity as *
+silent hidden-text: hidden text via export records, latest page revision as *
+silent hidden-text: hidden text via export records, old page revision as *
+silent hidden-text: hidden text via extracts and info as *
+silent hidden-text: hidden text via recentchanges as *
+silent hidden-text: hidden text via site edit form on it as *
+silent hidden-text: hidden text via site history as *
+silent hidden-text: hidden text via site item diff, by prev as *
+silent hidden-text: hidden text via site item history as *
+silent hidden-text: hidden text via site item undo form as *
+silent hidden-text: hidden text via site recentchanges as *
+silent hidden-text: hidden text via site undo form as *
+silent hidden-text: hidden text via wbgetentities as *
+silent imports: and has no planted revision either
+silent imports: and has no planted revision in its history
+silent imports: board import: nor its page for *
+silent imports: board import: the job names nothing restricted for *
+silent imports: the reserved title is still free
+silent imports: the reserved title is still free under the runner
+silent imports: with no planted revision
+silent jobs: and its text is not theirs to read
+silent jobs: board revert: nor Special:Jobs for *
+silent jobs: board revert: nor its page for *
+silent jobs: board revert: nor the finished listing for *
+silent jobs: board revert: nor the listing for *
+silent jobs: board revert: nor the queued listing for *
+silent jobs: board revert: the job names nothing restricted for *
+silent jobs: export, as queued: nor Special:Jobs for *
+silent jobs: export, as queued: nor its page for *
+silent jobs: export, as queued: nor the finished listing for *
+silent jobs: export, done: nor Special:Jobs for *
+silent jobs: export, done: nor its page for *
+silent jobs: export, done: nor the finished listing for *
+silent jobs: export, done: nor the listing for *
+silent jobs: export, done: nor the queued listing for *
+silent jobs: export, done: the job names nothing restricted for *
+silent jobs: nuke: nor Special:Jobs for *
+silent jobs: nuke: nor its page for *
+silent jobs: nuke: nor the finished listing for *
+silent jobs: nuke: nor the listing for *
+silent jobs: nuke: nor the queued listing for *
+silent jobs: nuke: the job names nothing restricted for *
+silent jobs: outsider's revert: nor Special:Jobs for *
+silent jobs: outsider's revert: nor its page for *
+silent jobs: outsider's revert: nor the finished listing for *
+silent jobs: outsider's revert: nor the listing for *
+silent jobs: outsider's revert: nor the queued listing for *
+silent jobs: outsider's revert: the job names nothing restricted for *
+silent jobs: the outsider's revert did not undelete it for its group either
+silent jobs: the outsider's revert reports nothing restricted to its submitter
+silent jobs: the restricted page is still absent for the sysop who reverted
+silent keys: *'s subsidiary in *'s list
+silent keys: nor in the key list
+silent keys: the key via list=users as *
+silent keys: the key via the bot's user page as *
+silent keys: the secret is not in the list afterwards
+silent leaks: parse text transclusion as *
+silent leaks: parse transcluding page as *
+silent leaks: site history as *
+silent leaks: site whatlinkshere as *
+silent leaks: templates as *
+silent leaks: wbgetclaims as *
+silent leaks: wbsearchentities description as *
+silent moves: no page appeared at the leaked title
+silent nuke: nor the job itself for *
+silent nuke: the board's job page names nothing restricted for *
+silent nuke: the heap is deleted
+silent nuke: the job's page names nothing restricted for *
+silent nuke: the public page the target created is deleted
+silent nuke: the restricted page the target created is deleted
+silent oracles: no rollback of the hidden page was written
+silent owner: owner outside suppress cannot read it
+silent pagerights: nothing was imported
+silent private: private tenant via REST settings
+silent private: private tenant via REST tenancy
+silent private: private tenant via REST version
+silent private: private tenant via allpages
+silent private: private tenant via site version
+silent private: private tenant via siteinfo
+silent private: private tenant via well-known
+silent updates: the stream names nothing of an entity deleted
+silent updates: the stream names nothing of an entity restricted
+silent watching: watched confidential page via prop=info as *
+unread account: *'s preference in userinfo options as *
+unread account: the operator's options read by key
+unread cache: compare once its text is hidden as *
+unread cache: revisions once its text is hidden as *
+unread deletion: the refusal names nothing
+unread discussions: site reply to the hidden thread as *
+unread erasure: the erasure's authority is ts-viewerasures'
+unread erasure: the erasure's record does not say why (*)
+unread erasure: the record's bytes say why to no one (*)
+unread exportjob: the confidential page in *'s export
+unread exportjob: the export's content as *
+unread exportjob: the export's content as AliceExportBotN
+unread hidden-text: an entity edit based on the hidden revision
+unread hidden-text: hidden text via record, entity, cbor as *
+unread hidden-text: hidden text via record, old page revision, cbor as *
+unread hidden-text: saving the hidden text again is not told apart
+unread jobs: *'s close of the export says nothing restricted
+unread jobs: *'s reject of the export says nothing restricted
+unread jobs: *'s revert of the export says nothing restricted
+unread jobs: NoorN's close of the export says nothing restricted
+unread jobs: NoorN's reject of the export says nothing restricted
+unread jobs: NoorN's revert of the export says nothing restricted
+unread lag: an export bundle holds nothing of a restricted entity's loaded record
+unread lag: an export bundle holds nothing of it
+unread lag: nor of anything else confidential
+unread leaks: REST sitelink removed from it as *
+unread leaks: REST sitelink set on it as *
+unread leaks: REST sitelink set to its page as *
+unread leaks: wbsetsitelink of the item its page is on as *
+unread leaks: wbsetsitelink to its page as *
+unread moves: *'s refusal names nothing confidential
+unread nuke: nor through namespace
+unread nuke: nor through pattern
+unread nuke: the job's report names nothing restricted to its submitter
+unread nuke: the preview names no page its reader may not read
+unread othersites: the confidential page to any site, with a member's cookie
+unread positive: the former owner no longer holds owner
+unread stream: stream: a confidential target's rows, live as *
+unread stream: stream: a confidential target's rows, once the caller has left the group as *
+unread stream: stream: a confidential target's rows, replayed from the start as *
+unread stream: stream: rows after a restriction written while the stream was open as *
+unread watching: watching Project talk:Secret says nothing more as *
+unread watching: watching Project:Secret says nothing more as *

@@ -18,6 +18,9 @@
 # The server is given a dumps directory there, which the battery's `dumps` section writes
 # into with `triplespace dump`, and the battery the instance's key file, with which its
 # `tlog` section signs a checkpoint, and the database, which its `lag` section reads.
+# AUDIT=1 audits the battery itself (`acl_check.py --audit`): it fails when a leak probe cannot be
+# shown able to fail and tools/probe_silent.txt does not list it, or lists one that now can.
+# AUDIT=write rewrites that list.
 # SECTIONS limits the run (`SECTIONS=leaks,positive`; `acl_check.py --list` names them);
 # KEEP_DB=1 leaves the database. BENCH=1 runs tools/hidden_set_bench.py on the same setup
 # instead of the battery (BENCH_ARGS passes its options; build with --release and set
@@ -135,7 +138,10 @@ if [ -n "${BENCH:-}" ]; then
 		--db "$url" ${BENCH_ARGS:-}
 	exit 0
 fi
-step "attack battery"
+write=()
+if [ "${AUDIT:-}" = write ]; then write=(--write-known); fi
+step "attack battery${AUDIT:+, audited}"
 "$python" "$here/acl_check.py" --api "$api" --tenant $tenant --owner-password-file "$work/owner.pw" \
 	--cli "$bin/triplespace" --db "$url" --mail-dir "$work/mail" --dumps-dir "$work/dumps" \
-	--key-file "$work/k.key" ${WEB:+--replicas 2} ${SECTIONS:+--sections "$SECTIONS"} ${AUDIT:+--audit}
+	--key-file "$work/k.key" ${WEB:+--replicas 2} ${SECTIONS:+--sections "$SECTIONS"} \
+	${AUDIT:+--audit --known "$here/probe_silent.txt"} "${write[@]}"

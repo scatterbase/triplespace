@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-01
-- **Updated:** 2026-12-09 (A35)
+- **Updated:** 2027-01-01 (A36)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [0015](0015-record-format-and-partition-registry.md), [0019](0019-discussions.md), [0020](0020-change-feeds.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [0025](0025-oauth-server.md), [0030](0030-edit-filters.md), [0032](0032-sparql-update-stream.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md), [0045](0045-table-content-model.md), [0046](0046-primary-tenant.md), [0047](0047-special-pages.md), [0049](0049-boards.md), [0052](0052-page-repositories-and-title-inheritance.md), [0053](0053-mirrored-pages.md), [0054](0054-forking-a-mirrored-page.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -460,5 +460,14 @@ Replaced text: none.
 - **Source:** Direct: James, design discussion of 2026-12-09
 - **Change:** extends §5
 - **Summary:** A report whose rows are references to missing targets lists a reference to a confidential target among them, in the form every reader is given: a link to a confidential page is wanted (`Special:WantedPages`), and a redirect to one is broken (`Special:BrokenRedirects`). As built the two reports left such a row out, on purpose, since the page exists for some; but a reader who needs no right to write could then tell that it exists, from a red link on a page they may read and its absence from the report, and nothing limits or logs that probe, unlike the refusal that tells an actor a title is taken. The cost taken is that a reader inside the group is given the row for a page that exists for them, as a cached report on MediaWiki lists a page created since. The wording as a rule for every such report, the other `Wanted` reports among them, is Claude's; James decided the two named. Found while filling the marker test of 0118 A3. Not built. Chapter text: 09 §5.3.
+
+Replaced text: none.
+
+### A36. The battery is audited in CI, and a new surface brings its attack
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, 2027-01-01, chose the audit as a CI check that fails, and the attack that comes with a new surface as a convention (SCA-683). How, Claude, while building it, 2027-01-01; unconfirmed: a job of its own, run against the embedded site only; the list's form and its *unread* entries; failing on a stale entry and on a crashed section
+- **Change:** extends A25, A33
+- **Summary:** `AUDIT=1 tools/acl_check.sh` names the leak probes that could not have caught a leak, and always exited 0, so a new one went unseen. `tools/probe_silent.txt` now lists those known, CI's *Permission model, audited* job fails when what the audit finds differs from it, and `AUDIT=write` rewrites it. Making the list the same on every run found probes that could not fail in the whole battery: in the `private` section the site page and `action=parse` looked for text an earlier section had overwritten, and the listings of changes for a title the site writes otherwise (`librarybase:Open`, not `Project:Open`). They look for what is there now, and find no leak. `AGENTS.md` says that a change adding a route, a module, a job kind or a batch tool adds a section to the battery or extends one. Chapter text: 22 §4.2.
 
 Replaced text: none.

@@ -43,9 +43,10 @@ The ratchet (0107 A2) holds the not-observed set to a committed baseline, `{kind
 as a probe file's. It is for the union of every job's probe file, since one job's runs see only
 part of the catalogues. A listed entry that is neither observed nor in the baseline fails: a new
 catalogue entry is exercised through a running server by the client checks, the permission
-battery or the end-to-end suite, or it is added to the baseline, where a reviewer sees it. A
-baseline entry that is observed, or that the catalogues no longer list, fails too, so the
-baseline only shrinks unless a change says otherwise; --write-baseline rewrites it.
+battery or the end-to-end suite, or it is added to the baseline with the reason after it
+(`{kind} {name}  # reason`; tools/known_list.py fails one added without, 0107 A3). A baseline
+entry that is observed, or that the catalogues no longer list, fails too, so the baseline only
+shrinks unless a change says otherwise; --write-baseline rewrites it, reasons kept.
 """
 import os
 import re
@@ -55,6 +56,8 @@ try:
     import tomllib
 except ModuleNotFoundError:   # Python < 3.11: put docs/tomli-*.whl on PYTHONPATH, as docs/check.sh does
     import tomli as tomllib
+
+import known_list
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REG = os.path.join(ROOT, "docs", "registry")
@@ -147,14 +150,8 @@ def quiet_entries(seen, cats):
 
 
 def read_baseline(path):
-    out = set()
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if line and not line.startswith("#"):
-                kind, _, name = line.partition(" ")
-                out.add((kind, name))
-    return out
+    """`(kind, name)` for every entry of the baseline."""
+    return {tuple(e.split(" ", 1)) for e in known_list.read(path)}
 
 
 BASELINE_HEAD = """\
@@ -163,15 +160,13 @@ BASELINE_HEAD = """\
 # a probe file's lines. tools/probe_report.py --ratchet fails when a listed entry is neither
 # observed nor here, and when an entry here is observed or no longer listed. An entry here is
 # not necessarily unbuilt or untested: the Rust tests run in process and write no probe.
+# A new entry says why after two spaces and a `#`, or CI fails (0107 A3; tools/known_list.py).
 # Rewritten by: tools/probe_report.py --write-baseline tools/probe_baseline.txt PROBE_FILE...
 """
 
 
 def write_baseline(path, quiet):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(BASELINE_HEAD)
-        for kind, name in sorted(quiet):
-            fh.write(f"{kind} {name}\n")
+    known_list.write(path, BASELINE_HEAD, {f"{kind} {name}" for kind, name in quiet})
 
 
 def ratchet(quiet, baseline):
@@ -183,7 +178,7 @@ def ratchet(quiet, baseline):
     if new:
         lines += ["**Listed, exercised by no run, and not in the baseline.** Exercise each through a running "
                   "server (`tools/client_compat.sh`, `tools/acl_check.py`, `ui/e2e`), or add it to "
-                  "`tools/probe_baseline.txt`:", "",
+                  "`tools/probe_baseline.txt` with the reason after it (`entry  # reason`):", "",
                   ", ".join(f"`{k} {n}`" for k, n in new), ""]
     if gone:
         lines += ["**In the baseline, but observed now or no longer listed.** Remove each from "
