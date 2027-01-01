@@ -9,7 +9,7 @@
 //! |---|---|
 //! | Statements, references, aliases | Union. Statements with the same key (main snak and qualifiers, 0004 §8) fuse into one; references are combined, duplicates removed by hash |
 //! | Labels, descriptions, rank | The first graph in order that says anything wins |
-//! | Sitelinks | Union by site; the first graph in order wins a site |
+//! | Sitelinks | Union by site; the first graph in order wins a site. Where later graphs link the same page, its badges are the union, compared by cluster |
 //! | Corrections | A rank override applies to the fused statement; a suppression removes the member statement it names, and the fused statement once every member is suppressed |
 //!
 //! Clusters are a parameter ([`resolve_with`]): a property or an entity value that is a
@@ -25,12 +25,14 @@
 
 pub mod hosts;
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use scatter_wikibase_fusion::key::{Bound, Canon, statement_key};
-use scatter_wikibase_model::entity::Entity;
+use scatter_wikibase_model::entity::{Entity, Sitelink};
 use scatter_wikibase_model::hash::Hasher;
 use scatter_wikibase_model::id::{EntityId, StatementId};
+use scatter_wikibase_model::sites::SiteRegistry;
 use scatter_wikibase_model::statement::{Rank, Statement};
 
 /// One graph's state for the entity.
@@ -150,7 +152,7 @@ pub fn resolve_with(
     entity.datatype = contributions.iter().find_map(|c| c.entity.datatype.clone());
     let hasher = Hasher::local();
 
-    merge_terms(&mut entity, contributions);
+    merge_terms(&mut entity, contributions, &canon);
 
     // Statements: fuse by key across graphs, in the order first seen.
     let mut fused: Vec<(Statement, ResolvedStatement, bool)> = Vec::new();
@@ -228,9 +230,37 @@ pub fn resolve_with(
     })
 }
 
+/// Whether two links are to one page: the same normalized URL (0026 §1), or the same title
+/// where neither names a URL. Both are of one site.
+#[must_use]
+pub fn same_page(a: &Sitelink, b: &Sitelink) -> bool {
+    let sites = SiteRegistry::default_registry();
+    match (sites.sitelink_key(a), sites.sitelink_key(b)) {
+        (Some(a), Some(b)) => a == b,
+        (None, None) => a.title == b.title,
+        _ => false,
+    }
+}
+
+/// Gives `link` the badges that `other`, a later graph's link to the same site, has and it
+/// has not: none where the two are to different pages, since a badge is of a page. Two items
+/// of one cluster are one badge, and the first graph's ID for it stays.
+// 0026 §4 (A23)
+fn merge_badges(link: &mut Sitelink, other: &Sitelink, canon: &ClusterCanon) {
+    if other.badges.iter().all(|b| link.badges.contains(b)) || !same_page(link, other) {
+        return;
+    }
+    let mut have: BTreeSet<EntityId> = link.badges.iter().map(|b| canon.canonical_id(b)).collect();
+    for badge in &other.badges {
+        if have.insert(canon.canonical_id(badge)) {
+            link.badges.push(badge.clone());
+        }
+    }
+}
+
 /// Terms: the first graph wins a language; aliases are a union in order; the first graph
-/// wins a sitelink's site.
-fn merge_terms(entity: &mut Entity, contributions: &[Contribution]) {
+/// wins a sitelink's site, with the badges of every graph that links its page.
+fn merge_terms(entity: &mut Entity, contributions: &[Contribution], canon: &ClusterCanon) {
     for c in contributions {
         for (lang, text) in &c.entity.labels {
             entity
@@ -253,10 +283,12 @@ fn merge_terms(entity: &mut Entity, contributions: &[Contribution]) {
             }
         }
         for (site, link) in &c.entity.sitelinks {
-            entity
-                .sitelinks
-                .entry(site.clone())
-                .or_insert_with(|| link.clone());
+            match entity.sitelinks.entry(site.clone()) {
+                Entry::Vacant(v) => {
+                    v.insert(link.clone());
+                }
+                Entry::Occupied(mut first) => merge_badges(first.get_mut(), link, canon),
+            }
         }
     }
 }
@@ -620,6 +652,45 @@ mod tests {
             Some("https://example.org/mirror"),
             "the first provider in order wins the site"
         );
+    }
+
+    /// The badges of a link are those of every graph that links its page, two items of one
+    /// cluster being one badge, and none of a graph that links another page (0026 §4, A23).
+    #[test]
+    fn a_links_badges_are_those_of_every_graph_that_links_its_page() {
+        let from = |graph: &str, title: &str, badges: &[&str]| Contribution {
+            graph: graph.into(),
+            entity: entity(json!({"type": "item", "id": "WDQ1", "sitelinks": {
+                "enwiki": {"site": "enwiki", "title": title, "badges": badges}}})),
+            upstream_id: None,
+        };
+        let badges = |c: &[Contribution], clusters: &[(&str, &str)]| {
+            let clusters = clusters
+                .iter()
+                .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
+                .collect();
+            let r = resolve_with(c, &BTreeMap::new(), &clusters).unwrap();
+            let link = &r.entity.sitelinks["enwiki"];
+            let badges: Vec<String> = link.badges.iter().map(ToString::to_string).collect();
+            (link.title.clone(), badges)
+        };
+        let all = [
+            from("local", "Earth (planet)", &["Q7", "WDQ20"]),
+            // The same page, written another way.
+            from("mirror/first", "Earth_(planet)", &["WDQ20", "WDQ21"]),
+            from("mirror/second", "Mars", &["WDQ22"]),
+            from("mirror/third", "Earth (planet)", &["WDQ23", "WDQ21"]),
+        ];
+        let title = "Earth (planet)".to_string();
+        let union = |ids: &[&str]| (title.clone(), ids.iter().map(ToString::to_string).collect());
+        assert_eq!(badges(&all, &[]), union(&["Q7", "WDQ20", "WDQ21", "WDQ23"]));
+        // Q7 is the same thing as WDQ23: one badge, under the first graph's ID.
+        assert_eq!(
+            badges(&all, &[("WDQ23", "Q7")]),
+            union(&["Q7", "WDQ20", "WDQ21"])
+        );
+        // One graph's badges are as it has them.
+        assert_eq!(badges(&all[3..], &[]), union(&["WDQ23", "WDQ21"]));
     }
 
     /// Statements, references and values are already IRI nodes, so one graph can annotate

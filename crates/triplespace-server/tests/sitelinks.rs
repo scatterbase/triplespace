@@ -2319,3 +2319,198 @@ async fn the_links_to_a_host_are_listed() {
     }
     assert_eq!(w.owner.links_to("host=enwiki", 5).await[0], hidden);
 }
+
+const FEATURED: &str = "WDQ17437796";
+const GOOD: &str = "WDQ17437798";
+
+/// The title and badges of an item's link to the English Wikipedia, as it is shown.
+async fn badged(c: &mut Browser, item: &str) -> (String, Vec<String>) {
+    let r = c
+        .api(&format!("action=wbgetentities&props=sitelinks&ids={item}"))
+        .await;
+    let link = &r["entities"][item]["sitelinks"]["enwiki"];
+    let badges = link["badges"].as_array().unwrap_or_else(|| panic!("{r}"));
+    (
+        link["title"].as_str().unwrap().to_string(),
+        badges
+            .iter()
+            .map(|b| b.as_str().unwrap().to_string())
+            .collect(),
+    )
+}
+
+// 0026 §4 (A23); 06 §4.5: an item's link shows the badges of every graph that links its page.
+// The wiki's own are all an edit stores: a mirror's come and go with the mirror, and are not
+// taken away here.
+#[tokio::test]
+async fn badges_are_merged_across_graphs() {
+    badges_merge(false).await;
+}
+
+#[tokio::test]
+async fn badges_are_merged_over_the_shared_cache() {
+    badges_merge(true).await;
+}
+
+#[allow(clippy::too_many_lines)]
+async fn badges_merge(cached: bool) {
+    let name = if cached {
+        "tssitelinks_badges_cached"
+    } else {
+        "tssitelinks_badges"
+    };
+    let Some(mut w) = wiki_with(name, cached).await else {
+        return;
+    };
+    let mars = |title: &str, badges: &[&str]| {
+        mirrored(
+            "Q111",
+            &json!({"enwiki": {"site": "enwiki", "title": title,
+                "badges": badges.iter().map(|b| b.trim_start_matches("WD")).collect::<Vec<_>>()}}),
+        )
+    };
+    sync_dump(
+        &w.database,
+        &[
+            mars("Mars", &[GOOD]),
+            mirrored("Q17437798", &json!({})),
+            mirrored("Q17437796", &json!({})),
+        ],
+        "two",
+    )
+    .await;
+    let o = &mut w.owner;
+    let id = "WDQ111";
+    let is = |title: &str, badges: &[&str]| {
+        let badges: Vec<String> = badges.iter().map(ToString::to_string).collect();
+        (title.to_string(), badges)
+    };
+    let set = |badges: &'static str| [("id", id), ("linksite", "enwiki"), ("badges", badges)];
+    assert_eq!(badged(o, id).await, is("Mars", &[GOOD]));
+
+    // The mirror's badge is not taken away, whatever is put in its place.
+    for badges in ["", FEATURED] {
+        let r = o.write("wbsetsitelink", &set(badges)).await;
+        assert_eq!(code(&r), "ts-foreign-sitelink", "{r}");
+        assert_eq!(
+            r["error"]["foreign"],
+            json!({"graph": "mirror/wikidata", "entity": id, "host": "en.wikipedia.org",
+                "badges": [GOOD]}),
+            "{r}"
+        );
+    }
+    // One of the wiki's own joins it, on the page, in the data and in the RDF.
+    let both = "WDQ17437796|WDQ17437798";
+    let r = o.write("wbsetsitelink", &set(both)).await;
+    assert_eq!(
+        r["entity"]["sitelinks"]["enwiki"]["badges"],
+        json!([FEATURED, GOOD]),
+        "{r}"
+    );
+    let first = r["entity"]["lastrevid"].as_u64().unwrap();
+    assert_eq!(badged(o, id).await, is("Mars", &[FEATURED, GOOD]));
+    let nt = o.get(&format!("/wiki/Special:EntityData/{id}.nt")).await;
+    let drawn = |badge: &str| {
+        let badge = badge.trim_start_matches("WD");
+        nt.body
+            .lines()
+            .filter(|l| l.contains("ontology#badge>") && l.contains(&format!("/{badge}> .")))
+            .count()
+    };
+    assert_eq!((drawn(FEATURED), drawn(GOOD)), (1, 1), "{}", nt.body);
+    // What was there already is no edit, nor is an entity sent back as it was read before
+    // the mirror gave the badge.
+    for data in [
+        json!({"enwiki": {"site": "enwiki", "title": "Mars", "badges": [GOOD, FEATURED]}}),
+        json!({"enwiki": {"site": "enwiki", "title": "Mars", "badges": [FEATURED]}}),
+    ] {
+        let data = json!({"sitelinks": data}).to_string();
+        let r = o
+            .write("wbeditentity", &[("id", id), ("data", &data)])
+            .await;
+        assert_eq!(r["entity"]["lastrevid"], first, "{r}");
+        assert_eq!(
+            r["entity"]["sitelinks"]["enwiki"]["badges"],
+            json!([FEATURED, GOOD]),
+            "{r}"
+        );
+    }
+
+    // The mirror's badge goes when the mirror lets it go: no copy of it was stored.
+    sync_dump(&w.database, &[mars("Mars", &[])], "three").await;
+    drain(&w.database).await;
+    assert_eq!(badged(o, id).await, is("Mars", &[FEATURED]));
+    // And joins the link again, where the wiki's own can go by either module.
+    sync_dump(&w.database, &[mars("Mars", &[GOOD])], "four").await;
+    drain(&w.database).await;
+    assert_eq!(badged(o, id).await, is("Mars", &[FEATURED, GOOD]));
+    let data = json!({"sitelinks": [{"site": "enwiki", "title": "Mars", "badges": []}]});
+    let r = o
+        .write("wbeditentity", &[("id", id), ("data", &data.to_string())])
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    assert_eq!(badged(o, id).await, is("Mars", &[GOOD]));
+
+    // A badge is of a page: another page has none of the mirror's.
+    let at = format!("/entity/{id}/sitelinks/enwiki");
+    let put = |title: &str, badges: Value| {
+        let mut b = json!({"title": title});
+        if !badges.is_null() {
+            b["badges"] = badges;
+        }
+        Some(b)
+    };
+    let (status, v) = o.rest("PUT", &at, put("Mars (planet)", json!([]))).await;
+    assert_eq!((status, &v["sitelink"]["badges"]), (200, &json!([])), "{v}");
+    // A `PUT` that says none cannot be met on the mirror's page, and one that says nothing of
+    // them gives the link none of the wiki's own, however often it is sent.
+    let (status, v) = o.rest("PUT", &at, put("Mars", json!([]))).await;
+    assert_eq!(
+        (status, &v["code"]),
+        (409, &json!("ts-foreign-sitelink")),
+        "{v}"
+    );
+    for _ in 0..2 {
+        let (status, v) = o.rest("PUT", &at, put("Mars", Value::Null)).await;
+        assert_eq!(
+            (status, &v["sitelink"]["badges"]),
+            (200, &json!([GOOD])),
+            "{v}"
+        );
+    }
+
+    // An item of the wiki's own that is the same thing as the mirror's badge is that badge.
+    let r = o
+        .write(
+            "wbeditentity",
+            &[
+                ("new", "item"),
+                ("ts-sameas", GOOD),
+                (
+                    "data",
+                    r#"{"labels":{"en":{"language":"en","value":"Good article here"}}}"#,
+                ),
+            ],
+        )
+        .await;
+    let ours = r["entity"]["id"].as_str().unwrap_or_else(|| panic!("{r}"));
+    o.sets(
+        "tenant",
+        &json!({"badges.local": [{"item": ours, "source": "stored"}]}),
+    )
+    .await;
+    let r = o
+        .write(
+            "wbsetsitelink",
+            &[("id", id), ("linksite", "enwiki"), ("badges", ours)],
+        )
+        .await;
+    assert_eq!(
+        r["entity"]["sitelinks"]["enwiki"]["badges"],
+        json!([ours]),
+        "{r}"
+    );
+    drain(&w.database).await;
+    assert_eq!(badged(o, id).await, is("Mars", &[ours]));
+    common::rebuilds_alike(&w.database, TENANT).await;
+}

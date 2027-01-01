@@ -18,6 +18,7 @@ use scatter_wikibase_changeset::Operation;
 use scatter_wikibase_model::entity::{Entity, EntityType, Sitelink};
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::sites::{Site, SiteRegistry};
+use scatter_wikibase_resolve::{Contribution, same_page};
 use serde_json::{Map, Value, json};
 use triplespace_projections::common::Partitions as _;
 use triplespace_projections::link_hosts::{HostMode, LinkRules, RefusedBy, host_of, host_of_key};
@@ -344,6 +345,91 @@ fn no_such_sitelink(site: &str) -> ApiError {
     )
 }
 
+/// What each graph but the item's own local one says of the page `link` is to, as a link of
+/// the subject to that site: whose badges are not this wiki's to take away.
+fn from_others<'a>(
+    subject: &'a Subject,
+    link: &'a Sitelink,
+) -> impl Iterator<Item = (&'a Contribution, &'a Sitelink)> {
+    let before = subject.before.iter();
+    before
+        .flat_map(|b| &b.contributions)
+        .filter(|c| c.graph != "local" || c.entity.id != subject.id)
+        .filter_map(|c| Some((c, c.entity.sitelinks.get(&link.site)?)))
+        .filter(|(_, l)| same_page(l, link))
+}
+
+/// The badges the item's own local link has, where it is to the page `link` is to.
+fn local_badges<'a>(subject: &'a Subject, link: &Sitelink) -> &'a [EntityId] {
+    let local = subject.before.as_ref().and_then(|b| b.local());
+    local
+        .and_then(|e| e.sitelinks.get(&link.site))
+        .filter(|l| same_page(l, link))
+        .map_or(&[], |l| &l.badges)
+}
+
+/// The badges of `link`, as an edit wants it, that the local graph is to hold: those it holds
+/// already, `held`, and those no other graph gives the page. The others are shown with them
+/// (06 §4.5), and go when their graph lets them go, which a copy here would prevent.
+// 0026 §4 (A23)
+fn own_badges(subject: &Subject, link: &Sitelink, held: &BTreeSet<&EntityId>) -> Vec<EntityId> {
+    let given: BTreeSet<&EntityId> = from_others(subject, link)
+        .flat_map(|(_, l)| &l.badges)
+        .collect();
+    let own = link.badges.iter();
+    own.filter(|b| held.contains(b) || !given.contains(b))
+        .cloned()
+        .collect()
+}
+
+/// The refusal of badges that leave out one another graph gives the page: it would be shown
+/// all the same, and success would be a false answer (0026 A13, A23).
+async fn refuse_foreign_badges(
+    ctx: &Ctx,
+    subject: &Subject,
+    host: &str,
+    link: &Sitelink,
+) -> Result<(), ApiError> {
+    let mut missing: Vec<(&Contribution, &EntityId)> = from_others(subject, link)
+        .flat_map(|(c, l)| l.badges.iter().map(move |b| (c, b)))
+        .filter(|(_, b)| !link.badges.contains(b))
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    // An item that is the same thing as a badge asked for is that badge (06 §4.1).
+    let ids: Vec<String> = missing
+        .iter()
+        .map(|(_, b)| *b)
+        .chain(&link.badges)
+        .map(ToString::to_string)
+        .collect();
+    let canon = ctx
+        .client
+        .canonical_map(&ctx.tenant.slug, &ids)
+        .await
+        .map_err(ApiError::internal)?;
+    let of = |b: &EntityId| canon.get(b.as_str()).map_or(b.to_string(), Clone::clone);
+    let asked: BTreeSet<String> = link.badges.iter().map(of).collect();
+    missing.retain(|(_, b)| !asked.contains(&of(b)));
+    let Some((from, badge)) = missing.first() else {
+        return Ok(());
+    };
+    let badges: BTreeSet<&str> = missing.iter().map(|(_, b)| b.as_str()).collect();
+    Err(ApiError::new(
+        "ts-foreign-sitelink",
+        format!(
+            "The badge {badge} of the sitelink to {host} comes from {} on {} and cannot be \
+             removed here.",
+            from.graph, from.entity.id
+        ),
+    )
+    .with(
+        "foreign",
+        json!({"graph": from.graph, "entity": from.entity.id.as_str(), "host": host, "badges": badges}),
+    ))
+}
+
 /// The check every write of an entity's links passes (06 §4.2, §4.4): `after`'s new and moved
 /// links are to hosts the farm's and the tenant's lists permit, else `ts-sitelink-denied`,
 /// naming the list; and to pages no other item has, in the tenant's resolved view, a mirror's items
@@ -351,6 +437,9 @@ fn no_such_sitelink(site: &str) -> ApiError {
 /// items the subject is the same thing as, by its cluster or by a `same-as` among `extra`,
 /// share its pages. A link the edit leaves as it stands is stored as it stands, and is not
 /// asked about: what a sync brought may already clash with it (06 §4.5).
+///
+/// A link is left with the badges that are the tenant's to store, and an edit that changes
+/// none of those leaves the link as it stands ([`own_badges`]).
 ///
 /// Two edits that give one page to two items at the same moment can both pass, as in
 /// Wikibase; the lookup then gives the page to one of them ([`holders`]).
@@ -369,16 +458,24 @@ pub(super) async fn settle(
     // Both states are as they are stored, which the embedded aliases say all of.
     let known = SiteRegistry::default_registry();
     for (site, link) in &mut after.sitelinks {
+        if was.and_then(|w| w.get(site)) == Some(link) {
+            continue;
+        }
         let key = known.sitelink_key(link);
+        let held: BTreeSet<&EntityId> = local_badges(subject, link).iter().collect();
+        let own = own_badges(subject, link, &held);
         if let Some(old) = was.and_then(|w| w.get(site))
             && known.sitelink_key(old) == key
             && (key.is_some() || old.title == link.title)
         {
-            if old.title == link.title && old.badges == link.badges {
+            if old.title == link.title && own.iter().collect::<BTreeSet<_>>() == held {
                 *link = old.clone();
+            } else {
+                link.badges = own;
             }
             continue;
         }
+        link.badges = own;
         added.push(link.clone());
         if let Some(key) = key {
             moved.insert(key, link.clone());
@@ -740,7 +837,10 @@ pub(super) async fn wbsetsitelink(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespo
     let (subject, _) = subject_from_id_or_new(ctx).await?;
     let change = match page {
         None if title.is_some() || badges.is_none() => Change::Remove,
-        page => Change::Set { page, badges },
+        page => Change::Set {
+            page,
+            badges: badges.map_or(Badges::Kept, Badges::Are),
+        },
     };
     let named = site.unwrap_or(&host);
     let written = write_one(ctx, meta, sites, &subject, (&host, named), change).await?;
@@ -756,13 +856,22 @@ pub(super) async fn wbsetsitelink(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespo
     Ok(link_response(&subject.id, written.lastrevid, &links))
 }
 
+/// The badges a write gives a link.
+enum Badges {
+    /// Those it has already.
+    Kept,
+    /// None of the wiki's own.
+    Cleared,
+    /// These, and no other.
+    Are(Vec<EntityId>),
+}
+
 /// What a write makes of an item's one link to a host.
 enum Change {
-    /// The link is to `page`, or to the page it is to already, with `badges`, or with those
-    /// it has already.
+    /// The link is to `page`, or to the page it is to already, with `badges`.
     Set {
         page: Option<Sitelink>,
-        badges: Option<Vec<EntityId>>,
+        badges: Badges,
     },
     /// The item has no link to the host.
     Remove,
@@ -813,8 +922,16 @@ async fn write_one(
                 (None, Some(old)) => old.clone(),
                 (None, None) => return Err(no_such_sitelink(named)),
             };
-            link.badges = badges
-                .unwrap_or_else(|| old.as_ref().map(|o| o.badges.clone()).unwrap_or_default());
+            match badges {
+                Badges::Are(said) => {
+                    link.badges = said;
+                    refuse_foreign_badges(ctx, subject, host, &link).await?;
+                }
+                Badges::Kept => {
+                    link.badges = old.as_ref().map(|o| o.badges.clone()).unwrap_or_default();
+                }
+                Badges::Cleared => link.badges = Vec::new(),
+            }
             put(sites, &mut after, host, link);
         }
     }
@@ -845,7 +962,8 @@ pub async fn host_named(ctx: &Ctx, site: &str) -> Result<String, ApiError> {
 
 /// Gives the item `id` the link to `site`, an alias's ID or a host, that `title` or `url`
 /// names, in place of any it has: what `PUT /entity/{id}/sitelinks/{host}` does
-/// (18 §3.2). The link has the `badges` given and no other. The other parameters of a write
+/// (18 §3.2). The link has the `badges` given, beside those another graph gives the page,
+/// and no other; badges given must name those (A23). The other parameters of a write
 /// (`summary`, `baserevid`, `tags`, `bot`, `batch`) are the request's.
 ///
 /// # Errors
@@ -857,22 +975,21 @@ pub async fn put_link(
     id: &str,
     site: &str,
     (title, url): (Option<&str>, Option<&str>),
-    badges: &[String],
+    badges: Option<&[String]>,
 ) -> Result<Written, ApiError> {
     let meta = super::write::allowed(ctx).await?;
     let reading = Reading::of(ctx).await?;
     let sites = reading.sites();
     let host = sites.site_host(site).ok_or_else(|| unknown_site(site))?;
-    let badges: Vec<EntityId> = badges
-        .iter()
-        .map(|b| super::entities::parse_id(b))
-        .collect::<Result<_, _>>()?;
-    check_badges(ctx, &badges).await?;
+    let said: Option<Vec<EntityId>> = badges
+        .map(|b| b.iter().map(|b| super::entities::parse_id(b)).collect())
+        .transpose()?;
+    check_badges(ctx, said.as_deref().unwrap_or_default()).await?;
     let page = read(Some(site), title, url, &reading)?;
     let subject = existing(ctx, super::entities::parse_id(id)?).await?;
     let change = Change::Set {
         page: Some(page),
-        badges: Some(badges),
+        badges: said.map_or(Badges::Cleared, Badges::Are),
     };
     Box::pin(write_one(
         ctx,
