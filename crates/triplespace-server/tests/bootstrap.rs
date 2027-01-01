@@ -891,6 +891,7 @@ async fn a_load_takes_its_mirror_before_its_job_starts() {
             .unwrap()
             .unwrap();
         store.lock_partition(&mut holder, mirror).await.unwrap();
+        let on = database.clone();
         let load = tokio::spawn(async move {
             let (store, pipeline, _) = store_of(&database).await;
             let outcome = Box::pin(scatter_ingest::run_bootstrap(
@@ -910,8 +911,7 @@ async fn a_load_takes_its_mirror_before_its_job_starts() {
         let waiting = "SELECT count(*) FROM pg_stat_activity
              WHERE datname = current_database() AND wait_event_type = 'Lock'";
         for _ in 0..400 {
-            let n: i64 = holder.query_one(waiting, &[]).await.unwrap().get(0);
-            if n > 0 || load.is_finished() {
+            if load.is_finished() || rows(&on, waiting).await != ["0"] {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
