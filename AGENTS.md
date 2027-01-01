@@ -120,6 +120,8 @@ cargo xtask wasm
 (cd ui && npm run e2e)                  # Playwright + axe; needs the three binaries and a test DB
 tools/client_compat.sh                  # WBI, Pywikibot, WDI against a fresh server
 tools/acl_check.sh                      # the permission model's attack battery, likewise
+AUDIT=1 tools/acl_check.sh              # whether its leak probes can fail, against tools/probe_silent.txt
+python3 tools/known_list.py             # an entry added to a list of known test gaps gives a reason
 
 docs/check.sh                           # every doc checker; exits non-zero on any failure
 docs/check.sh --write                   # regenerate every generated file, then check; after code changes too
@@ -138,6 +140,10 @@ change or a change to the workspace's dependencies, when nearly everything recom
 and whenever `ls -f target/debug/deps | wc -l` is over 300,000 (a fresh build leaves about
 150,000). Not before every build, which would make each one a cold build. Never clean, and
 never start a second cargo command, while a build or a test run is going.
+
+**A new surface brings its attack.** A change that adds a route, an Action API module, a job kind
+or a batch tool also adds a section to `tools/acl_check.py` or extends one. CI's ratchet sees only
+whether a surface was called, not whether anyone tried to get something out of it (0056 A36).
 
 Say which checks you ran and which you could not run (no Postgres, no browser, a stable
 toolchain instead of the pinned one), rather than calling the work verified. Without

@@ -73,6 +73,8 @@ import time
 
 import requests
 
+import known_list
+
 FINDINGS = []
 CHECKS = [0]
 ARGS = None
@@ -86,6 +88,23 @@ PROVEN = set()
 # section's own), so it says nothing about it.
 SWAPS, SEEN = [0], [0]
 UNSWAPPED = set()
+
+
+# The section running, which an audited probe is listed under.
+SECTION = [""]
+# The head of tools/probe_silent.txt, the audit's list (`--known`).
+SILENT_HEAD = """\
+# Leak probes of the permission battery that its audit cannot show able to fail (0056 A36; 22
+# §4.2). `silent`: read as the owner, in every group that reads what the battery hides, the
+# probe still finds nothing, so the route carries no such text for anyone, or the probe asks for
+# the wrong thing. `unread`: the audit has no read of the owner's to judge it by (a write's
+# answer, a session of the section's own). `{kind} {section}: {title}`, `*` for a reader's name
+# and `N` for the run's own number in a name.
+# `AUDIT=1 tools/acl_check.sh` fails when a probe is silent or unread and not here, and when an
+# entry here is neither any more. A new entry says why after two spaces and a `#`, or CI fails
+# (tools/known_list.py); one without a reason was here when the list was made, on 2027-01-01.
+# Rewritten by: AUDIT=write tools/acl_check.sh
+"""
 
 
 def anyone(title):
@@ -206,7 +225,7 @@ def absent(title, r, needles):
     hits = [n for n in needles if n in t]
     if ARGS.audit:
         caller = sys._getframe(1)  # noqa: SLF001
-        key = (caller.f_lineno, anyone(title))
+        key = (caller.f_lineno, anyone(title), SECTION[0])
         swapped, SEEN[0] = SWAPS[0] > SEEN[0], SWAPS[0]
         if not swapped:
             UNSWAPPED.add(key)
@@ -2714,13 +2733,23 @@ def jobs(x):
         answer says which it is of, and unless all are of the waiting job none is counted
         and False is returned."""
         st, own = submitter.rest("GET", f"/jobs/{job}")
+        listings = [(title, submitter.rest("GET", path)) for title, path in
+                    (("nor the listing for anon", "/jobs"), ("nor the queued listing for anon", "/jobs?status=queued"))]
         readings = list(form_of(job, readers))
         states = [own.get("status") if isinstance(own, dict) else None, *(s for _, _, s, _ in readings)]
         if any(s is not None and s not in ("queued", "running") for s in states):
             return False
+        if not any(r.get("id") == job for r in listings[1][1][1].get("jobs", [])):
+            return False
         for title, public, _, detail in readings:
             must(f"{what}: {title}", {} if public else {"error": detail})
-        must("the submitter reads its queued job's parameters", (st, own), f"Casefile{stamp}")
+        if must("the submitter reads its queued job's parameters", (st, own), f"Casefile{stamp}"):
+            proven(f"{what}: the job names nothing restricted for anon")
+        # The probes that follow may come after the runner has taken the job, when no answer
+        # carries its parameters any more; that these did is seen here.
+        for title, listing in listings:
+            if contains(listing, f"Casefile{stamp}"):
+                proven(f"{what}: {title}")
         return True
 
     # A queued export of restricted pages, by one who may read them.
@@ -3041,7 +3070,7 @@ def hidden_names(x):
     must("Mallory mentions Carol on her own talk page", (st, r))
     note, note_title = r.get("thread"), r.get("title")
     must("Carol is notified", c.api(action="query", meta="notifications", notprop="list", notlimit=50), "Note 6060")
-    # A revision of hers, for the probe that reads a revision's author.
+    # A revision of hers, for the probes that read a revision's author and her contributions.
     must("Mallory edits a page", x.mallory.edit("Project:Byline", "signed work"))
     must("owner joins suppress", a.userrights(user="Alice", add="suppress"))
     must("owner hides Mallory", a.post(action="block", user="Mallory", hidename=1, token=a.token()))
@@ -3068,13 +3097,13 @@ def hidden_names(x):
         ("site contributions", lambda c: c.raw("/wiki/Special:Contributions/Mallory")),
     ]:
         for who in (anon, c):
-            absent(f"hidden user's edits via {name} as {who.name}", probe(who), ["Scratchpad"])
+            absent(f"hidden user's edits via {name} as {who.name}", probe(who), ["Byline"])
     must("suppress still sees the name",
-         a.api(action="query", list="usercontribs", ucuser="Mallory", ucprop="title"), "Scratchpad")
+         a.api(action="query", list="usercontribs", ucuser="Mallory", ucprop="title"), "Byline")
     must("owner unblocks, which unhides", a.post(action="unblock", user="Mallory", token=a.token()))
     must("owner leaves suppress", a.userrights(user="Alice", remove="suppress"))
     must("the name is back for everyone",
-         anon.api(action="query", list="usercontribs", ucuser="Mallory", ucprop="title"), "Scratchpad")
+         anon.api(action="query", list="usercontribs", ucuser="Mallory", ucprop="title"), "Byline")
     must("and may be acted on by name", a.userrights(user="Mallory", add="peek"))
     must("owner removes Mallory from peek", a.userrights(user="Mallory", remove="peek"))
 
@@ -3779,9 +3808,13 @@ def othersites(x):
 
 def private(x):
     a, anon = x.alice, x.anon
+    # Other sections write this page too: its text is what two of the probes below look for.
+    must("owner writes the public page again", a.edit("Project:Open", "Public text"))
     must("owner makes the tenant private",
          a.rest("PUT", "/acl/tenant/librarybase", {"restrictions": {"read": {"group": "user"}}, "token": a.token()}))
     needles = ["Plain Item", "Public text", "Project:Open", "swordfish", "Hush"]
+    # A listing names the page by the site's own name for the namespace, as `LISTING` says.
+    listings = ("recentchanges", "site recentchanges", "REST activity")
     for name, probe in [
         ("siteinfo", lambda c: c.api(action="query", meta="siteinfo", siprop="general|namespaces|statistics|usergroups|triplespace")),
         ("wbgetentities", lambda c: c.api(action="wbgetentities", ids=x.plain)),
@@ -3802,7 +3835,7 @@ def private(x):
         ("parse", lambda c: c.api(action="parse", page="Project:Open", prop="text")),
         ("well-known", lambda c: c.raw("/.well-known/apibase")),
     ]:
-        absent(f"private tenant via {name}", probe(anon), needles)
+        absent(f"private tenant via {name}", probe(anon), [*needles, ":Open"] if name in listings else needles)
     must("a user reads the private tenant",
          x.carol.api(action="wbgetentities", ids=x.plain), "Plain Item")
     must("owner makes the tenant public", a.rest("DELETE", "/acl/tenant/librarybase", {"token": a.token()}))
@@ -4026,6 +4059,37 @@ SECTIONS = [
 ]
 
 
+def audited(blind, unread, wanted):
+    """Holds what the audit could not show able to fail to the list of `--known`, for the
+    sections that ran: the exit status."""
+    crashed = [t for t, _ in FINDINGS if t.startswith("CRASH: ")]
+    for title in crashed:
+        print(f"!! {title}: its probes were not all read")
+    if not ARGS.known:
+        return 1 if crashed else 0
+    # A name the run made carries the run's number (`Noor18330`).
+    now = {f"{kind} {section}: " + re.sub(r"(?<=[A-Za-z])\d+", "N", title)
+           for kind, keys in (("silent", blind), ("unread", unread)) for _, title, section in keys}
+    listed = set(known_list.read(ARGS.known))
+    here = {e for e in listed if e.split(" ", 1)[1].split(":", 1)[0] in wanted}
+    if ARGS.write_known and not crashed:
+        known_list.write(ARGS.known, SILENT_HEAD, (listed - here) | now)
+        print(f"\n== wrote {ARGS.known}")
+        return 0
+    new, gone = sorted(now - here), sorted(here - now)
+    print(f"\n== {ARGS.known}: {len(now & here)} as listed, {len(new)} not listed, {len(gone)} listed and no longer so")
+    for e in new:
+        print(f"!! not shown able to fail: {e}")
+    if new:
+        print("   Have the section see its route carry the needles (`carried`, `shown`, `proven`), or aim the\n"
+              "   probe at one that does; else list it, with the reason after it (`entry  # reason`).")
+    for e in gone:
+        print(f"!! stale: {e}")
+    if gone:
+        print("   Each now finds its needles, is read, or is no longer made: remove it from the list.")
+    return 1 if new or gone or crashed else 0
+
+
 def main():
     global ARGS  # noqa: PLW0603
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -4048,6 +4112,9 @@ def main():
                         "who may read everything, and each `absent` probe that still finds none of its "
                         "needles is listed, since it could not have caught a leak. Writes stay each "
                         "client's own, so the battery's other checks mean nothing in this mode")
+    p.add_argument("--known", help="with --audit, the list of probes known to be silent or unread "
+                                   "(tools/probe_silent.txt): exit 1 when what the audit finds differs from it")
+    p.add_argument("--write-known", action="store_true", help="with --known, rewrite the list instead, reasons kept")
     ARGS = p.parse_args()
     if ARGS.list:
         print("\n".join(n for n, _ in SECTIONS))
@@ -4067,6 +4134,7 @@ def main():
         if name not in wanted:
             continue
         print(f"\n== {name}")
+        SECTION[0] = name
         try:
             section(cast)
         except Exception as e:  # noqa: BLE001 — a section that crashes is a finding too
@@ -4080,11 +4148,11 @@ def main():
         unread = sorted(UNSWAPPED - set(AUDITED))
         print(f"\n== audit: {len(AUDITED)} leak probes read as the owner, {len(blind)} never found their needles; "
               f"{len(unread)} more the audit could not read for")
-        for line, title in blind:
+        for line, title, _ in blind:
             print(f"- line {line}: {title}")
-        for line, title in unread:
+        for line, title, _ in unread:
             print(f"~ line {line}: {title}")
-        return 0
+        return audited(blind, unread, wanted)
     if WAITS[0]:
         print(f"\n-- waited out the read rate limit {WAITS[0]} times")
     if OWED:

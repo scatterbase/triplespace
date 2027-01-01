@@ -2,7 +2,7 @@
 
 - **Status:** Accepted with proposed amendment (A2)
 - **Date:** 2026-11-09
-- **Updated:** 2026-12-06 (A2)
+- **Updated:** 2027-01-01 (A3)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0099](0099-status-from-the-code.md)
 
@@ -73,3 +73,12 @@ Replaced text: 22 §4.9; 24 §11.
 - **Source:** Direct: James, 2026-12-06, asking for a ratchet on the probe report after an audit found catalogue entries no CI run exercised. The baseline file, the job that reads both probe files, and failing on a baseline entry that is observed, Claude, while building it, 2026-12-06; confirmed by James, 2026-12-06
 - **Change:** extends §1
 - **Summary:** "Not observed" was only reported, so a new route or module no client check, permission probe or end-to-end test reached went unnoticed. `tools/probe_baseline.txt` lists every catalogue entry neither probed job exercises; CI's *Catalogues exercised* job reads both jobs' probe files with `tools/probe_report.py --ratchet` and fails on a listed entry that is neither observed nor in the baseline, and on a baseline entry that is observed or no longer listed. `--write-baseline` rewrites the file. Chapter text: 22 §4.9; 24 §11.
+
+### A3. An entry added to the baseline gives its reason
+
+- **Date:** 2027-01-01
+- **Source:** Direct: James, 2027-01-01, chose that CI fails on an entry added to the baseline with no reason (SCA-683). The form of the reason, the comparison with the branch the change goes into, leaving the entries already there without one, and holding the audit's list (0056 A36) to the same rule, Claude, while building it, 2027-01-01; unconfirmed
+- **Change:** extends A2
+- **Summary:** A2 left a new baseline entry to a reviewer's eye, and the file said nothing of why an entry is there. An entry may now carry a reason (`{kind} {name}  # reason`), and `tools/known_list.py`, in CI's *Catalogues exercised* job, fails on one the base branch's file has not and that gives none. `--write-baseline` keeps the reasons. The 516 entries already there stay as they are. Chapter text: 22 §4.9; 24 §11.
+
+Replaced text: 22 §4.9; 24 §11.

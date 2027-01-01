@@ -413,6 +413,11 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   section's anonymous reads fell in the same minute as the `cache` section's.
   A probe of a route proves nothing unless the route carried the text before it was hidden: the
   `hidden-text` section checks that first.
+  CI audits every leak probe so (`AUDIT=1 tools/acl_check.sh`, about four minutes) and fails on one
+  that finds nothing as the owner and is not in `tools/probe_silent.txt` (22 §4.2). The list is of
+  the whole battery: run with `SECTIONS`, a section that reads what another wrote may differ from it.
+  A section whose probe is answered differently as time passes (a job still waiting, then done)
+  says itself that the route carried the text (`proven`), or the audit's result changes from run to run.
   A probe of something decided and not built goes in as `owed(reason, …)`, not `absent`: it is
   printed with `..`, is no finding while it leaks, and becomes one (`STALE`) when it stops, which
   is the day to make it an `absent` probe. Do not leave such a probe out or comment it out.

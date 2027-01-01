@@ -3,6 +3,7 @@
 # a probe file's lines. tools/probe_report.py --ratchet fails when a listed entry is neither
 # observed nor here, and when an entry here is observed or no longer listed. An entry here is
 # not necessarily unbuilt or untested: the Rust tests run in process and write no probe.
+# A new entry says why after two spaces and a `#`, or CI fails (0107 A3; tools/known_list.py).
 # Rewritten by: tools/probe_report.py --write-baseline tools/probe_baseline.txt PROBE_FILE...
 log-event abusefilter/create
 log-event abusefilter/hit
