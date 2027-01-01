@@ -89,7 +89,7 @@ fn wrote(record: &Record, adoptions: &BTreeMap<u64, Option<Floors>>) -> Wrote {
     }
 }
 
-/// The tenant's adoptions, the running one last once it has begun.
+/// The tenant's adoptions that had begun when they were read, a running one among them.
 #[derive(Debug, Default)]
 pub(crate) struct Adoptions {
     jobs: BTreeMap<u64, Option<Floors>>,
@@ -129,8 +129,8 @@ impl Adoptions {
         adoptions
     }
 
-    /// One more began, at the time of its start record: of the running job, from here on.
-    pub(crate) fn begun(&mut self, job_id: u64, started: u64, floors: Option<Floors>) {
+    /// One more began, at the time of its start record.
+    fn begun(&mut self, job_id: u64, started: u64, floors: Option<Floors>) {
         let set = floors.clone().unwrap_or_default();
         let mut force = self
             .raised

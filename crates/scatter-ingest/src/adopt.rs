@@ -376,7 +376,7 @@ pub async fn run_adoption_then<S: IngestStore>(
     adoption.ids.sort();
     let adoption = adoption;
     // Each round but the last follows an adoption that began while this one waited.
-    let (mut cx, mut adoptions, drawn) = loop {
+    let (mut cx, drawn) = loop {
         let mut cx = store.begin().await?;
         let local = store
             .partition(&mut cx, tenant, "local")
@@ -401,7 +401,7 @@ pub async fn run_adoption_then<S: IngestStore>(
         )
         .await?
         {
-            break (cx, adoptions, drawn);
+            break (cx, drawn);
         }
         store.rollback(cx).await?;
     };
@@ -440,9 +440,7 @@ pub async fn run_adoption_then<S: IngestStore>(
     set_floors(store, &mut cx, tenant, &adoption.floors).await?;
     // With the start, under the lock their names were compared under (0035 §5).
     let accounts = write_accounts(store, pipeline, &mut cx, tenant, actors, &adoption).await?;
-    let started = store.time(&mut cx, now).await?;
     store.commit(cx).await?;
-    adoptions.begun(job.id, started, Some(adoption.floors.clone()));
 
     let job_attestation = job.record_attestation();
     let mut counts = Counts::default();
@@ -474,6 +472,9 @@ pub async fn run_adoption_then<S: IngestStore>(
         // An erasure may have come between two units, and waits for this one from here
         // on (0035 A17): what stands is read again under the locks.
         unit.lock(store, &mut cx).await?;
+        // So may another adoption have begun, whose records are the source's and no change
+        // made here. Its start was committed before the first of them (0035 A22).
+        let adoptions = Adoptions::of(store.adoptions(&mut cx, tenant).await?);
         progress.queued.clear();
         let wanted = taken
             .iter()
