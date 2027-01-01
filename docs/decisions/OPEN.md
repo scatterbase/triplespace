@@ -62,6 +62,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A106](0012-api-requirements.md#a106-wblinktitles-is-served) | 2026-12-31 | `wblinktitles` is served |
 | [0012 A107](0012-api-requirements.md#a107-wbparsevalue-and-wbformatvalue-are-served) | 2026-12-31 | `wbparsevalue` and `wbformatvalue` are served |
 | [0012 A110](0012-api-requirements.md#a110-what-building-errorformat-settled) | 2026-12-31 | What building `errorformat` settled |
+| [0012 A111](0012-api-requirements.md#a111-what-building-requests-from-other-sites-settled) | 2026-12-31 | What building requests from other sites settled |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |

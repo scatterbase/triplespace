@@ -56,6 +56,12 @@ pub async fn login(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if !ctx.params.posted {
         return Err(ApiError::must_be_posted("login"));
     }
+    if ctx.params.from_anyone() {
+        return Ok(ApiResponse::ok(json!({"login": {
+            "result": "Aborted",
+            "reason": "Cannot log in when the same-origin policy is not applied.",
+        }})));
+    }
     let name = ctx.params.required("lgname")?.to_string();
     let password = ctx.params.get("lgpassword").unwrap_or_default().to_string();
     if let Some(problem) = token_problem(ctx, "lgtoken") {
@@ -109,7 +115,9 @@ pub async fn clientlogin(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if let Some(problem) = token_problem(ctx, "logintoken") {
         if problem == "NeedToken" && !ctx.params.flag("logintoken") {
             // MediaWiki's first step: no token yet.
-            let _ = need_token(ctx).await?;
+            if !ctx.params.from_anyone() {
+                let _ = need_token(ctx).await?;
+            }
             return Err(ApiError::missing_param("logintoken"));
         }
         return Err(ApiError::says("badtoken", "ts-apierror-badlogintoken", &[]));

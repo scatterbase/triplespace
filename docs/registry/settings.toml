@@ -84,6 +84,19 @@ id = "exchange"      # export, dumps, federation, updates, ingest, integrity, fe
 id = "instance"      # instance-only settings
 
 [[setting]]
+key = "api.cors_origins"
+scope = "instance"
+bound = "instance"
+group = "instance"
+type = "string-list"
+values = "origins, each as a browser names it: `https://tools.example.org`, with a port only where it is not the scheme's own; `http` only for `localhost`"
+default = []
+default_text = "empty"
+right = "owner"
+meaning = "The sites whose pages may send logged-in requests to the Action API of every wiki on the farm ([18](18-api.md) §1.7). A listed site can act as any reader who visits it while logged in. Anonymous requests (`origin=*`) need no entry"
+source = "[0012](../decisions/0012-api-requirements.md) §4, A109, A111"
+
+[[setting]]
 key = "account.approval"
 scope = "tenant"
 bound = "tenant"

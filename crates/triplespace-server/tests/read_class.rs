@@ -364,6 +364,11 @@ async fn a_page_costs_one_session_lookup_and_one_count() {
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(r.headers["mediawiki-api-error"], "ratelimited");
     assert!(r.body.contains("\"code\":\"ratelimited\""), "{}", r.body);
+    // 18 §1.7: a page of another site can read that it was refused, and when to try again.
+    let any = format!("{path}&origin=*");
+    let r = send(&site, "GET", &any, None, None, &[]).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(r.headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
     // Another address has its own count.
     let mut req = Request::get(path)
         .header(header::HOST, HOST)

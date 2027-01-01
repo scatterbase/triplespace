@@ -30,7 +30,8 @@ Two halves, both run by default:
   in its public form, the wiki's own interface messages, `list=protectedsets`,
   `/.well-known/tlog`, a record with no activity row (a load's, and one whose projection
   has not run), notifications delivered before a set's or a namespace's restriction, and
-  `read` ACLs on a statement and a property.
+  `read` ACLs on a statement and a property; and pages of other sites in a reader's browser,
+  listed by the farm and not.
 - **positive** — what legitimate actors should be able to do, but can't: the owner's setup,
   a group member's full rights on a confidential page, entity and set, delegated and scoped
   administration, bureaucrat and sysop work, notifications, the owner with `suppress`, a
@@ -3718,6 +3719,58 @@ def cache(x):
     shown("on the tenant, public again", page_routes[:2] + item_routes[:2])
 
 
+def othersites(x):
+    """Pages of other sites in a reader's browser (18 §1.7): what each may read as the reader,
+    before and after the farm lists one of them."""
+    a, c = x.alice, x.carol
+    tool, evil = "https://tools.librarybase.example", "https://evil.example"
+
+    def ask(who, site, origin, method="GET", more=None, **params):
+        params = {"action": "query", "meta": "userinfo", "format": "json", "formatversion": "2", **params}
+        headers = {"Origin": site, **(more or {})}
+        return who.s.request(method, f"{ARGS.api}/w/api.php", params={**params, "origin": origin}, headers=headers)
+
+    def readable(r, site):
+        """Whether a browser hands the page an answer to a request sent with the cookie."""
+        return (r.headers.get("access-control-allow-origin") == site
+                and r.headers.get("access-control-allow-credentials") == "true")
+
+    def check(title, good, r):
+        if good:
+            ok(title)
+        else:
+            finding(f"CROSS-SITE: {title}", f"{r.status_code} {dict(r.headers)} {r.text[:300]}")
+
+    def listing(who, sites):
+        return who.rest("PATCH", "/settings?scope=instance",
+                        {"set": {"api.cors_origins": sites}, "token": who.token()})
+
+    check("a wiki lists no site from the start", not readable(ask(c, tool, tool), tool), ask(c, tool, tool))
+    r = ask(c, evil, "*")
+    check("any site's request is nobody's", "Carol" not in r.text and "set-cookie" not in r.headers, r)
+    r = ask(c, evil, "*", meta="tokens")
+    check("any site gets no token", "csrftoken" not in r.text, r)
+    absent("the confidential page to any site, with a member's cookie",
+           ask(c, evil, "*", action="parse", page="Project:Secret", prop="wikitext").text, ["swordfish"])
+    deny("a bureaucrat lists a site", listing(c, [evil]))
+    deny("the owner lists every site", listing(a, ["*"]))
+    must("the owner lists a site", listing(a, [tool]))
+    r = ask(c, tool, tool)
+    check("a listed site reads as the reader", readable(r, tool) and "Carol" in r.text, r)
+    r = ask(c, tool, tool, "OPTIONS", {"Access-Control-Request-Method": "POST",
+                                       "Access-Control-Request-Headers": "content-type"})
+    check("a listed site's preflight is allowed", readable(r, tool), r)
+    for title, site, origin in [("its own name", evil, evil), ("the listed site's name", evil, tool),
+                                ("a longer name", tool + ".evil.example", tool + ".evil.example"),
+                                ("the listed host over http", "http" + tool[5:], "http" + tool[5:]),
+                                ("no name", "null", "null")]:
+        r = ask(c, site, origin, meta="tokens")
+        check(f"another site by {title}", "access-control-allow-origin" not in r.headers, r)
+    must("the owner lists no site", listing(a, []))
+    r = ask(c, tool, tool)
+    check("a site off the list reads nothing", not readable(r, tool), r)
+
+
 def private(x):
     a, anon = x.alice, x.anon
     must("owner makes the tenant private",
@@ -3961,6 +4014,7 @@ SECTIONS = [
     ("messages", messages), ("protectedsets", protectedsets), ("tlog", tlog), ("lag", lag), ("inbox", inbox),
     ("statements", statements),
     ("cache", cache),
+    ("othersites", othersites),
     ("private", private),
     ("positive", positive),
 ]

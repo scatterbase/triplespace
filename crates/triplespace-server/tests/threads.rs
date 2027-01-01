@@ -1043,8 +1043,9 @@ async fn an_imported_post_shows_at_its_original_time() {
         .api("action=query&list=recentchanges&rcprop=ids|timestamp|title&rclimit=50")
         .await;
     assert_eq!(stamp(&rc, "recentchanges", w.revid), "2019-04-12T09:30:00Z");
+    // Its own time, whatever year this runs in.
     assert!(
-        stamp(&rc, "recentchanges", reply).starts_with("2026-"),
+        stamp(&rc, "recentchanges", reply).as_str() > "2026-",
         "{rc}"
     );
     // Newest first: the reply is above the imported post.

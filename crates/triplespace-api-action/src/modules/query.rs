@@ -294,6 +294,10 @@ async fn tokens(
     query: &mut Map<String, Value>,
     response: &mut ApiResponse,
 ) -> Result<(), ApiError> {
+    if ctx.params.from_anyone() {
+        response.warn("tokens", ApiError::warning("apiwarn-tokens-origin", &[]));
+        return Ok(());
+    }
     let mut types = ctx.params.list("type");
     if types.is_empty() {
         types.push("csrf".into());
@@ -2169,6 +2173,7 @@ pub fn paraminfo_modules(requested: &[String]) -> Vec<Value> {
                         Value::Object(errorformat),
                         Value::Object(errorlang),
                         Value::Object(parameter(6, "errorsuselocal", json!("boolean"))),
+                        Value::Object(parameter(7, "origin", json!("string"))),
                     ],
                 )
             }

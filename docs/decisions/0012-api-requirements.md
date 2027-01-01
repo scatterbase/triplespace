@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-31 (A110)
+- **Updated:** 2026-12-31 (A111)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -959,3 +959,12 @@ Replaced text: none.
 - **Summary:** An error's `module` is the module's own path for what is checked for every module, and `main` for what Wikibase itself finds wrong, which is how Wikidata answers. An answer in the wiki's own words (`errorsuselocal`) is private in every cache. The markup of an Interface page is escaped in `html` and not parsed, since the API has no parser of messages; the texts the build ships have none. The rate limiter's `429` stays in `bc`, since it is given before the request's body is read. A key that is MediaWiki's or Wikibase's keeps Triplespace's own English where that says more, such as why a statement ID is none; the texts of `invalid-snak`, `invalid-claim`, `invalid-json` and `not-recognized` now open with what they are about, so that a translation has something to translate. Every warning has a key, and its code is the key without its prefix, or `deprecation`, as in MediaWiki. What `wbparsevalue` with `validate` finds against a value has no key yet. Chapter text: 18 §2.6.
 
 Replaced text: 18 §2.6, which said that every Wikibase error is `main`'s, that `html` is parsed, and that Wikibase's `messages` are in `data`.
+
+### A111. What building requests from other sites settled
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building requests from other sites (SCA-271), 2026-12-31; unconfirmed
+- **Change:** extends §4
+- **Summary:** The farm's list is the instance setting `api.cors_origins`, and only an owner writes it: A109 gives it to the operator, and `ts-config` at the farm base is held by the bureaucrats of the farm's primary wiki too. An entry is one exact origin over `https`, or on the reader's own machine, where MediaWiki's setting takes patterns: a pattern trusts hosts nobody has looked at. The session cookie stays `SameSite=Lax`, so the cookie makes a request logged in only from another host of the wiki's own site, and a listed site elsewhere sends a key in `Authorization`; `SameSite=None` would take a defence from every reader of the farm, for a cookie that Safari and Firefox would still keep back. `origin=*` drops an `Authorization` as it does a cookie, gives no token and opens no session, and counts against the address's rate limit. `origin` is read from the URL; in a body it still makes a request anonymous, but the answer has no headers for it. The rest is as MediaWiki answers: the headers, the `403` where `origin` is not the `Origin` header, and an unlisted site's request served without them. Chapter text: 18 §1.7.
+
+Replaced text: none.

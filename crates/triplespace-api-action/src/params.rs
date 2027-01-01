@@ -17,9 +17,23 @@ pub struct Params {
     /// The files a `multipart/form-data` body carried, by field name (`xml` for
     /// `action=import`).
     files: BTreeMap<String, Vec<u8>>,
+    /// Whether the URL or the body says `origin=*`, whatever the other says.
+    from_anyone: bool,
+}
+
+/// Whether a parameter is `origin=*`.
+fn says_anyone(name: &str, value: &str) -> bool {
+    name == "origin" && value == "*"
 }
 
 impl Params {
+    /// Whether the request is one any site may send (`origin=*`; 18 §1.7), which has no
+    /// account.
+    #[must_use]
+    pub fn from_anyone(&self) -> bool {
+        self.from_anyone
+    }
+
     /// From a query string and an optional `application/x-www-form-urlencoded` body.
     #[must_use]
     pub fn parse(query: Option<&str>, body: Option<&str>, posted: bool) -> Self {
@@ -29,12 +43,14 @@ impl Params {
         };
         if let Some(q) = query {
             for (k, v) in url::form_urlencoded::parse(q.as_bytes()) {
+                p.from_anyone |= says_anyone(&k, &v);
                 p.map.insert(k.into_owned(), v.into_owned());
             }
         }
         if let Some(b) = body {
             for (k, v) in url::form_urlencoded::parse(b.as_bytes()) {
                 p.in_body.insert(k.to_string());
+                p.from_anyone |= says_anyone(&k, &v);
                 p.map.insert(k.into_owned(), v.into_owned());
             }
         }
@@ -49,6 +65,7 @@ impl Params {
         }
         if let Some(t) = text {
             self.in_body.insert(name.to_string());
+            self.from_anyone |= says_anyone(name, &t);
             self.map.insert(name.to_string(), t);
         }
     }

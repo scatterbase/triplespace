@@ -227,6 +227,31 @@ pub fn check_site_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks a list of origins whose pages may send logged-in requests (18 §1.7): each exactly
+/// as a browser names it in `Origin`, with no pattern, and over `https`, since whoever can
+/// change a page sent in the clear could act as its readers here. `http` is for a page on
+/// the reader's own machine.
+pub fn check_origins(list: &Value) -> Result<(), String> {
+    for o in list.as_array().into_iter().flatten() {
+        let o = o.as_str().unwrap_or_default();
+        let url = url::Url::parse(o).map_err(|_| format!("`{o}` is not an origin"))?;
+        if url.origin().ascii_serialization() != o {
+            return Err(format!(
+                "`{o}` is not an origin: write the scheme, the host and any port alone, as in \
+                 `https://tools.example.org`"
+            ));
+        }
+        let own_machine = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+        if url.scheme() != "https" && !(url.scheme() == "http" && own_machine) {
+            return Err(format!("`{o}` is not an https origin"));
+        }
+        if url.host_str().is_some_and(|h| h.contains('*')) {
+            return Err(format!("`{o}` is a pattern: name each origin"));
+        }
+    }
+    Ok(())
+}
+
 struct Planner<'a, R: Rights + ?Sized> {
     snap: &'a Snapshot,
     rights: &'a R,
@@ -310,6 +335,12 @@ impl<R: Rights + ?Sized> Planner<'_, R> {
         if def.key == "site.name"
             && let Some(name) = v.as_str()
             && let Err(e) = check_site_name(name)
+        {
+            self.refuse("ts-invalid-setting", &def.key, e);
+            return false;
+        }
+        if def.key == "api.cors_origins"
+            && let Err(e) = check_origins(v)
         {
             self.refuse("ts-invalid-setting", &def.key, e);
             return false;
@@ -1049,6 +1080,39 @@ mod tests {
             codes(&plan(&s, Target::Tenant, &widen, &all)),
             vec!["ts-instance-policy"]
         );
+    }
+
+    // 18 §1.7; 0012 A111: the farm's list is an owner's to write, and holds exact origins.
+    #[test]
+    fn origins() {
+        let s = Snapshot::default();
+        let list = |v: Value| Patch {
+            set: BTreeMap::from([("api.cors_origins".into(), v)]),
+            ..Patch::default()
+        };
+        let good = list(json!([
+            "https://a.example",
+            "https://b.example:8443",
+            "http://127.0.0.1:5173"
+        ]));
+        assert!(plan(&s, Target::Instance, &good, &all).is_ok());
+        assert_eq!(
+            codes(&plan(&s, Target::Instance, &good, &config_only)),
+            vec!["permissiondenied"]
+        );
+        for bad in [
+            "http://a.example",
+            "https://a.example/",
+            "https://*.example",
+            "*",
+            "",
+        ] {
+            assert_eq!(
+                codes(&plan(&s, Target::Instance, &list(json!([bad])), &all)),
+                vec!["ts-invalid-setting"],
+                "{bad}"
+            );
+        }
     }
 
     #[test]

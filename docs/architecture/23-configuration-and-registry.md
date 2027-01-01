@@ -358,6 +358,7 @@ These are `site` records in the instance `config`, written with `ts-config` at t
 <!-- settings.py: instance -->
 | Setting | Values | Default | Meaning | Source |
 |---|---|---|---|---|
+| `api.cors_origins` | origins, each as a browser names it: `https://tools.example.org`, with a port only where it is not the scheme's own; `http` only for `localhost` | empty | The sites whose pages may send logged-in requests to the Action API of every wiki on the farm ([18](18-api.md) §1.7). A listed site can act as any reader who visits it while logged in. Anonymous requests (`origin=*`) need no entry | [0012](../decisions/0012-api-requirements.md) §4, A109, A111 |
 | `email.max_addresses` | 1 to 100 | 3 | How many email addresses one login may hold, counting unverified ones; past it, adding one answers `ts-email-limit` ([07](07-actors-and-accounts.md) §2.9) | [0100](../decisions/0100-email-addresses-and-verification-codes.md) §10 |
 | `email.required` | off, on | off | Whether creating a login requires a verified email address, entered by code before the login is made, and forbids removing a login's last one (`ts-email-required`); logins `triplespace-cli` creates are exempt ([07](07-actors-and-accounts.md) §2.9) | [0100](../decisions/0100-email-addresses-and-verification-codes.md) §10 |
 | `files.reclaim_after` | duration, or `never` | 365 days | After how long unreadable to `universe` a file version is erased; a tenant may set a shorter period, never a longer one | [0039](../decisions/0039-files-and-media.md) §9 |
