@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2027-01-01 (A23)
+- **Updated:** 2027-01-01 (A24)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0022](0022-federation.md), [Wikibase contract](../api/wikibase-compat.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -282,3 +282,10 @@ Replaced text: 18 §3.2; 03 §4.3.
 - **Summary:** The union of badges, which §4 decided and A11 left unbuilt, is taken over the graphs whose link is to the page shown, and not over every graph with a link to the host: "featured article" is said of one page, and a wiki that links another page of the host would claim it of that one. The choices made with it follow. (1) The local graph is given only the badges no other graph gives the page, so that a badge the upstream takes off goes here too; stored whole, each edit of a badge would have kept the mirror's for good. (2) Badges asked for that leave out a mirror's are refused by `wbsetsitelink` and `PUT`, as removing its link is (A13), since the badge would be shown all the same. `wbeditentity` leaves it and says nothing, as it does for the link: a client sends back the whole entity it read, and one read before a sync must not fail. (3) `PUT` with badges left out is taken as none of the wiki's own, where A22 had it as none, so that such a request can be met on a mirrored page and sent twice. (4) A wiki that adds a badge to a mirrored link has a link of its own from then on, which does not follow the mirror's to another page; a badge held apart from its link would need a form of `add` that the change-set format lacks. (5) Badges are compared by cluster when an entity is composed, and a badge whose item joins a cluster later queues nothing, so that two badges that became one may both be shown until the entity is next composed. An installation that already holds entities needs `triplespace rebuild` for links of two graphs to one page. Still not built of §4: the form of `override` that suppresses a mirrored link or badge. Chapter text: 06 §4.5; 05 §1.5; 18 §3.5, §2.3 (`action-api.toml`).
 
 Replaced text: 18 §3.5; 06 §4.5.
+
+### A24. What `siteinfo` says of sitelinks
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building `siteinfo`'s `sitelinks` block for SCA-271, 2027-01-01; unconfirmed
+- **Change:** extends §7
+- **Summary:** `alias_count` counts every alias a sitelink can be named by on the wiki, those of `sites.toml` and the wiki's own, since a tool that reads it wants to know whether site IDs work here and not who added them; an alias passed over (A21) is not counted. The lists of hosts are not reported, as §7 has it, and neither is that the farm has one: a tool that gets `allow` may still be refused, with `ts-sitelink-denied`, which names the list. An outsider of a private wiki is given none of the block. `sitelinks.mode` and `sitelinks.schemes` are marked `reported` in `settings.toml`. Chapter text: 18 §2.2.

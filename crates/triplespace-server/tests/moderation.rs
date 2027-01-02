@@ -2700,6 +2700,7 @@ async fn a_private_tenant_is_absent_for_outsiders() {
         assert!(s["query"]["general"].get("generator").is_none(), "{s}");
         assert!(s["query"].get("namespaces").is_none(), "{s}");
         assert_eq!(s["query"]["triplespace"]["visibility"], "private", "{s}");
+        assert!(s["query"]["triplespace"].get("sitelinks").is_none(), "{s}");
         assert!(
             s["query"]["triplespace"].get("capabilities").is_none(),
             "{s}"
