@@ -56,7 +56,7 @@ What is built is the tenant's record and the readers that need it. The instance-
 
 ### 1.4 The role map in `siteinfo`
 
-*Sources: [0003](../decisions/0003-statement-ui.md) A22; [0003](../decisions/0003-statement-ui.md) A28.*
+*Sources: [0003](../decisions/0003-statement-ui.md) A22; [0003](../decisions/0003-statement-ui.md) A28; [0004](../decisions/0004-identity-clusters-and-equivalence.md) A31.*
 
 `meta=siteinfo&siprop=triplespace` reports the tenant's role map as `roles`: an object of role names, each with the list of property IDs that play it ([18](18-api.md) §2.2).
 
@@ -64,7 +64,7 @@ What is built is the tenant's record and the readers that need it. The instance-
 "roles": {"time-point": ["P12", "WDP585"], "time-start": ["WDP580"], "key-scheme": ["P17"]}
 ```
 
-- A role's list holds first the properties the tenant's `role` record binds (§1.3), in the record's order, whatever the role is for.
+- A role's list holds first the properties the tenant's `role` record binds (§1.3), in the record's order, whatever the role is for. One that a redirect of the tenant's retired is given as the property it stands for ([04](04-entities-and-identifiers.md) §4.10), for every reader of a role; `triplespace role show` prints the record as it is.
 - For each role of the statement UI (§1.1), and for `formatter-url` (§1.2), it then holds Wikidata's property in its mirrored form, once for each registry provider that copies Wikidata's properties, so `WDP585` plays `time-point` without anyone binding it. A tenant's binding adds to these; it does not replace them.
 - A role with no property is left out.
 

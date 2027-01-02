@@ -133,6 +133,19 @@ pub trait Partitions: PgClient {
         crate::identity::canonical_map(self, tenant, ids)
     }
 
+    /// The property each of `ids` stands for that is a local property a redirect retired
+    /// ([`crate::identity::retired_properties`]).
+    fn retired_properties(
+        &self,
+        tenant: &str,
+        ids: &[String],
+    ) -> impl Future<Output = Result<BTreeMap<String, String>, String>> + Send
+    where
+        Self: Sized,
+    {
+        crate::identity::retired_properties(self, tenant, ids)
+    }
+
     /// The other members of the cluster of each of `ids` an exact match may serve
     /// ([`crate::identity::exact_matches`]).
     fn exact_matches(

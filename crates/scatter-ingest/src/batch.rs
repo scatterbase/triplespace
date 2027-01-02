@@ -53,6 +53,14 @@ fn properties_of(op: &Operation, out: &mut BTreeSet<EntityId>) {
             out.insert(snak.property.clone());
         }
     }
+    // Two properties said to be one have one data type.
+    match op {
+        Operation::EquivalentProperty { ids, .. } => out.extend(ids.iter().cloned()),
+        Operation::Redirect { from, to, .. } if from.type_code() == Some('P') => {
+            out.extend([from.clone(), to.clone()]);
+        }
+        _ => {}
+    }
     if let Operation::Add {
         qualifiers,
         references,

@@ -83,10 +83,11 @@ pub async fn standing<C: PgClient>(
         .await
         .map_err(|e| sql(&e))?;
     let config: Option<serde_json::Value> = row.get(0);
+    let role = config
+        .map(|v| crate::roles::properties_of(&v))
+        .unwrap_or_default();
     Ok(Standing {
-        role: config
-            .map(|v| crate::roles::properties_of(&v))
-            .unwrap_or_default(),
+        role: crate::identity::standing_for(client, tenant, role).await?,
         has_rows: row.get(1),
     })
 }
@@ -137,7 +138,9 @@ pub async fn rules<C: Partitions>(
         };
         let property = &current.resolved.entity;
         types.insert(id.clone(), property.datatype.clone());
-        for other in declared_inverses(property, role) {
+        // A property a redirect retired is named as a value still, and is what it stands for.
+        let others = declared_inverses(property, role);
+        for other in crate::identity::standing_for(client, tenant, others).await? {
             pairs.push((id.clone(), other));
         }
     }
@@ -151,18 +154,12 @@ pub async fn rules<C: Partitions>(
     if out.is_empty() {
         return Ok(out);
     }
-    for p in crate::roles::bound(client, tenant, ROLE_INFERRED_FROM)
-        .await
-        .map_err(|e| sql(&e))?
-    {
+    for p in crate::roles::bound(client, tenant, ROLE_INFERRED_FROM).await? {
         if let Some(t) = datatype(client, order, tenant, &p, &mut types).await? {
             out.inferred_from.push((p, t));
         }
     }
-    for p in crate::roles::bound(client, tenant, ROLE_INFERRED_FROM_STATEMENT)
-        .await
-        .map_err(|e| sql(&e))?
-    {
+    for p in crate::roles::bound(client, tenant, ROLE_INFERRED_FROM_STATEMENT).await? {
         if let Some(t) = datatype(client, order, tenant, &p, &mut types).await?
             && matches!(t, DataType::String | DataType::ExternalId)
         {
@@ -897,9 +894,7 @@ pub async fn reconcile(order: &EntityProjection, cx: &PgCx, tenant: &str) -> Res
     if tenant.is_empty() {
         return Ok(0);
     }
-    let role = crate::roles::bound(cx, tenant, ROLE_INVERSE_PROPERTY)
-        .await
-        .map_err(|e| sql(&e))?;
+    let role = crate::roles::bound(cx, tenant, ROLE_INVERSE_PROPERTY).await?;
     let rules = rules(cx, order, tenant, &role).await?;
     let mut pairs = rules.pairs();
     pairs.retain(|(a, b)| indexable(&[a.as_str(), b.as_str()]));

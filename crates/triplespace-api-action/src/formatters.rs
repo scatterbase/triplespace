@@ -33,9 +33,7 @@ pub fn mirrored(pid: &str) -> impl Iterator<Item = String> + '_ {
 ///
 /// The database's.
 pub async fn playing<C: PgClient>(client: &C, tenant: &str) -> Result<Vec<EntityId>, String> {
-    let mut out = triplespace_projections::roles::bound(client, tenant, FORMATTER_URL)
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut out = triplespace_projections::roles::bound(client, tenant, FORMATTER_URL).await?;
     for id in mirrored(formatter::WIKIDATA) {
         if let Ok(id) = EntityId::parse(&id)
             && !out.contains(&id)

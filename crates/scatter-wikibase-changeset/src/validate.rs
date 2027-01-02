@@ -233,6 +233,18 @@ pub enum Problem {
     LinkTypes,
     /// A redirect to itself, across namespaces for items, or between providers.
     RedirectShape,
+    /// Two properties of different data types, in a link or a redirect between them
+    /// (0004 §6, §9).
+    PropertyTypes {
+        /// One property.
+        a: EntityId,
+        /// Its data type.
+        a_type: DataType,
+        /// The other.
+        b: EntityId,
+        /// Its data type.
+        b_type: DataType,
+    },
     /// A snak's `datatype` differs from the property's.
     Datatype {
         /// The property.
@@ -334,6 +346,9 @@ impl fmt::Display for Problem {
             Self::LinkNamespace => f.write_str("a link joins two namespaces, never two keyed entities"),
             Self::LinkTypes => f.write_str("the members' entity types do not fit the link"),
             Self::RedirectShape => f.write_str("a redirect stays within one namespace (properties may cross) and never points at itself"),
+            Self::PropertyTypes { a, a_type, b, b_type } => {
+                write!(f, "`{a}` is `{a_type}` and `{b}` is `{b_type}`: one property has one data type")
+            }
             Self::Datatype { property, expected, found } => {
                 write!(f, "`{property}` is `{expected}`, the snak says `{found}`")
             }
@@ -643,6 +658,21 @@ fn check_link(
     }
 }
 
+/// Two properties said to be one have one data type (04 §4.6, §4.10). One the type map does
+/// not know, which may not have come yet, is not judged.
+fn check_property_types(a: &EntityId, b: &EntityId, cx: &Context<'_>, out: &mut Vec<Problem>) {
+    if let (Some(a_type), Some(b_type)) = (cx.types.datatype(a), cx.types.datatype(b))
+        && a_type != b_type
+    {
+        out.push(Problem::PropertyTypes {
+            a: a.clone(),
+            a_type: a_type.clone(),
+            b: b.clone(),
+            b_type: b_type.clone(),
+        });
+    }
+}
+
 /// Keyed entities that are names, keywords and notations, never join a cluster: a `same-as`
 /// with one on either side is refused as a type mismatch (0009 §8). The keyed-type registry's
 /// `clusters` says which types those are (`TriplespaceId::joins_clusters`); this reads the
@@ -736,6 +766,9 @@ fn shape(op: &Operation, cx: &Context<'_>, out: &mut Vec<Problem>) {
         }
         Operation::EquivalentProperty { id, ids } => {
             check_link(id.as_ref(), ids, true, cx, out);
+            if let [a, b] = ids.as_slice() {
+                check_property_types(a, b, cx, out);
+            }
             if id.is_none() {
                 out.push(Problem::WireShape);
             }
@@ -773,6 +806,8 @@ fn shape_redirect(
                 || (property && from.form() == IdForm::Local && to.form() == IdForm::Foreign));
         if !ok {
             out.push(Problem::RedirectShape);
+        } else if property {
+            check_property_types(from, to, cx, out);
         }
     }
 }

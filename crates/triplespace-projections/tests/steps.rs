@@ -3646,6 +3646,200 @@ async fn a_merged_id_holds_nothing_and_stands_for_its_target() {
     }
 }
 
+/// What `id` is served as on the tenant: each property it has statements of, with their IDs,
+/// and then the properties of its qualifiers and references.
+async fn served_under(client: &Client, id: &str) -> Vec<String> {
+    let id = scatter_wikibase_model::id::EntityId::parse(id).unwrap();
+    let order = triplespace_projections::EntityProjection::default();
+    let c = triplespace_projections::read::current(client, &order, TENANT, &id)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut out = Vec::new();
+    for (property, group) in &c.resolved.entity.statements {
+        for s in group {
+            assert_eq!(s.mainsnak.property, *property);
+            let guid = s.id.as_ref().unwrap().as_str();
+            out.push(format!("{property} {}", &guid[guid.len() - 2..]));
+            out.extend(s.qualifiers.keys().map(|q| format!("{property} q {q}")));
+            let references = s.references.iter().flat_map(|r| r.snaks.keys());
+            out.extend(references.map(|r| format!("{property} r {r}")));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The rows that index statements by their property: identifiers, and references to one of
+/// the properties these tests redirect.
+async fn by_property(client: &Client) -> Vec<String> {
+    sorted(
+        client,
+        "SELECT 'id ' || entity_id || ' ' || property FROM view.identifier
+          WHERE tenant = 'librarybase' AND entity_id LIKE 'Q%'
+         UNION ALL SELECT 'ref ' || source_id || ' ' || target_id FROM view.entity_ref
+          WHERE tenant = 'librarybase' AND source_id LIKE 'Q%' AND target_id ~ '^(XD)?P'",
+    )
+    .await
+}
+
+// 04 §4.6, §4.10 (0004 §9, A31): statements made with a local property a redirect retired are
+// served under the property it stands for, in the log as they were written, and are found
+// under it once the worker has composed the entities that use it. Erasing the redirect brings
+// the property back.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_retired_propertys_statements_are_served_under_its_target() {
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let mut store = PgLog::new(seed(client).await);
+    let item = json!({"type": "item", "id": "XDQ10", "labels": {"en": label("en", "Registrar")},
+        "claims": {"XDP4": [string_statement("XDP4", "x", "XDQ10$00000000-0000-0000-0000-0000000000C4", "string")]}});
+    let put =
+        json!({"op": "put", "id": "XDQ10", "entity": item, "upstream": {"revid": 58}, "size": 120});
+    let record = draft(PAYLOAD_CHANGESET, "XDQ10", &put, Some(7), Some(101));
+    store.append(MIRROR, record).await.unwrap();
+    let link = json!({"op": "same-as", "id": "Q6", "ids": ["Q6", "XDQ10"]});
+    let record = draft(PAYLOAD_CHANGESET, "Q6", &link, None, Some(6));
+    store.append(LOCAL, record).await.unwrap();
+    let p = pipeline();
+    let worker = Worker::new().with_all(p.consumers()).unwrap();
+    for partition in ALL {
+        p.catch_up(&backend, &store, partition, 2).await.unwrap();
+    }
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    let mut client = store.into_inner();
+    let before = by_property(&client).await;
+    assert_eq!(before, ["id Q6 P2", "ref Q6 P2", "ref Q6 P4"]);
+    assert_eq!(p4_statements(&client).await.len(), 2);
+
+    let redirect = |from: &str, to: &str| {
+        let op = json!({"op": "redirect", "from": from, "to": to});
+        draft(PAYLOAD_CHANGESET, from, &op, None, Some(40))
+    };
+    // P2 by way of P7.
+    for (from, to) in [("P4", "XDP4"), ("P2", "P7"), ("P7", "XDP2")] {
+        client = append_local(client, &backend, &p, redirect(from, to)).await;
+    }
+    // At once, for a reader; and with its own property it fuses with the mirror's.
+    let q6 = &Q6_P2[Q6_P2.len() - 2..];
+    assert_eq!(p4_statements(&client).await.len(), 1);
+    let served = served_under(&client, "Q6").await;
+    assert!(served.contains(&format!("XDP2 {q6}")), "{served:?}");
+    assert!(served.iter().all(|s| s.starts_with("XDP")), "{served:?}");
+    assert_eq!(by_property(&client).await, before, "not composed again yet");
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    let moved = ["id Q6 XDP2", "ref Q6 XDP2", "ref Q6 XDP4"];
+    assert_eq!(by_property(&client).await, moved);
+
+    // Statements written with the retired property afterwards, one block of two entities:
+    // the log has what was written, qualifiers and references too.
+    let mut store = PgLog::new(client);
+    for (id, page) in [("Q20", 20), ("Q21", 21)] {
+        let mut s = string_statement(
+            "P2",
+            "10",
+            &format!("{id}$00000000-0000-0000-0000-000000000020"),
+            "external-id",
+        );
+        let snak = json!({"P4": [{"snaktype": "novalue", "property": "P4", "datatype": "string"}]});
+        s["qualifiers"] = snak.clone();
+        s["references"] = json!([{"snaks": snak}]);
+        let item = json!({"type": "item", "id": id, "labels": {}, "claims": {"P2": [s]}});
+        let create = json!({"op": "create", "id": id, "entity": item});
+        let record = draft(PAYLOAD_CHANGESET, id, &create, None, Some(page));
+        store.append(LOCAL, record).await.unwrap();
+    }
+    p.catch_up(&backend, &store, LOCAL, 2).await.unwrap();
+    let whole = ["XDP2 20", "XDP2 q XDP4", "XDP2 r XDP4"];
+    for id in ["Q20", "Q21"] {
+        assert_eq!(served_under(store.client(), id).await, whole, "{id}");
+    }
+    let bodies = "SELECT id || ' ' || resolved_kind FROM view.entity WHERE id IN ('Q20', 'Q21')";
+    assert_eq!(
+        sorted(store.client(), bodies).await,
+        ["Q20 materialized", "Q21 materialized"],
+        "what is served is not the record's own body"
+    );
+    let live = by_property(store.client()).await;
+    for id in ["Q20", "Q21"] {
+        for row in [format!("id {id} XDP2"), format!("ref {id} XDP4")] {
+            assert!(live.contains(&row), "{row}: {live:?}");
+        }
+    }
+    assert!(!live.iter().any(|r| r.contains(" P")), "{live:?}");
+
+    // A rebuild comes to the same.
+    p.rebuild(&backend, &store, &ALL, 3).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    assert_eq!(by_property(store.client()).await, live);
+    assert_eq!(served_under(store.client(), "Q20").await, whole);
+
+    // The redirect of P7 is erased: P2 stands for P7, and P7 for itself.
+    let at: i64 = store
+        .client()
+        .query_one(
+            "SELECT max(\"offset\") FROM log.record WHERE partition = $1 AND key = 'P7'",
+            &[&scatter_log_postgres::ids::partition_to_db(LOCAL)],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let at = u64::try_from(at).unwrap();
+    store
+        .erase_parts(LOCAL, at, &[scatter_log::body::CONTENT])
+        .await
+        .unwrap();
+    let mut cx = scatter_projection::Backend::begin(&backend).await.unwrap();
+    triplespace_projections::erasure::rederive(&mut cx, TENANT, LOCAL, &[at], at + 9)
+        .await
+        .unwrap();
+    scatter_projection::Backend::commit(&backend, cx)
+        .await
+        .unwrap();
+    assert_eq!(
+        served_under(store.client(), "Q20").await,
+        ["P7 20", "P7 q XDP4", "P7 r XDP4"]
+    );
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    let live = by_property(store.client()).await;
+    assert!(live.contains(&"id Q20 P7".to_string()), "{live:?}");
+    assert!(!live.iter().any(|r| r.ends_with("XDP2")), "{live:?}");
+    p.rebuild(&backend, &store, &ALL, 3).await.unwrap();
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    assert_eq!(by_property(store.client()).await, live);
+
+    // Redirects that lead back to a property leave it standing for itself.
+    let mut client = store.into_inner();
+    client = append_local(client, &backend, &p, redirect("P7", "P2")).await;
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    assert_eq!(
+        served_under(&client, "Q20").await,
+        ["P2 20", "P2 q XDP4", "P2 r XDP4"]
+    );
+    let live = by_property(&client).await;
+    assert!(live.contains(&"id Q20 P2".to_string()), "{live:?}");
+    assert!(!live.iter().any(|r| r.ends_with(" P7")), "{live:?}");
+
+    // A whole state of a retired property adopted brings it back, its statements with it.
+    let p4 = json!({"type": "property", "id": "P4", "datatype": "string",
+        "labels": {"en": label("en", "note")}, "claims": {}});
+    let adopt = json!({"op": "adopt", "id": "P4", "entity": p4, "source_revid": 50,
+        "source_time": "2026-09-20T14:02:11Z", "source_pageid": 4});
+    let record = draft(PAYLOAD_CHANGESET, "P4", &adopt, Some(9), Some(40));
+    client = append_local(client, &backend, &p, record).await;
+    worker.run_until_idle(&backend, 100).await.unwrap();
+    assert_eq!(
+        served_under(&client, "Q20").await,
+        ["P2 20", "P2 q P4", "P2 r P4"]
+    );
+    let live = by_property(&client).await;
+    assert!(live.contains(&"ref Q20 P4".to_string()), "{live:?}");
+    assert!(!live.iter().any(|r| r.ends_with("XDP4")), "{live:?}");
+}
+
 const SOURCE: u64 = 0x2007;
 
 // 04 §4.3, §4.4 (0004 §3, §9, A29): a tenant's record names a link property for one of its

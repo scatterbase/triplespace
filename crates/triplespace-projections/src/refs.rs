@@ -194,6 +194,27 @@ pub async fn fold(cx: &PgCx, tenant: &str) -> Result<u64, String> {
     Ok(n)
 }
 
+/// Queues the composition of every entity with a row on `tenant` that refers to one of
+/// `targets`, as a property or as a value (03 §9.9): the worker's, a key at a time.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn queue_users_of(cx: &PgCx, tenant: &str, targets: &[String]) -> Result<u64, String> {
+    let users: Vec<String> = cx
+        .query(
+            "SELECT DISTINCT source_id FROM view.entity_ref
+              WHERE tenant = $1 AND target_id = ANY($2) ORDER BY source_id",
+            &[&tenant, &targets],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    crate::inverse::queue(cx, tenant, &users).await
+}
+
 /// Removes every row, delta and count of a tenant: what a reset of the entity projection
 /// does before its records are applied again.
 ///

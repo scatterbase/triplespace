@@ -696,6 +696,52 @@ fn link_problems() {
     assert!(problems(&type_change, "local", None).contains(&Problem::RedirectShape));
 }
 
+/// 0004 §6, §9 (A31): two properties said to be one, by a link or a redirect, have one data
+/// type. One whose type is not known is not judged, and a link may always be removed.
+#[test]
+fn linked_properties_have_one_data_type() {
+    let types: BTreeMap<EntityId, DataType> = [
+        (id("P12"), DataType::Time),
+        (id("WDP585"), DataType::Time),
+        (id("WDP31"), DataType::WikibaseItem),
+    ]
+    .into();
+    let order = ProviderOrder::default();
+    let problems = |v: Value| {
+        let mut o = op(v);
+        o.complete(&order);
+        let cx = Context {
+            graph: Graph::Local,
+            mode: None,
+            order: &order,
+            providers: Registry::default_registry(),
+            types: &types,
+            strict_properties: false,
+        };
+        validate(&o, &cx)
+    };
+    for to in ["WDP585", "WDP999"] {
+        let redirect = json!({"op": "redirect", "from": "P12", "to": to});
+        assert_eq!(problems(redirect), [], "{to}");
+        let link = json!({"op": "equivalent-property", "ids": ["P12", to]});
+        assert_eq!(problems(link), [], "{to}");
+    }
+    let differ = [Problem::PropertyTypes {
+        a: id("P12"),
+        a_type: DataType::Time,
+        b: id("WDP31"),
+        b_type: DataType::WikibaseItem,
+    }];
+    let redirect = json!({"op": "redirect", "from": "P12", "to": "WDP31"});
+    assert_eq!(problems(redirect), differ);
+    let link = json!({"op": "equivalent-property", "ids": ["P12", "WDP31"]});
+    assert_eq!(problems(link.clone()), differ);
+    assert_eq!(
+        problems(json!({"op": "remove", "id": "P12", "link": link})),
+        []
+    );
+}
+
 /// 0004 §9: `different-from` joins two namespaces as `same-as` does, and `remove` retracts
 /// a link when keyed by its highest-ranked member.
 #[test]
