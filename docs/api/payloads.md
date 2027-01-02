@@ -438,13 +438,13 @@ The content, and the basis beside it:
 | `authority` | `basis` | A reference, as text: a ticket, a notice, an upstream log ID, or for an instance act the authority record `{partition}:{offset}`. It should hold no personal data |
 | `stood` | `basis` | Where each thing stood that this erased whole, below; absent when it erased none |
 
-**`stood`** (09 §6.6; 0126 A83, A85) is a list, with an entry for each page, thread or entity
+**`stood`** (09 §6.6; 0126 A83, A85, A86) is a list, with an entry for each page, thread or entity
 the record took whole, so that what hid it still hides its records, and one for the talk page
 of such a page, which loses its title with it while the threads there stay:
 
 ```json
 {"reason": "legal", "authority": "ticket:4412", "stood": [{"kind": "page", "id": 12, "namespaces": [4]}, {"kind": "page", "id": 13, "namespaces": [5], "subjects": [12]}]}
-{"kind": "page", "id": 31, "namespaces": [5, 214], "home": 30, "pages": [9], "subjects": [8], "actors": ["local:1"]}
+{"kind": "page", "id": 31, "namespaces": [5, 214], "home": 30, "pages": [9], "subjects": [8], "actors": ["local:1"], "talks": [{"id": 30, "offset": 7}]}
 {"kind": "entity", "id": "lb:Q5", "type": "item"}
 ```
 
@@ -458,11 +458,14 @@ of such a page, which loses its title with it while the threads there stay:
 | `subjects` | The pages whose talk page it was, or was under |
 | `actors` | The keys of the users whose page it was, or whose talk page it was on |
 | `encloses` | The pages that were its subpages. A restriction on its ID still encloses each, until a `move` of that page at a later offset than this record's. Of a talk page, those below it that have no title too |
+| `talks` | Of a thread, each talk page its records named, as `id`, with the `offset` of the first that did. An empty list says that there was none |
 
-A field that would be empty is left out. An `erase` record written before this has no `stood`,
+A field that would be empty is left out, except `talks`. An `erase` record written before this has no `stood`,
 and neither has a copy its basis was withheld from: a reader takes it as not said. One with an
 entry for a page and none for the talk page that other records show it had is from before
-0126 A85, and its talk page is taken for where 09 §6.6 puts it.
+0126 A85, and its talk page is taken for where 09 §6.6 puts it. A thread's entry without `talks`
+is from before 0126 A86, or the thread's records were erased already; which talk page it began is
+then told from the rest of the log, as 09 §6.6 says.
 
 **The form before** (0006 A80). An `erase` record written before the basis had a part has
 the three standard ones, with `reason` and `authority` in the content beside `targets` and

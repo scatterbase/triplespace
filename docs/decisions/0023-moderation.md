@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-31 (A34)
+- **Updated:** 2027-01-02 (A36)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -104,6 +104,7 @@ Patrolling is the odd one out, since it restricts nothing: it is a mark that a t
 - **Q6. Unpatrol.** *Settled by A5.*
 - **Q7. Whether deletion should expire.** The record allows it; MediaWiki has no temporary deletion, and none is offered here.
 - **Q8. Blocking and hiding across tenants.** *Settled by [0028](0028-tenancy-policy.md) §4.*
+- **Q9. Deleting a keyed entity, and one of a source.** §1 gives a keyed entity no deletion, since it exists because its key is valid, and §4 deletes local entities only. `action=delete` refuses a mirrored entity and takes both of the others, and always has. Either it refuses them, and the deletions of them already in a log stay until they are undone, or the text follows the code: for a source of the wiki's own, deleting its entity hides what the wiki publishes of it.
 
 ## References
 
@@ -414,5 +415,23 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the fixes of the 2026-12-31 review, 2026-12-31; unconfirmed
 - **Change:** extends §2
 - **Summary:** An ACL that reserved a title makes no reservation where the page that took the reserved ID has been erased whole. An erasure takes the page's row and frees its title for a new page under a new ID (0006 A39; 01 §5.3), and the ACL stays in the log. A rebuild met that ACL with the page's records empty, reserved the title again, and so held a title that the wiki had left free; where a new page had taken it since, the rebuild stopped at the title index, each time it was run. The records of the page say that it was erased, so nothing new is written and an instance that such a log had stopped is finished by running `triplespace rebuild`. The other choice is that the protection outlives the page: the erasure would reserve the title again, for whom the ACL admits. It is not taken, since a log in which another page has the title by now could then not be replayed, and since the title would come back under the erased page's ID, which is not used again. Whoever wants the title held protects it after the erasure. Chapter text: 09 §4.8.
+
+Replaced text: none.
+
+### A35. The talk page of an entity goes with the entity
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building the deletion and undeletion of talk pages, 2027-01-02; unconfirmed
+- **Change:** extends §4
+- **Summary:** A `read` restriction on an entity that says `talk` takes the entity's talk page and the threads on it, as one on a page does, for every reader it hides the entity from and in every place a thread is read, live and after a rebuild. The flag was written and did nothing: an entity's ACL is keyed by the entity's ID and its talk page is kept under the entity's page ID, and the read model looked there for the ACL of a page. So `action=delete` with `deletetalk` on an item answered that it was done, the record and the log event said `talk: true`, and everyone went on reading the discussion. (1) Whoever deletes is asked for `delete` on the talk page too, as for a page (A24), where the flag had been taken as sent; a talk page they may not read is left as it is, and the answer does not say so. A group whose rights are within the namespace of items, or a set of them, has them on the talk pages of those items too, as one within a namespace of pages does. (2) The confidential form does the same: `tstalk` of `action=protect` was recorded for an entity and had no effect, and `talk` of `PUT /acl/entity/{id}` was refused. (3) Nuke's `deletetalk` takes the talk pages of the entities it deletes. Its help spoke of pages alone, and nobody who ticks the box would look for the exception. (4) Undeleting the entity, and a job's revert of its deletion, give back the talk page under the confidential restriction that had reached it. An undeletion had left the deletion's flag on a restriction that was kept, so an entity that is confidential may have a talk page that is hidden with it where the restriction did not say so; the closed reading is taken, and `tstalk=0` opens it. (5) **Deletions from before this hold as they were recorded.** The talk page of an entity that was deleted with `talk: true` is hidden from the upgrade on: that is what the person asked for and was told had happened, and the log says so, so that a rebuild would hide it in any case. Migration `0115_entity_talk` marks those talk pages, voids the kept exports of their wikis and purges their cached answers. The cost is that a discussion that went on since in the open is closed with no new act by anyone; undeleting the talk page alone opens it again (A36). The other choice, to leave such talk pages open until someone deletes them, would need the read model to tell old records from new ones by their date. (6) The log of a talk page's title (`list=logevents&letitle=`) went on giving everyone the row of each thread's making, with its subject, once the talk page was deleted, that of a page as well, where the log as a whole leaves it out. It is left out for a caller without `deletedhistory`, by the rule and the filter of 0020 A26, and so is the row of a deleted page's own making. Chapter text: 09 §4.3, §4.4, §6.2, §9.2; 03 §9.6, §10.5; 16 §4.1; 19 §6.3; 21 §4.1.
+
+Replaced text: 09 §6.2; 21 §4.1.
+
+### A36. A deleted talk page can be undeleted, whatever took it
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building the deletion and undeletion of talk pages, 2027-01-02; unconfirmed
+- **Change:** extends §3, §4
+- **Summary:** `action=undelete` restores a talk page, by its title or its page ID, whether its own deletion or its subject's took it. It answered `cantundelete` for every talk page, since it counted the page's revisions and a talk page has none of its own, and `DELETE /acl/page/{id}` sent the caller back to it, so nothing could undo the deletion. (1) A talk page comes back whole. Its revisions are those of its threads, which other pages may list and which are hidden one by one, so an undeletion that names some of them is refused with `cantundelete`; the other choice, to hide the rest by `record` ACLs as for a page, would hide posts on every page that lists their thread. (2) Where the subject's deletion took it, that deletion is written again without `talk`, and the subject stays deleted. The choice against is to undelete the subject as well, which the person did not ask for, or to refuse until it is, which leaves no way to open the discussion on a page that should stay deleted. The record is logged as `protect/modify` of the subject, so that the deletion log still names who deleted it and why. (3) `pageid` is enough, with no `title`: a talk page whose page was erased has no title (0126 A85), and its discussion could not be given back. The answer then has no `title`. The site goes by titles and does not reach it. (4) The site shows a deleted talk page's deletion at the talk page's own title, its subject's where that took it, with the Undelete form, and where an entity was deleted the form that it lacked. Chapter text: 09 §4.3, §6.2; 18 §2.3; 19 §6.3.
 
 Replaced text: none.

@@ -12,8 +12,9 @@
 //! [`Viewer`] holds the two for one request.
 //!
 //! - [`page_chain`]: a page, the pages it is a subpage of, its sets, its namespace, the
-//!   `pages` graph and the tenant; for a talk page, also its subject where the subject's
-//!   restriction takes the talk page, and for a user's page the user's `actor` ACL.
+//!   `pages` graph and the tenant; for a talk page, also its subject, a page or an entity,
+//!   where the subject's restriction takes the talk page, and for a user's page the user's
+//!   `actor` ACL.
 //! - [`thread_chain`]: a thread, and its home talk page or board, which encloses it
 //!   (09 §4.4), with that talk page's own chain, and for a user talk page the user's
 //!   `actor` ACL, which hides their name and so their talk page (09 §6.3);
@@ -249,14 +250,25 @@ fn as_enclosing(mut acl: Acl) -> Option<Acl> {
     (!acl.restrictions.is_empty()).then_some(acl)
 }
 
-/// A subject page's ACL as it bears on its **talk page** (09 §4.4; 0056 A24): all of it
-/// when the restriction took the talk page (`talk`). On a deleted confidential page the
-/// two restrictions say so separately: `talk` is the deletion's and `confidential_talk`
-/// the kept confidential restriction's, and each reaches the talk page only with its own
-/// flag. `None` when neither took it.
+/// A subject's ACL, a page's or an entity's, as it bears on its **talk page** (09 §4.4;
+/// 0056 A24; 0023 A35): all of it when the restriction took the talk page (`talk`). On a
+/// deleted confidential subject the two restrictions say so separately: `talk` is the
+/// deletion's and `confidential_talk` the kept confidential restriction's, and each reaches
+/// the talk page only with its own flag. `None` when neither took it.
+///
+/// Only a `read` restriction takes the talk page: an entity undeleted before 0023 A35 left
+/// its deletion's `talk` on what remained of the ACL, and one that was confidential what its
+/// restriction had taken in `confidential_talk`.
 fn as_talk(mut acl: Acl) -> Option<Acl> {
-    if acl.read_kind != Some(ReadKind::Moderation) || acl.confidential.is_none() {
-        return acl.talk.then_some(acl);
+    match acl.read_kind {
+        None => return None,
+        Some(ReadKind::Confidential) => {
+            return (acl.talk || acl.confidential_talk).then_some(acl);
+        }
+        Some(ReadKind::Moderation) if acl.confidential.is_none() => {
+            return acl.talk.then_some(acl);
+        }
+        Some(ReadKind::Moderation) => {}
     }
     match (acl.talk, acl.confidential_talk) {
         (true, true) => Some(acl),
@@ -451,8 +463,8 @@ pub struct Hidden {
     /// Namespaces whose pages are left out.
     pub namespaces: BTreeSet<i32>,
     /// Pages and threads that are left out, by page ID: those restricted themselves, the
-    /// members of a hidden set, the talk page a restriction took, a hidden user's pages,
-    /// the subpages of each, and the threads they are home to.
+    /// members of a hidden set, the talk page a restriction on a page or an entity took, a
+    /// hidden user's pages, the subpages of each, and the threads they are home to.
     pub pages: BTreeSet<u64>,
     /// The keys of hidden `namespace` and `set` targets, whose own log events (a
     /// `protect/*` naming `acl:namespace:4`) are absent with them (09 §5.3).
@@ -1125,8 +1137,13 @@ async fn index<C: Partitions>(
             *e = kind;
         }
     };
-    // Subjects whose restriction took their talk page, with what it does to it.
+    // Subjects whose restriction took their talk page, and hides it: by page ID, and the
+    // entities among them by their own.
     let mut talk_of: BTreeSet<u64> = BTreeSet::new();
+    let mut talk_of_entity: BTreeSet<String> = BTreeSet::new();
+    let hides_talk = |acl: &Acl| {
+        as_talk(acl.clone()).and_then(|a| unmet(&a, who, at)) == Some(ReadKind::Confidential)
+    };
     let mut sets: BTreeMap<u64, ReadKind> = BTreeMap::new();
     let mut actors: Vec<String> = Vec::new();
     for acl in client.enclosing_acls(tenant).await? {
@@ -1165,15 +1182,17 @@ async fn index<C: Partitions>(
                 // Its talk page, where the restriction took it ([`as_talk`]): here only
                 // as far as it is hidden, since a deletion that took the talk page
                 // deleted it too, which is that row's flag.
-                if as_talk(acl.clone()).and_then(|a| unmet(&a, who, at))
-                    == Some(ReadKind::Confidential)
-                {
+                if hides_talk(&acl) {
                     talk_of.insert(*p);
                 }
             }
             AclTarget::Entity(e) => {
                 if kind == ReadKind::Confidential {
                     leave_out(&mut h.entities, &mut h.removed.entities, e.clone(), kind);
+                }
+                // Its talk page likewise, which is a page.
+                if hides_talk(&acl) {
+                    talk_of_entity.insert(e.clone());
                 }
             }
             // The user's pages, below ([`as_users_page`]).
@@ -1207,6 +1226,8 @@ async fn index<C: Partitions>(
             }
         }
     }
+    let entities = entity_pages(client, tenant, &talk_of_entity).await?;
+    talk_of.extend(entities.into_values());
     for p in talk_pages(client, tenant, &talk_of).await? {
         note(&mut pages, p, ReadKind::Confidential);
     }
@@ -1606,8 +1627,8 @@ async fn users_pages<C: PgClient>(
     Ok(())
 }
 
-/// The talk pages of these subject pages (`view.talk_page`): what a restriction that took
-/// the talk page reaches (`talk`; 09 §4.4).
+/// The talk pages of these subjects, pages or entities, by page ID (`view.talk_page`): what
+/// a restriction that took the talk page reaches (`talk`; 09 §4.4).
 async fn talk_pages<C: PgClient>(
     client: &C,
     tenant: &str,
@@ -1961,13 +1982,28 @@ pub(crate) async fn users_of<C: PgClient>(
         .collect())
 }
 
-/// The subject pages these pages are the talk pages of (`view.talk_page`), by talk page; and
-/// those whose restriction reached a talk page that is gone ([`Stood::subjects`]).
+/// What a talk page is about, as an ACL may bear on it from there (09 §4.4).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Subject {
+    /// The talk page; for a thread that is gone, the thread.
+    pub talk: u64,
+    /// The subject's page ID. An entity has one too.
+    pub page: u64,
+    /// The subject as the target of its ACL: the page or the entity.
+    pub target: AclTarget,
+}
+
+/// The subjects these pages are the talk pages of (`view.talk_page`); and those whose
+/// restriction reached a talk page that is gone ([`Stood::subjects`]).
+///
+/// A subject is named there by its page ID, and an entity's ACL is keyed by its own ID,
+/// which `view.entity` tells, or the log for an entity that has no row any more
+/// ([`entities_gone`]).
 pub(crate) async fn subjects_of<C: PgClient>(
     client: &C,
     tenant: &str,
     pages: &[u64],
-) -> Result<BTreeSet<(u64, u64)>, String> {
+) -> Result<BTreeSet<Subject>, String> {
     let ids: Vec<i64> = pages
         .iter()
         .filter_map(|p| i64::try_from(*p).ok())
@@ -1975,13 +2011,25 @@ pub(crate) async fn subjects_of<C: PgClient>(
     if ids.is_empty() {
         return Ok(BTreeSet::new());
     }
-    Ok(client
+    let rows = client
         .query(
-            "SELECT page_id, target_id FROM view.talk_page
-             WHERE tenant = $1 AND page_id = ANY($2) AND target_kind = $3
-             UNION ALL
-             SELECT g.id::bigint, s::text FROM view.gone g, unnest(g.subjects) s
-             WHERE g.tenant = $1 AND g.kind = $4 AND g.id = ANY($2::bigint[]::text[])",
+            "SELECT s.talk, s.subject,
+                    (SELECT e.id FROM view.entity e
+                     WHERE e.tenant IN ($1, '') AND e.page_id = s.subject
+                     ORDER BY e.tenant DESC LIMIT 1),
+                    EXISTS (SELECT 1 FROM view.page p
+                            WHERE p.tenant = $1 AND p.page_id = s.subject)
+                     OR EXISTS (SELECT 1 FROM view.gone g WHERE g.tenant = $1
+                                AND g.kind = $4 AND g.id = s.subject::text)
+             FROM (SELECT k.page_id AS talk,
+                          CASE WHEN k.target_kind = $3 THEN k.target_id::bigint END AS subject
+                   FROM view.talk_page k
+                   WHERE k.tenant = $1 AND k.page_id = ANY($2) AND k.target_kind = $3
+                   UNION
+                   SELECT CASE WHEN g.kind = $4 THEN g.id::bigint END, unnest(g.subjects)
+                   FROM view.gone g
+                   WHERE g.tenant = $1 AND g.kind = $4
+                     AND g.id = ANY($2::bigint[]::text[])) s",
             &[
                 &tenant,
                 &ids,
@@ -1990,14 +2038,148 @@ pub(crate) async fn subjects_of<C: PgClient>(
             ],
         )
         .await
+        .map_err(|e| sql(&e))?;
+    let mut out = BTreeSet::new();
+    let mut unknown = Vec::new();
+    for r in &rows {
+        let (Ok(talk), Ok(page)) = (
+            u64::try_from(r.get::<_, i64>(0)),
+            u64::try_from(r.get::<_, i64>(1)),
+        ) else {
+            continue;
+        };
+        // A board is its own talk page.
+        if page == talk {
+            continue;
+        }
+        match r.get::<_, Option<String>>(2) {
+            Some(id) => {
+                let target = AclTarget::Entity(id);
+                out.insert(Subject { talk, page, target });
+            }
+            None if r.get(3) => {
+                let target = AclTarget::Page(page);
+                out.insert(Subject { talk, page, target });
+            }
+            None => unknown.push((talk, page)),
+        }
+    }
+    if !unknown.is_empty() {
+        let gone = entities_gone(client, tenant).await?;
+        for (talk, page) in unknown {
+            let target = match gone.get(&page) {
+                Some(id) => AclTarget::Entity(id.clone()),
+                None => AclTarget::Page(page),
+            };
+            out.insert(Subject { talk, page, target });
+        }
+    }
+    Ok(out)
+}
+
+/// What a talk page is about, as the target of its ACL: a page, or an entity. `None` for a
+/// page that is no talk page, for a board, which is its own, and for a user's.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn talk_subject<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    talk: u64,
+) -> Result<Option<AclTarget>, String> {
+    let about = crate::queries::threads::talk_target(client, tenant, talk)
+        .await
+        .map_err(|e| sql(&e))?;
+    let Some(subject) = about
+        .filter(|(kind, _)| *kind == TARGET_PAGE)
+        .and_then(|(_, id)| id.parse::<u64>().ok())
+    else {
+        return Ok(None);
+    };
+    Ok(subjects_of(client, tenant, &[talk])
+        .await?
+        .into_iter()
+        .find(|s| s.page == subject)
+        .map(|s| s.target))
+}
+
+/// The entities that have no row any more, having been erased whole or left by their
+/// mirror, and whose restriction took their talk page with it, by page ID. An entity's page
+/// ID is in the header of each of its records, which an erasure leaves (01 §5.1), and the
+/// log is asked for it by the entity's ID: so the restrictions are read and not the
+/// entities, and they are few.
+async fn entities_gone<C: PgClient>(
+    client: &C,
+    tenant: &str,
+) -> Result<BTreeMap<u64, String>, String> {
+    let ids: BTreeSet<String> = client
+        .query(
+            "SELECT substr(a.target, 12) FROM view.acl a
+             WHERE a.tenant = $1 AND a.target LIKE 'acl:entity:%'
+               AND (a.extra ? 'talk' OR a.extra ? 'confidential_talk')
+               AND NOT EXISTS (SELECT 1 FROM view.entity e
+                               WHERE e.tenant IN ($1, '') AND e.id = substr(a.target, 12))",
+            &[&tenant],
+        )
+        .await
         .map_err(|e| sql(&e))?
         .iter()
-        .filter_map(|r| {
-            let talk = u64::try_from(r.get::<_, i64>(0)).ok()?;
-            let subject = r.get::<_, String>(1).parse::<u64>().ok()?;
-            (subject != talk).then_some((talk, subject))
-        })
-        .collect())
+        .map(|r| r.get(0))
+        .collect();
+    let pages = entity_pages(client, tenant, &ids).await?;
+    Ok(pages.into_iter().map(|(id, page)| (page, id)).collect())
+}
+
+/// The page ID of each of these entities, which its talk page is kept under
+/// (`view.talk_page`): from `view.entity`, or from the log for one that has no row any more
+/// ([`entities_gone`]). One that was never there has none.
+pub(crate) async fn entity_pages<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    ids: &BTreeSet<String>,
+) -> Result<BTreeMap<String, u64>, String> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let asked: Vec<&String> = ids.iter().collect();
+    let mut out: BTreeMap<String, u64> = client
+        .query(
+            "SELECT id, page_id FROM view.entity
+             WHERE tenant IN ($1, '') AND id = ANY($2) ORDER BY tenant",
+            &[&tenant, &asked],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .iter()
+        .filter_map(|r| Some((r.get(0), u64::try_from(r.get::<_, i64>(1)).ok()?)))
+        .collect();
+    let rest: Vec<String> = ids
+        .iter()
+        .filter(|id| !out.contains_key(*id))
+        .cloned()
+        .collect();
+    out.extend(
+        scatter_log_postgres::reads::page_ids_of(client, Some(tenant), &rest)
+            .await
+            .map_err(|e| e.to_string())?,
+    );
+    Ok(out)
+}
+
+/// The page ID of an entity (`entity_pages`): what names it as the subject of a thread
+/// and its talk page.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn entity_page<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    id: &str,
+) -> Result<Option<u64>, String> {
+    let ids = BTreeSet::from([id.to_string()]);
+    Ok(entity_pages(client, tenant, &ids).await?.remove(id))
 }
 
 /// What encloses a page or a title beyond its own ACL, its namespace, the `pages` graph
@@ -2035,17 +2217,17 @@ async fn enclosing<C: Partitions>(
         })
         .collect();
     // Asked for all at once: there may be many talk pages of unknown place.
-    let of: BTreeSet<u64> = subjects.iter().map(|(_, subject)| *subject).collect();
-    let of: Vec<AclTarget> = of.into_iter().map(AclTarget::Page).collect();
+    let of: BTreeSet<AclTarget> = subjects.iter().map(|s| s.target.clone()).collect();
+    let of: Vec<AclTarget> = of.into_iter().collect();
     for taken in current(client, tenant, &of)
         .await?
         .into_iter()
         .filter_map(as_talk)
     {
         // What bears on the page itself is more than what does as on one above it.
-        let own = subjects.iter().any(|(talk, subject)| {
-            Some(*talk) == page && AclTarget::Page(*subject) == taken.target
-        });
+        let own = subjects
+            .iter()
+            .any(|s| Some(s.talk) == page && s.target == taken.target);
         chain.extend(if own {
             Some(taken)
         } else {
@@ -2057,7 +2239,8 @@ async fn enclosing<C: Partitions>(
 }
 
 /// The chain of a page: the page, its namespace, the `pages` graph and the tenant; for a
-/// talk page, its subject's ACL too when that ACL took the talk page with it (`talk`).
+/// talk page, the ACL of its subject too, a page or an entity, when that ACL took the talk
+/// page with it (`talk`).
 ///
 /// A thread is a page, and a caller that has a page ID need not know which it has: for a
 /// thread this is [`thread_chain`], with the home talk page or board that encloses it
@@ -2146,9 +2329,9 @@ async fn chain_of_page<C: Partitions>(
             .collect();
         chain.extend(current(client, tenant, &sets).await?);
         // A talk page goes with its subject when the subject's restriction said so.
-        for (_, subject) in subjects_of(client, tenant, &[page_id]).await? {
+        for subject in subjects_of(client, tenant, &[page_id]).await? {
             chain.extend(
-                current(client, tenant, &[AclTarget::Page(subject)])
+                current(client, tenant, &[subject.target])
                     .await?
                     .into_iter()
                     .filter_map(as_talk),
@@ -2175,8 +2358,9 @@ async fn gone_chain<C: Partitions>(
     members.extend(stood.home.iter().chain(&stood.pages));
     let sets = sets_of(client, tenant, &members).await?;
     let named = subjects_of(client, tenant, &[page]).await?;
-    let mut subjects = stood.subjects.clone();
-    subjects.extend(named.into_iter().map(|(_, s)| s));
+    let mut subjects: BTreeSet<AclTarget> = named.into_iter().map(|s| s.target).collect();
+    subjects.extend(stood.subjects.iter().copied().map(AclTarget::Page));
+    let subjects: Vec<AclTarget> = subjects.into_iter().collect();
     let actors = stood
         .actors
         .iter()
@@ -2198,7 +2382,7 @@ async fn gone_chain<C: Partitions>(
     };
     let above = current(client, tenant, &of(&stood.pages)).await?;
     chain.extend(above.into_iter().filter_map(as_enclosing));
-    let taken = current(client, tenant, &of(&subjects)).await?;
+    let taken = current(client, tenant, &subjects).await?;
     chain.extend(taken.into_iter().filter_map(as_talk));
     Ok(chain)
 }
@@ -2226,8 +2410,9 @@ pub async fn title_scope<C: Partitions>(
 }
 
 /// [`title_scope`] for a page by ID; for a thread, its home talk page's scope as well,
-/// and that talk page's subject page's, since a scope encloses the threads its pages are
-/// home to.
+/// and that talk page's subject's, since a scope encloses the threads its pages are
+/// home to. An entity's page ID, by which the talk page names it, has the entity's scope
+/// ([`entity_scope`]).
 pub async fn page_scope<C: Partitions>(
     client: &C,
     tenant: &str,
@@ -2244,6 +2429,17 @@ pub async fn page_scope<C: Partitions>(
         .await
         .map_err(|e| sql(&e))?;
     let Some(row) = row else {
+        let entity = client
+            .query_opt(
+                "SELECT id FROM view.entity WHERE tenant IN ($1, '') AND page_id = $2
+                 ORDER BY tenant DESC LIMIT 1",
+                &[&tenant, &id],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+        if let Some(entity) = entity {
+            return entity_scope(client, tenant, entity.get(0)).await;
+        }
         return Ok(sets_of(client, tenant, &[page_id])
             .await?
             .into_iter()
@@ -3017,6 +3213,26 @@ mod tests {
             kind(as_talk(plain(true)), &outsider),
             Some(ReadKind::Confidential)
         );
+        // An undeletion of an entity left the flags as the deletion had them, before 0023
+        // A35: no `read` restriction is left to take anything, or the confidential one's
+        // flag is where the deletion had kept it.
+        let left = |fields: serde_json::Value| {
+            let mut v = serde_json::json!({
+                "target": "acl:entity:Q7",
+                "restrictions": {"edit": {"group": "sysop"}},
+            });
+            v.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            acl(v)
+        };
+        assert!(as_talk(left(serde_json::json!({"talk": true}))).is_none());
+        let a = as_talk(left(serde_json::json!({
+            "restrictions": {"read": {"group": "board"}},
+            "read_kind": "confidential",
+            "confidential_talk": true,
+        })));
+        assert_eq!(kind(a, &sysop), Some(ReadKind::Confidential));
         // A subpage is under the confidential restriction a deletion kept, not under
         // the deletion.
         assert_eq!(

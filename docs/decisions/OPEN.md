@@ -42,6 +42,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0006 A81](0006-log-integrity-and-erasure.md#a81-how-the-basis-of-an-erasure-is-found-withheld-and-accounted-for) | 2026-12-30 | How the basis of an erasure is found, withheld and accounted for |
 | [0006 A83](0006-log-integrity-and-erasure.md#a83-how-a-lost-record-is-told-from-a-compacted-one-and-what-stops-for-it) | 2026-12-31 | How a lost record is told from a compacted one, and what stops for it |
 | [0006 A85](0006-log-integrity-and-erasure.md#a85-no-record-holds-the-null-character-and-one-that-does-stops-nothing) | 2027-01-01 | No record holds the null character, and one that does stops nothing |
+| [0006 A86](0006-log-integrity-and-erasure.md#a86-nothing-is-destroyed-on-the-word-of-what-a-loss-has-left) | 2027-01-02 | Nothing is destroyed on the word of what a loss has left |
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0008 A59](0008-namespaces-and-document-pages.md#a59-an-import-leaves-out-a-page-whose-hidden-text-it-would-write-again-and-passes-over-a-files-uploads) | 2026-12-30 | An import leaves out a page whose hidden text it would write again, and passes over a file's uploads |
 | [0008 A60](0008-namespaces-and-document-pages.md#a60-an-import-tells-a-revision-by-its-second-and-by-that-alone-where-its-text-was-erased) | 2026-12-30 | An import tells a revision by its second, and by that alone where its text was erased |
@@ -156,6 +157,8 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0023 A32](0023-moderation.md#a32-an-entity-is-undeleted-in-part-but-for-its-latest-revision) | 2026-12-30 | An entity is undeleted in part, but for its latest revision |
 | [0023 A33](0023-moderation.md#a33-a-reservation-holds-its-title-or-is-not-written) | 2026-12-31 | A reservation holds its title, or is not written |
 | [0023 A34](0023-moderation.md#a34-a-reservation-ends-with-the-page-that-filled-it-erased-whole) | 2026-12-31 | A reservation ends with the page that filled it, erased whole |
+| [0023 A35](0023-moderation.md#a35-the-talk-page-of-an-entity-goes-with-the-entity) | 2027-01-02 | The talk page of an entity goes with the entity |
+| [0023 A36](0023-moderation.md#a36-a-deleted-talk-page-can-be-undeleted-whatever-took-it) | 2027-01-02 | A deleted talk page can be undeleted, whatever took it |
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
@@ -304,6 +307,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0111 A7](0111-creating-a-tenant-by-request.md#a7-calls-made-building-the-rule-that-an-address-is-used-once) | 2027-01-01 | Calls made building the rule that an address is used once |
 | [0111 A8](0111-creating-a-tenant-by-request.md#a8-the-accounts-private-rows-go-with-their-tenant) | 2027-01-01 | The accounts' private rows go with their tenant |
 | [0111 A10](0111-creating-a-tenant-by-request.md#a10-calls-made-building-the-cancellation-of-a-deletion-until-the-erasure) | 2027-01-02 | Calls made building the cancellation of a deletion until the erasure |
+| [0111 A11](0111-creating-a-tenant-by-request.md#a11-what-the-log-has-lost-is-neither-done-again-nor-taken-for-an-erasure) | 2027-01-02 | What the log has lost is neither done again nor taken for an erasure |
 | [0114 A2](0114-badges.md#a2-badges-drawn-everywhere-the-site-names-an-entity) | 2026-11-22 | Badges drawn everywhere the site names an entity |
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0115 A10](0115-publishing-the-shared-crates.md#a10-a-crate-that-waits-on-a-new-crates-publication-is-not-checked-against-oldest-versions) | 2026-12-29 | A crate that waits on a new crate's publication is not checked against oldest versions |
@@ -406,6 +410,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A82](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a82-an-erasure-takes-the-right-to-compose-its-partition) | 2026-12-31 | An erasure takes the right to compose its partition |
 | [0126 A84](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a84-how-it-is-kept-where-an-erased-thing-stood-and-what-is-not-known-of-older-erasures) | 2027-01-01 | How it is kept where an erased thing stood, and what is not known of older erasures |
 | [0126 A85](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a85-a-discussion-stays-hidden-once-what-it-is-about-is-erased) | 2027-01-01 | A discussion stays hidden once what it is about is erased |
+| [0126 A86](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a86-a-discussion-stays-hidden-once-the-first-thread-on-its-talk-page-is-erased) | 2027-01-02 | A discussion stays hidden once the first thread on its talk page is erased |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |
@@ -514,6 +519,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0023 Q4](0023-moderation.md) | Reviewing threads | Whether a post should be patrollable separately from the thread operation that carried it, and whether `thread-status` marks (0019 §6) should count as review. |
 | [0023 Q5](0023-moderation.md) | `autopatrolled` thresholds | , if an instance wants the group granted automatically as `autoconfirmed` is. |
 | [0023 Q7](0023-moderation.md) | Whether deletion should expire | The record allows it; MediaWiki has no temporary deletion, and none is offered here. |
+| [0023 Q9](0023-moderation.md) | Deleting a keyed entity, and one of a source | §1 gives a keyed entity no deletion, since it exists because its key is valid, and §4 deletes local entities only. |
 | [0024 Q2](0024-subsidiary-accounts.md) | Name patterns | Whether to require a suffix by default, and what the rules for account names are (0010 Q10, settled by 0010 A6). |
 | [0024 Q5](0024-subsidiary-accounts.md) | Adminbots | Whether a subsidiary may be added to `sysop` at all, or only to a narrower group, as some Wikimedia projects require. |
 | [0024 Q6](0024-subsidiary-accounts.md) | Key rotation | Whether to enforce an expiry by default, and whether to notify the operator before one. |
@@ -814,6 +820,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0110 Q14](0110-remote-pages-and-revisions.md) | Pasting a URL as a value | Whether the value editor turns a pasted URL into a key. |
 | [0110 Q15](0110-remote-pages-and-revisions.md) | Labels from other sources: auto-labels | A11 gives a label an origin, and a fetched title is the first label that is neither stored nor computed from the key. |
 | [0111 Q1](0111-creating-a-tenant-by-request.md) | A delay or a second approval | Requests are carried out at once. |
+| [0111 Q2](0111-creating-a-tenant-by-request.md) | Registering a wiki again | A wiki whose `tenant:` record the log has lost keeps its |
 | [0116 Q1](0116-inverse-properties.md) | Statements a mirror or an entity source asserts | They project nothing (§2), which James confirmed. |
 | [0116 Q2](0116-inverse-properties.md) | Page statements as sources | They project nothing (§2), which James confirmed. |
 | [0116 Q3](0116-inverse-properties.md) | Links with qualifiers, and deprecated links | §10 chains neither. |

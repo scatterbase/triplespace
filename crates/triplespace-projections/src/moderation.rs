@@ -4,8 +4,10 @@
 //! - **A page or thread** with a moderation `read` restriction is deleted:
 //!   `view.page.deleted` is set, so it leaves the title index, listings and search, and its
 //!   title can be taken. With `talk: true` its talk page goes with it. Retiring the ACL
-//!   clears both, the talk page only where no ACL of its own still deletes it.
-//! - **A local entity** likewise sets `view.entity.deleted`.
+//!   clears both, the talk page only where no ACL of its own still deletes it; and a talk
+//!   page's own ACL retired, or changed, leaves it deleted while its subject's has taken it.
+//! - **A local entity** likewise sets `view.entity.deleted`, and its talk page, which is a
+//!   page, goes and comes back with it as a page's does (0023 A35).
 //! - **A record** with a `record` ACL gets the visibility bits of 0023 §5 on its
 //!   `view.activity` row: content (or a thread's or page's `text`), comment, attestation,
 //!   and suppressed when the writer marked the record a suppression. The bits are the
@@ -171,11 +173,9 @@ pub(crate) async fn flag(cx: &PgCx, hiding: &Hiding<'_>, shown: &mut Shown) -> R
         Some(j) => Some(serde_json::from_value(j.clone()).map_err(|e| e.to_string())?),
         None => None,
     };
-    let mut talk = None;
     let rows = match target {
         Target::Page(id) => {
-            let (rows, t) = page(cx, tenant, *id, acl.as_ref()).await?;
-            talk = t;
+            let rows = page(cx, tenant, *id, acl.as_ref()).await?;
             // A deleted page's file versions are unreadable and still count
             // (12 §5.3).
             if let Ok(page_id) = i64::try_from(*id) {
@@ -190,7 +190,10 @@ pub(crate) async fn flag(cx: &PgCx, hiding: &Hiding<'_>, shown: &mut Shown) -> R
             // A read restriction changes what the public form holds, with or
             // without a deletion: the stream removes or restores it (02 §6.3).
             shown.stream.push(id.clone());
-            n
+            n + match talk_page_of_entity(cx, tenant, id).await? {
+                Some(talk) => talk_page(cx, tenant, talk).await?,
+                None => 0,
+            }
         }
         Target::Record { partition, offset } => {
             let own = crate::activity::own_visibility(cx, *partition, *offset).await?;
@@ -239,7 +242,7 @@ pub(crate) async fn flag(cx: &PgCx, hiding: &Hiding<'_>, shown: &mut Shown) -> R
         // A set whose restriction is as it was changed its members only, and those
         // are bumped and tagged at the step that writes the members (crate::actors).
         let restriction_changed = now != before;
-        stale(cx, tenant, target, talk, restriction_changed, shown).await?;
+        stale(cx, tenant, target, restriction_changed, shown).await?;
     }
     Ok(())
 }
@@ -291,8 +294,8 @@ async fn previous_content(
 /// the tenant's tag rather than one per entity (0014 A37); an actor bumps nothing, since
 /// no entity or page is the account, and queues the tenant's tag beside its own, since
 /// the answers that show an account carry their own subjects' tags and none the
-/// account's (0014 A50). `talk` is the talk page whose deletion the ACL changed with its
-/// page, if any; a page's talk page is bumped and tagged either way (0127 A15).
+/// account's (0014 A50). A page's talk page, and an entity's, is bumped and tagged whether
+/// or not the ACL changed its deletion (0127 A15).
 ///
 /// What may hold a title or an entity's terms that a suggestion list held, a page, an
 /// entity, a set and whatever encloses them, reports the tenant's suggestions' tag too:
@@ -302,7 +305,6 @@ async fn stale(
     cx: &PgCx,
     tenant: &str,
     target: &Target,
-    talk: Option<i64>,
     restriction_changed: bool,
     shown: &mut Shown,
 ) -> Result<(), String> {
@@ -321,17 +323,20 @@ async fn stale(
         | Target::Blob(_) => {}
     }
     match target {
-        Target::Page(p) => {
-            let mut subjects = vec![Subject::Page(*p)];
+        Target::Page(_) | Target::Entity(_) => {
             // Its talk page too, whether or not its deletion changed: a restriction may
-            // take the talk page with the page (`talk`; 09 §4.4), and one written,
+            // take the talk page with its subject (`talk`; 09 §4.4), and one written,
             // changed or retired then hides or shows the talk page, its subpages and
             // its threads, whose answers carry their own tags. It is bumped and tagged
             // for every restriction on its subject, since what the restriction before
             // this one took is not kept here (0127 A15).
-            let talk = match talk {
-                Some(t) => Some(t),
-                None => talk_page_of(cx, tenant, *p).await?,
+            let (mut subjects, talk) = match target {
+                Target::Page(p) => (vec![Subject::Page(*p)], talk_page_of(cx, tenant, *p).await?),
+                Target::Entity(e) => (
+                    vec![Subject::Entity(e.clone())],
+                    talk_page_of_entity(cx, tenant, e).await?,
+                ),
+                _ => (Vec::new(), None),
             };
             subjects.extend(talk.and_then(|t| u64::try_from(t).ok()).map(Subject::Page));
             // The subpages and the threads the page encloses are hidden or shown with
@@ -339,7 +344,6 @@ async fn stale(
             crate::purges::enclosed(cx, tenant, &mut subjects).await?;
             shown.subjects.extend(subjects);
         }
-        Target::Entity(e) => shown.subjects.push(Subject::Entity(e.clone())),
         Target::Actor(a) => {
             shown.tags.push(Tag::Actor(a.to_string()));
             // A history, a thread, a diff and the account's own pages show the account
@@ -463,7 +467,8 @@ pub(crate) async fn bump_epoch(cx: &PgCx, tenant: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The talk page of page `id`, where it has one that is not itself.
+/// The talk page of page `id`, where it has one that is not itself; `id` is the page ID of
+/// a page or of an entity.
 async fn talk_page_of(cx: &PgCx, tenant: &str, id: u64) -> Result<Option<i64>, String> {
     let page = i64::try_from(id).map_err(|e| e.to_string())?;
     Ok(cx
@@ -477,43 +482,42 @@ async fn talk_page_of(cx: &PgCx, tenant: &str, id: u64) -> Result<Option<i64>, S
         .filter(|t| *t != page))
 }
 
-/// Applies a page ACL; returns the rows changed, and the talk page whose deletion changed
-/// with it, if any.
-async fn page(
+/// The talk page of an entity, where a thread was begun on it, and one that was erased
+/// whole since.
+pub(crate) async fn talk_page_of_entity(
     cx: &PgCx,
     tenant: &str,
-    id: u64,
-    acl: Option<&Acl>,
-) -> Result<(u64, Option<i64>), String> {
+    id: &str,
+) -> Result<Option<i64>, String> {
+    match crate::acl_read::entity_page(cx, tenant, id).await? {
+        Some(page) => talk_page_of(cx, tenant, page).await,
+        None => Ok(None),
+    }
+}
+
+/// Applies a page ACL; returns the rows changed.
+async fn page(cx: &PgCx, tenant: &str, id: u64, acl: Option<&Acl>) -> Result<u64, String> {
     let page = i64::try_from(id).map_err(|e| e.to_string())?;
     let mut rows = reserve(cx, tenant, page, acl).await?;
-    let deleted = acl.is_some_and(deletes);
+    // A talk page that its subject's deletion took stays deleted whatever its own ACL says.
+    let deleted = acl.is_some_and(deletes) || taken_with_subject(cx, tenant, id).await?;
     rows += crate::pages::set_deleted(cx, tenant, page, deleted).await?;
     rows += crate::gone::set_deleted(cx, tenant, page, deleted).await?;
-    // The talk page goes with it, or comes back unless its own ACL deletes it.
-    let talk = talk_page_of(cx, tenant, id).await?;
-    if let Some(t) = talk {
-        let talk_deleted = if deleted {
-            acl.is_some_and(|a| a.talk)
-        } else {
-            let own = crate::acl_read::current(
-                cx,
-                tenant,
-                &[Target::Page(u64::try_from(t).map_err(|e| e.to_string())?)],
-            )
-            .await?;
-            own.iter().any(deletes)
-        };
-        if deleted && !talk_deleted {
-            return Ok((rows, None));
-        }
-        let gone = crate::gone::set_deleted(cx, tenant, t, talk_deleted).await?;
-        if crate::pages::change_deleted(cx, tenant, t, talk_deleted).await? || gone > 0 {
-            rows += 1;
-            return Ok((rows, Some(t)));
-        }
+    if let Some(talk) = talk_page_of(cx, tenant, id).await? {
+        rows += talk_page(cx, tenant, talk).await?;
     }
-    Ok((rows, None))
+    Ok(rows)
+}
+
+/// Marks a talk page deleted or not once its subject's ACL has changed: it goes with its
+/// subject where the deletion said so, and comes back with it, or where the deletion no
+/// longer says so, unless its own ACL deletes it. Returns the rows changed.
+async fn talk_page(cx: &PgCx, tenant: &str, talk: i64) -> Result<u64, String> {
+    let id = u64::try_from(talk).map_err(|e| e.to_string())?;
+    let deleted = is_deleted(cx, tenant, id).await?;
+    let gone = crate::gone::set_deleted(cx, tenant, talk, deleted).await?;
+    let stands = crate::pages::change_deleted(cx, tenant, talk, deleted).await?;
+    Ok(gone + u64::from(stands))
 }
 
 /// Whether a page is deleted by the ACLs in force: its own, or for a talk page its
@@ -521,24 +525,19 @@ async fn page(
 /// for a page whose row is not there to say it.
 pub(crate) async fn is_deleted(cx: &PgCx, tenant: &str, page: u64) -> Result<bool, String> {
     let own = crate::acl_read::current(cx, tenant, &[Target::Page(page)]).await?;
-    if own.iter().any(deletes) {
-        return Ok(true);
-    }
-    let subject = crate::queries::threads::talk_target(cx, tenant, page)
-        .await
-        .map_err(|e| sql(&e))?
-        .filter(|(kind, _)| *kind == crate::threads::TARGET_PAGE)
-        .and_then(|(_, id)| id.parse::<u64>().ok())
-        .filter(|subject| *subject != page);
-    let Some(subject) = subject else {
+    Ok(own.iter().any(deletes) || taken_with_subject(cx, tenant, page).await?)
+}
+
+/// Whether a page is a talk page that the deletion of its subject, a page or an entity,
+/// took with it.
+async fn taken_with_subject(cx: &PgCx, tenant: &str, page: u64) -> Result<bool, String> {
+    let Some(subject) = crate::acl_read::talk_subject(cx, tenant, page).await? else {
         return Ok(false);
     };
-    Ok(
-        crate::acl_read::current(cx, tenant, &[Target::Page(subject)])
-            .await?
-            .iter()
-            .any(|a| a.talk && deletes(a)),
-    )
+    Ok(crate::acl_read::current(cx, tenant, &[subject])
+        .await?
+        .iter()
+        .any(|a| a.talk && deletes(a)))
 }
 
 /// Holds or frees a reserved title (09 §4.8). A row that already exists, the page itself

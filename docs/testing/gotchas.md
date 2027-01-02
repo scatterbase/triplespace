@@ -139,6 +139,11 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   `ui/node_modules` is not in the tree: `npm ci` (about 500 MB) first, then `npm run build`,
   then the three binaries, which embed `ui/dist`. One spec runs as
   `ui/e2e/run.sh --trace off e2e/<name>.spec.js`.
+- **`ui/e2e/statements.spec.js` can fail where Wikipedia can be reached.** It saves
+  `wikimedia:enwiki-p12` as a value and compares the group on the page with the server's next
+  rendering of it. The server meanwhile reads that page's title from its site (0110 A11), so the
+  first may say "en.wikipedia.org: page 12" and the second "en.wikipedia.org: Anarchism"
+  (2027-01-02, once in three runs). Run the suite again; a difference in any other text is real.
 - `pkill -f triplespace-server` from a sandbox shell kills the calling shell too (its command line
   contains the name); match on the binary path (`pkill -f "^/home/.*/triplespace-server"`), and
   start a test server and query it within one call, since background processes die when the call

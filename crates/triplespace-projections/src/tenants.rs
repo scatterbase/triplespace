@@ -221,13 +221,26 @@ pub async fn recorded<C: GenericClient>(
     client: &C,
     slug: &str,
 ) -> Result<Option<serde_json::Value>, String> {
+    Ok(recorded_at(client, slug).await?.map(|(_, held)| held))
+}
+
+/// [`recorded`], with the record's offset in the instance `config`, from which on it can be
+/// asked whether the log has lost a later one (01 §8.3).
+///
+/// # Errors
+///
+/// As [`recorded`].
+pub async fn recorded_at<C: GenericClient>(
+    client: &C,
+    slug: &str,
+) -> Result<Option<(u64, serde_json::Value)>, String> {
     let key = format!("tenant:{slug}");
     let records = scatter_log_postgres::log::read_by_key(client.client(), CONFIG_PARTITION, &key)
         .await
         .map_err(|e| e.to_string())?;
-    for (_, record) in records.iter().rev() {
+    for (offset, record) in records.iter().rev() {
         if let Some(v) = crate::common::content(record)? {
-            return Ok(Some(crate::common::to_jsonb(&v)));
+            return Ok(Some((*offset, crate::common::to_jsonb(&v))));
         }
     }
     Ok(None)

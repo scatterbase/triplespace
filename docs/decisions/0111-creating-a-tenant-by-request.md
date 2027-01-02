@@ -2,7 +2,7 @@
 
 - **Status:** Accepted with proposed amendment (A7)
 - **Date:** 2026-11-16
-- **Updated:** 2027-01-02 (A10)
+- **Updated:** 2027-01-02 (A11)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0015](0015-record-format-and-partition-registry.md), [0079](0079-derived-issuer-codes.md), [0089](0089-the-auth-host-and-instance-logins.md)
 
@@ -129,6 +129,17 @@ James's direction, from the design discussion of 2026-11-16:
   choose instead to wait out a delay, during which a request can be withdrawn, or to require a
   second `owner`'s approval, as [0040](0040-instance-prerogatives.md) Q1 asks of expunge. It may be
   offered later; it is not a priority (James, 2026-11-16).
+- **Q2. Registering a wiki again.** A wiki whose `tenant:` record the log has lost keeps its
+  partitions and is served by nobody (A11), and only a backup that still has the record gives it
+  back, without what was written since that backup. Whether a command, such as
+  `triplespace tenant register`, may write the record anew. All it says can be found: the issuer
+  code from the wiki's founding record, the base from the graph IRIs of its partitions, which are
+  fixed as they are made, the request from the instance `log`, and the use of the host from the
+  origins of its partitions. The offset and the leaf of the lost record are named by the records
+  of the wiki's own `config` that cite it as their authority, so the new one could state which it
+  stands in for. What nothing says is the wiki's last state: an operator would have to say whether
+  it was frozen or deleted. The same command could put right a slug whose newest record is an
+  erased wiki's.
 
 ## References
 
@@ -281,5 +292,23 @@ Replaced text: 08 §6.6.
   - **The accounts' private rows are deleted after the erasure alone,** and not before it as well. They are deleted on the accounts service's connection, outside the unit of work that erases. Where that unit gave up, as it does while a backup runs (A5), the rows were gone and the tenant was not, which mattered little while its deletion could no longer be cancelled. What is lost is that a failure to delete them kept the tenant from being erased: now the erasure stands, and the rows stay until the provisioner's next look, within a minute and for an hour, its next start, or `triplespace migrate`, each of which deletes them as it does what is written late. So each of these now also deletes what an account of another tenant has of a record of an erased one, such as a notification, which only the earlier deletion did. Without a login that may delete them an erasure waits as before.
 
   Chapter text: 08 §6.6.
+
+Replaced text: 08 §6.6.
+
+### A11. What the log has lost is neither done again nor taken for an erasure
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building the provisioner's handling of a log that has lost records, 2027-01-02; unconfirmed
+- **Change:** amends §4 (A7), §10 (A8, A10)
+- **Summary:** Where the log has lost records, the provisioner does nothing for a request whose outcome may be among them, erases no wiki whose deletion a lost record may have cancelled, and gives nobody the address of a wiki that has partitions. After `triplespace rebuild --accept-lost` it went by the newest record left. Where that was the erasure of an earlier wiki with the slug, it deleted the private rows of the living one at every look, and then failed, which also held up every other request. Where it was the earlier wiki's deletion, it dropped the living wiki whole. What was decided:
+  - **Such a request waits, and is not refused.** A refusal is a record for good, and the lost record may come back with a restore of an earlier backup. The cost is that a request which was never carried out waits as well, where anything was lost after it was filed, and has to be filed again; and that `Special:Tenants` shows it as pending for ever. Until now a request to undelete a wiki or to accept the primary role was carried out again where the record of it was lost, which put back what the log had lost. It now waits too, since nothing tells that from a request whose effect was undone since.
+  - **What is lost after a request is told by time.** The instance `config` and the instance `log` are two partitions, so the records of the one are set against a request in the other by when they were appended (0013 A136), and by the checkpoints, which a lost record does not take with it. A request filed between the loss of the last records and the next checkpoint is taken for one from before it.
+  - **A new request for the address is refused,** with `ts-tenant-invalid`, unlike one from before the loss: it gets an answer, and can be filed again.
+  - **An erasure in doubt waits for the operator,** who cancels the deletion and deletes the wiki again. The cost is that a loss of any record after the deletion, whatever it was about, keeps a deleted wiki past its grace period until somebody acts.
+  - **Whose the partitions are** is asked of the founding record, whose leaf the issuer code is made from, and not of the registry or of a new column.
+  - **What waits is said once,** and no longer at every look, a minute apart. An erasure that waits is now among what a look reports, as a request is.
+  - **A row that says its tenant is not looked for by its partition** when what an erased wiki left is deleted (A10). Of a wiki that stands, the row in `log.partition` may be lost, and its accounts' bindings to their logins went with the next wiki erased.
+
+  No command registers the wiki again: Q2. Chapter text: 08 §1.4, §6.6.
 
 Replaced text: 08 §6.6.

@@ -7,9 +7,9 @@
 //! is a `LIKE` pattern and `namespace` a number. `POST /nuke` takes the same fields in
 //! its body with `select` (the candidates' IDs, all of them where absent), `reason`, and,
 //! above `nuke.confirm_threshold` candidates, `confirm`: the target's name typed again.
-//! `deletetalk` takes a deleted page's talk page with it, and `hide_summaries` hides the
-//! edit summaries of the target's records under the selection, which needs
-//! `deleterevision` as well.
+//! `deletetalk` takes the talk page of a deleted page or entity with it, and
+//! `hide_summaries` hides the edit summaries of the target's records under the selection,
+//! which needs `deleterevision` as well.
 
 use std::collections::BTreeMap;
 

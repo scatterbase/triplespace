@@ -1959,11 +1959,13 @@ pub(crate) mod tests {
         }
     }
 
-    /// payloads.md §6; 09 §6.6 (0126 A83): the basis of an erasure that took something whole
-    /// says what that was under, by numbers and keys, and leaves out what there is none of;
-    /// it reads back as it was written, and a holder of the right is not given it.
+    /// payloads.md §6; 09 §6.6 (0126 A83, A86): the basis of an erasure that took something
+    /// whole says what that was under, by numbers and keys, and which talk pages a thread's
+    /// records named, and leaves out what there is none of and what is not known; it reads
+    /// back as it was written, and a holder of the right is not given it.
     #[test]
     fn a_basis_says_where_a_thing_stood() {
+        use crate::gone::Named;
         use scatter_actors::acl::SetMember;
         let bare = Stood {
             what: SetMember::Page(12),
@@ -1974,6 +1976,7 @@ pub(crate) mod tests {
             subjects: [].into(),
             actors: [].into(),
             encloses: [].into(),
+            talks: None,
         };
         let erase = Erase {
             targets: Targets::Offsets(vec![3]),
@@ -1988,6 +1991,11 @@ pub(crate) mod tests {
                     subjects: [8].into(),
                     actors: ["local:1".to_string()].into(),
                     encloses: [13].into(),
+                    talks: Some(vec![Named { id: 30, offset: 2 }]),
+                    ..bare.clone()
+                },
+                Stood {
+                    talks: Some(vec![]),
                     ..bare.clone()
                 },
                 bare.clone(),
@@ -2005,7 +2013,9 @@ pub(crate) mod tests {
             basis,
             json!({"reason": "legal", "authority": "notice:7", "stood": [
                 {"kind": "page", "id": 12, "namespaces": [5, 214], "home": 30, "pages": [9],
-                 "subjects": [8], "actors": ["local:1"], "encloses": [13]},
+                 "subjects": [8], "actors": ["local:1"], "encloses": [13],
+                 "talks": [{"id": 30, "offset": 2}]},
+                {"kind": "page", "id": 12, "namespaces": [4], "talks": []},
                 {"kind": "page", "id": 12, "namespaces": [4]},
                 {"kind": "entity", "id": "lb:Q5", "type": "item"},
             ]})

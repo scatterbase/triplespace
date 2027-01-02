@@ -1519,7 +1519,7 @@ async fn mirror_partition(client: &tokio_postgres::Transaction<'_>, partition: u
 #[tokio::test]
 async fn the_records_a_partition_lost_are_found() {
     use scatter_log::Lost;
-    use scatter_log_postgres::reads::{lost, lost_among};
+    use scatter_log_postgres::reads::{lost, lost_among, lost_since};
     if skipped() {
         return;
     }
@@ -1564,6 +1564,17 @@ async fn the_records_a_partition_lost_are_found() {
     );
     let asked = lost_among(&tx, 10, &[0, 4]).await.unwrap();
     assert_eq!(runs(asked), Some((10, 1, std::iter::once(0..1).collect())));
+    for (partition, from, found) in [
+        (9, 0, true),
+        (9, 11, true),
+        (9, 12, false),
+        (9, 99, false),
+        (10, 5, true),
+        (10, 6, false),
+    ] {
+        let since = lost_since(&tx, partition, from).await.unwrap();
+        assert_eq!(since, found, "{partition} from {from}");
+    }
     // A login that row-level security keeps from the records is told so, and not that they
     // are lost.
     tx.batch_execute(
@@ -1580,6 +1591,8 @@ async fn the_records_a_partition_lost_are_found() {
         let e = asked.unwrap_err().to_string();
         assert!(e.contains("login `ts_reads_nothing`, which may not"), "{e}");
     }
+    let e = lost_since(&tx, 9, 4).await.unwrap_err().to_string();
+    assert!(e.contains("login `ts_reads_nothing`, which may not"), "{e}");
     tx.batch_execute("RESET ROLE").await.unwrap();
     // The record table of a partition is emptied, by its owner with the trigger put aside.
     tx.batch_execute(
@@ -1591,6 +1604,57 @@ async fn the_records_a_partition_lost_are_found() {
     let all = std::iter::once(0..12).collect();
     assert_eq!(runs(lost(&tx, 9).await.unwrap()), Some((9, 12, all)));
     assert_eq!(lost(&tx, 999).await.unwrap(), None, "no such partition");
+}
+
+// 01 §8.3 (0006 A86): how much of a partition was there at a time is known by the records
+// left, whose times follow their offsets, and by the heads signed by then, which a lost
+// record does not take with it; and no record that may have come later is counted.
+#[tokio::test]
+async fn how_much_was_appended_by_a_time_is_known_without_the_lost() {
+    use scatter_log_postgres::reads::appended_by;
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    let tx = client.transaction().await.unwrap();
+    let info = scatter_log_postgres::partition::PartitionInfo::unnamed(9);
+    log::create_partition(&tx, 9, Segments::new(4).unwrap(), &info)
+        .await
+        .unwrap();
+    assert_eq!(appended_by(&tx, 9, 5000).await.unwrap(), 0, "empty");
+    let mut store = PgLog::new(&tx);
+    for n in 0..8 {
+        store.append(9, draft(n)).await.unwrap();
+    }
+    tx.batch_execute(
+        "ALTER TABLE log.record DISABLE TRIGGER append_only_update;
+         ALTER TABLE log.record DISABLE TRIGGER append_only_delete;
+         UPDATE log.record SET appended_at = 1000 * (\"offset\" + 1) WHERE partition = 9;
+         DELETE FROM log.record WHERE partition = 9 AND \"offset\" IN (3, 6, 7)",
+    )
+    .await
+    .unwrap();
+    // The fourth, at 4000, is gone, and the last two: nothing says when they came.
+    for (time, known) in [
+        (999, 0),
+        (1000, 1),
+        (3000, 3),
+        (4500, 3),
+        (5000, 5),
+        (9999, 6),
+    ] {
+        assert_eq!(appended_by(&tx, 9, time).await.unwrap(), known, "{time}");
+    }
+    tx.batch_execute(
+        "INSERT INTO log.checkpoint (partition, tree_size, root, key_id, signed_note, written_at)
+         VALUES (9, 4, '', '', '', to_timestamp(0.0045)),
+                (9, 8, '', '', '', to_timestamp(0.02))",
+    )
+    .await
+    .unwrap();
+    for (time, known) in [(4499, 3), (4500, 4), (5000, 5), (9999, 6), (20_000, 8)] {
+        assert_eq!(appended_by(&tx, 9, time).await.unwrap(), known, "{time}");
+    }
 }
 
 // 0006 A62: the reads of `log.record` that other crates make answer from the records, and
@@ -1860,6 +1924,15 @@ async fn the_reads_other_crates_make_check_the_hash() {
         let all = (from..4).filter(|_| found).collect::<Vec<_>>();
         assert_eq!(offsets, all, "{payload} from {from}");
     }
+    let first = async |payloads: &[&str], from, most| -> Vec<u64> {
+        let records = reads::first_of_payloads(&tx, 41, payloads, from, most).await;
+        records.unwrap().iter().map(|r| r.header().offset).collect()
+    };
+    let both = [PAYLOAD, "scatter:v0/other"];
+    assert_eq!(first(&both, 0, 3).await, [0, 1, 2]);
+    assert_eq!(first(&both, 3, 3).await, [3]);
+    assert_eq!(first(&both, 4, 3).await, [0_u64; 0]);
+    assert_eq!(first(&both[1..], 0, 3).await, [0_u64; 0]);
 
     rewritten(
         &tx,
@@ -1905,10 +1978,16 @@ async fn the_reads_other_crates_make_check_the_hash() {
         refused(erased.unwrap_err());
         let records = reads::of_payload_from(&tx, 41, payload, 0).await;
         refused(records.unwrap_err());
+        let first = reads::first_of_payloads(&tx, 41, &[payload], 0, 9).await;
+        refused(first.unwrap_err());
         let since = reads::appended_since(&tx, 41, payload, 0).await;
         refused(since.unwrap_err());
     }
     refused(reads::lost(&tx, 41).await.unwrap_err());
+    for from in [0, 9] {
+        refused(reads::lost_since(&tx, 41, from).await.unwrap_err());
+        refused(reads::appended_by(&tx, 41, from).await.unwrap_err());
+    }
     for offset in [0, 9] {
         refused(reads::lost_among(&tx, 41, &[offset]).await.unwrap_err());
         refused(reads::leaf_at(&tx, 41, offset).await.unwrap_err());

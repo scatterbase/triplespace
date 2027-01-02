@@ -376,6 +376,68 @@ pub async fn lost<C: PgClient>(client: &C, partition: u64) -> Result<Option<Lost
     }))
 }
 
+/// Whether any of the records [`lost`] would name is at offset `from` or after it. The caller
+/// asks, as there, of a partition whose history is `full` alone. What is before `from` is not
+/// read.
+///
+/// # Errors
+///
+/// As [`lost`].
+pub async fn lost_since<C: PgClient>(
+    client: &C,
+    partition: u64,
+    from: u64,
+) -> Result<bool, StoreError> {
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, p.next_offset - $2::bigint,
+                (SELECT count(*) FROM log.record r
+                  WHERE r.partition = $1 AND r.\"offset\" >= $2 AND r.\"offset\" < p.next_offset)
+           FROM log.partition p WHERE p.partition = $1",
+        &[&partition_to_db(partition), &to_db(from)?],
+    )
+    .await?;
+    let lacks = checked(rows, |r| r.get::<_, i64>(2) > r.get::<_, i64>(3))?;
+    if lacks.is_empty() {
+        return Ok(false);
+    }
+    readable(client, partition).await?;
+    Ok(true)
+}
+
+/// How many of the partition's records, from its first on, are known to have been appended by
+/// `time` (µs since the epoch), whether or not each is still there: those up to the last that
+/// is left and says so, since a partition's times follow its offsets (0013 A136), and those
+/// that a checkpoint written by then covers. What a later one may have been is not known, so
+/// with [`lost_since`] it tells whether anything appended after `time` may be lost.
+///
+/// # Errors
+///
+/// The database's, or a hash function this release does not compute.
+pub async fn appended_by<C: PgClient>(
+    client: &C,
+    partition: u64,
+    time: u64,
+) -> Result<u64, StoreError> {
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash,
+                greatest((SELECT r.\"offset\" + 1 FROM log.record r
+                           WHERE r.partition = $1 AND r.appended_at <= $2
+                           ORDER BY r.\"offset\" DESC LIMIT 1),
+                         (SELECT max(c.tree_size) FROM log.checkpoint c
+                           WHERE c.partition = $1
+                             AND extract(epoch FROM c.written_at) * 1000000 <= $2::bigint),
+                         0)
+           FROM log.partition p WHERE p.partition = $1",
+        &[&partition_to_db(partition), &to_db(time)?],
+    )
+    .await?;
+    checked(rows, int(2))?
+        .first()
+        .map_or(Ok(0), |r| from_db(r.get(2)))
+}
+
 /// Refuses to judge a partition none of whose records are seen by a login that row-level
 /// security applies to, as the accounts' are not by a public role's (03 §1.2): they are
 /// there, or they are lost, and to this login both look the same.
@@ -489,6 +551,40 @@ pub async fn of_payload_from<C: PgClient>(
            LEFT JOIN log.record r ON r.partition = $1 AND r.\"offset\" >= $3 AND r.payload_type = $2
           WHERE p.partition = $1 ORDER BY r.\"offset\"",
         &[&partition_to_db(partition), &payload, &to_db(from)?],
+    )
+    .await?;
+    checked(rows, int(2))?
+        .iter()
+        .map(|r| record_from(r.get(3), r.get(4)))
+        .collect()
+}
+
+/// The first `most` records of any of the payload types at offset `from` of the partition or
+/// after it, in offset order: for a reader that goes through all of them a part at a time.
+///
+/// # Errors
+///
+/// The database's, or a hash function this release does not compute.
+pub async fn first_of_payloads<C: PgClient>(
+    client: &C,
+    partition: u64,
+    payloads: &[&str],
+    from: u64,
+    most: u32,
+) -> Result<Vec<Record>, StoreError> {
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, r.\"offset\", r.header, r.body FROM log.partition p
+           LEFT JOIN LATERAL (SELECT * FROM log.record
+                               WHERE partition = $1 AND \"offset\" >= $3 AND payload_type = ANY($2)
+                               ORDER BY \"offset\" LIMIT $4) r ON true
+          WHERE p.partition = $1 ORDER BY r.\"offset\"",
+        &[
+            &partition_to_db(partition),
+            &payloads,
+            &to_db(from)?,
+            &i64::from(most),
+        ],
     )
     .await?;
     checked(rows, int(2))?

@@ -38,6 +38,16 @@ fn form(body: &[u8]) -> BTreeMap<String, String> {
     url::form_urlencoded::parse(body).into_owned().collect()
 }
 
+/// The title a query is of (`titles=` or `letitle=`), or nothing.
+fn named_title(q: &str) -> String {
+    let query = q.split_once('?').map_or("", |(_, query)| query);
+    let fields = form(query.as_bytes());
+    ["titles", "letitle"]
+        .iter()
+        .find_map(|k| fields.get(*k).cloned())
+        .unwrap_or_default()
+}
+
 fn siteinfo() -> Value {
     json!({"query": {
         "general": {"sitename": "librarybase", "server": "https://librarybase.org", "lang": "en", "mainpage": "Project:Home"},
@@ -127,6 +137,48 @@ impl FakeApi {
                 StatusCode::OK,
                 json!({"query": {"pages": [{"pageid": 5, "ns": 4, "title": "Project:Open", "revisions": [
                     {"revid": 31, "parentid": 30, "user": "Mallory", "timestamp": "2026-11-01T10:00:00Z", "comment": "lol"}]}]}}),
+            );
+        }
+        // A thread of each of these talk pages was deleted by itself, which their logs say.
+        let named = named_title(q);
+        let thread = json!({"logid": 8, "action": "delete", "type": "delete", "user": "Bob",
+            "timestamp": "2026-10-23T20:00:00Z", "comment": "/* delete/delete */ spam", "ns": 214,
+            "pageid": 21, "title": "Thread:21", "params": {"talk": false}});
+        if q.contains("list=logevents")
+            && matches!(named.as_str(), "Project talk:Heard" | "Project talk:Back")
+        {
+            return (StatusCode::OK, json!({"query": {"logevents": [thread]}}));
+        }
+        // Project:Heard and Item:Q7 were deleted with their talk pages, and Project:Back with
+        // one that was undeleted since; Project talk:Alone was deleted by itself.
+        if q.contains("list=logevents")
+            && let Some((title, talk)) = match named.as_str() {
+                "Project:Heard" | "Project:Back" | "Item:Q7" => Some((named.as_str(), true)),
+                "Project talk:Alone" => Some((named.as_str(), false)),
+                _ => None,
+            }
+        {
+            let own = json!({"logid": 9, "action": "delete", "type": "delete", "user": "Alice",
+                "timestamp": "2026-10-24T20:00:00Z", "comment": "/* delete/delete */ loud", "ns": 4, "pageid": 8,
+                "title": title, "params": {"talk": talk}});
+            let events = if talk { vec![own] } else { vec![thread, own] };
+            return (StatusCode::OK, json!({"query": {"logevents": events}}));
+        }
+        if q.contains("prop=info")
+            && matches!(
+                named.as_str(),
+                "Project:Heard" | "Project talk:Heard" | "Project talk:Alone"
+            )
+        {
+            return (
+                StatusCode::OK,
+                json!({"query": {"pages": [{"ns": 5, "title": named, "missing": true}]}}),
+            );
+        }
+        if q.contains("prop=deletedrevisions") && named == "Item:Q7" {
+            return (
+                StatusCode::OK,
+                json!({"query": {"pages": [{"ns": 120, "title": named, "missing": true}]}}),
             );
         }
         if q.contains("list=logevents") {
@@ -876,6 +928,87 @@ async fn a_deleted_page_shows_its_deletion_and_the_way_back() {
     assert_eq!(f["title"], "Project:Gone");
     assert_eq!(f["reason"], "back");
     assert!(!f.contains_key("revisions"), "{f:?}");
+}
+
+/// 19 §6.3 (0023 A36; 09 §6.2): a deleted talk page shows its deletion, its own or that of
+/// its subject, which took it, and offers the way back, whole: there are no revisions to
+/// choose among. One that was undeleted since, or whose subject was deleted without it, is
+/// not said to be deleted.
+#[tokio::test]
+async fn a_deleted_talk_page_shows_its_deletion_and_the_way_back() {
+    let api = FakeApi::default();
+    for (title, log) in [
+        ("Project_talk:Heard", "Project:Heard"),
+        ("Project_talk:Alone", "Project_talk:Alone"),
+    ] {
+        let (status, body) = get(&api, &format!("/wiki/{title}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{title}: {body}");
+        assert!(
+            body.contains("This page was deleted by Alice on 2026-10-24T20:00:00Z: loud"),
+            "{title}: {body}"
+        );
+        assert!(
+            body.contains(&format!("type=delete&amp;page={log}\"")),
+            "{title}: {body}"
+        );
+        assert!(!body.contains("the old text"), "{title}: {body}");
+        assert!(!body.contains("class=\"ts-undelete\""), "{title}: {body}");
+        for uri in [
+            format!("/wiki/{title}"),
+            format!("/wiki/Special:Undelete/{title}"),
+        ] {
+            let (status, body) = get(&api, &uri, Some("alice")).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+            assert!(body.contains("the old text"), "{uri}: {body}");
+            assert!(body.contains("class=\"ts-undelete\""), "{uri}: {body}");
+            assert!(!body.contains("name=\"revs\""), "{uri}: {body}");
+        }
+        let (status, headers, _) = post(
+            &api,
+            &format!("/w/index.php?title={title}&action=undelete"),
+            "alice",
+            &[("token", "csrf-alice+\\"), ("reason", "back")],
+        )
+        .await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        assert!(
+            headers[header::LOCATION]
+                .to_str()
+                .unwrap()
+                .ends_with(&format!("/wiki/{title}"))
+        );
+        let (_, f) = last_write(&api);
+        assert_eq!(f["action"], "undelete");
+        assert_eq!(f["title"], title.replace('_', " "));
+        assert!(!f.contains_key("revisions"), "{f:?}");
+    }
+    for title in ["Project_talk:Back", "Project_talk:Gone"] {
+        let uri = format!("/wiki/Special:Undelete/{title}");
+        let (status, body) = get(&api, &uri, Some("alice")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{title}: {body}");
+        assert!(!body.contains("was deleted by"), "{title}: {body}");
+    }
+}
+
+/// 19 §6.3 (0023 A35): an entity's Delete form offers its talk page as a page's does, a talk
+/// page's does not, and a deleted entity has the Undelete form, whose content
+/// `deletedrevisions` does not give.
+#[tokio::test]
+async fn the_forms_of_an_entity_and_of_a_talk_page_say_what_they_do() {
+    let api = FakeApi::default();
+    for (title, offered) in [("Item:Q5", true), ("Project_talk:Open", false)] {
+        let uri = format!("/w/index.php?title={title}&action=delete");
+        let (status, body) = get(&api, &uri, Some("alice")).await;
+        assert_eq!(status, StatusCode::OK, "{title}: {body}");
+        assert!(body.contains("class=\"ts-delete\""), "{title}: {body}");
+        assert_eq!(body.contains("name=\"talk\""), offered, "{title}: {body}");
+    }
+    let (_, body) = get(&api, "/wiki/Special:Undelete/Item:Q7", Some("alice")).await;
+    assert!(body.contains("This page was deleted by Alice"), "{body}");
+    assert!(body.contains("class=\"ts-undelete\""), "{body}");
+    let (_, body) = get(&api, "/wiki/Special:Undelete/Item:Q7", None).await;
+    assert!(body.contains("This page was deleted by Alice"), "{body}");
+    assert!(!body.contains("class=\"ts-undelete\""), "{body}");
 }
 
 /// 19 §6.3 (0023 §9; 09 §4.3): the Undelete form lists a deleted page's revisions with a

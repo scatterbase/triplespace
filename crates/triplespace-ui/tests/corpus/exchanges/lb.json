@@ -1963,6 +1963,86 @@
   },
   {
     "method": "GET",
+    "path_and_query": "/w/api.php?action=query&list=logevents&letype=delete&letitle=Item+talk%3AQ404&lelimit=50&format=json&formatversion=2",
+    "status": 200,
+    "headers": {
+      "cache-control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
+      "cache-tag": "tenant:librarybase",
+      "content-length": "47",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Wed, 30 Dec 2026 05:46:34 GMT",
+      "etag": "\"9b8a5359db2b6f583784e5b74003b5e0\"",
+      "vary": "Accept, Accept-Language"
+    },
+    "json": {
+      "batchcomplete": true,
+      "query": {
+        "logevents": []
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path_and_query": "/w/api.php?action=query&list=logevents&letype=delete&letitle=Item+talk%3AQ6&lelimit=50&format=json&formatversion=2",
+    "status": 200,
+    "headers": {
+      "cache-control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
+      "cache-tag": "tenant:librarybase",
+      "content-length": "47",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Wed, 30 Dec 2026 05:46:34 GMT",
+      "etag": "\"9b8a5359db2b6f583784e5b74003b5e0\"",
+      "vary": "Accept, Accept-Language"
+    },
+    "json": {
+      "batchcomplete": true,
+      "query": {
+        "logevents": []
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path_and_query": "/w/api.php?action=query&list=logevents&letype=delete&letitle=Item%3AQ404&lelimit=1&format=json&formatversion=2",
+    "status": 200,
+    "headers": {
+      "cache-control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
+      "cache-tag": "tenant:librarybase",
+      "content-length": "47",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Wed, 30 Dec 2026 05:46:34 GMT",
+      "etag": "\"9b8a5359db2b6f583784e5b74003b5e0\"",
+      "vary": "Accept, Accept-Language"
+    },
+    "json": {
+      "batchcomplete": true,
+      "query": {
+        "logevents": []
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path_and_query": "/w/api.php?action=query&list=logevents&letype=delete&letitle=Item%3AQ6&lelimit=1&format=json&formatversion=2",
+    "status": 200,
+    "headers": {
+      "cache-control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
+      "cache-tag": "tenant:librarybase",
+      "content-length": "47",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Wed, 30 Dec 2026 05:46:34 GMT",
+      "etag": "\"9b8a5359db2b6f583784e5b74003b5e0\"",
+      "vary": "Accept, Accept-Language"
+    },
+    "json": {
+      "batchcomplete": true,
+      "query": {
+        "logevents": []
+      }
+    }
+  },
+  {
+    "method": "GET",
     "path_and_query": "/w/api.php?action=query&list=logevents&letype=delete&letitle=Nothing+here&lelimit=1&format=json&formatversion=2",
     "status": 200,
     "headers": {

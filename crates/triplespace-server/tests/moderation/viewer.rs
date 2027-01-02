@@ -2,6 +2,7 @@
 //! same target, and the two findings of the audit of 2026-12-08 that waited on it (R20, and
 //! what was left of R7).
 
+use super::gone::a_thread_on;
 use super::*;
 
 /// An item of the loaded source `lb` that nothing restricts by itself.
@@ -598,6 +599,33 @@ async fn the_chain_and_its_index_agree_on_every_target_of_the_battery() {
         ))
         .await;
     assert!(r.get("error").is_none(), "{r}");
+    // The same of items, whose ACL is keyed by the entity and whose talk page by its page ID:
+    // one confidential, one deleted while it is, and that with its talk page (0023 A35).
+    for (label, flag) in [
+        ("Taken", None),
+        ("Keptgone", Some("")),
+        ("Bothgone", Some("&deletetalk=1")),
+    ] {
+        let id = item(&mut alice, label, &t).await;
+        let about = "SELECT page_id FROM view.entity WHERE tenant = $1 AND id = $2";
+        let about: i64 = db.query_one(about, &[&TENANT, &id]).await.unwrap().get(0);
+        let on = json!({"kind": "page", "id": about});
+        a_thread_on(&mut alice, &at, on).await;
+        let body = json!({"restrictions": {"read": {"group": "board"}}, "talk": true,
+                          "token": at});
+        let r = alice
+            .rest("PUT", &format!("/acl/entity/{id}"), Some(body))
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{label}: {}", r.body);
+        if let Some(flag) = flag {
+            let r = alice
+                .api_post(&format!(
+                    "action=delete&title=Item:{id}{flag}&reason=Agreed&token={t}"
+                ))
+                .await;
+            assert!(r.get("error").is_none(), "{label}: {r}");
+        }
+    }
     app.work_until_idle(100_000).await.unwrap();
 
     // The principals: the battery's five, the hidden account itself, and one that holds

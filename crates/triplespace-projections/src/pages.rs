@@ -1818,6 +1818,7 @@ pub(crate) async fn put_thread(
 }
 
 /// Writes a talk page's row when its first thread is attached; one that exists is left.
+/// `latest` is `None` where no thread there is known yet.
 ///
 /// # Errors
 ///
@@ -1827,9 +1828,12 @@ pub(crate) async fn put_talk(
     tenant: &str,
     talk: i64,
     named: (i32, &str),
-    latest: Latest,
+    latest: Option<Latest>,
 ) -> Result<u64, String> {
-    let ((ns, title), (offset, revid, at)) = (named, latest);
+    let (ns, title) = named;
+    let (offset, revid, at) = latest.map_or((None, None, None), |(offset, revid, at)| {
+        (Some(offset), Some(revid), Some(at))
+    });
     cx.execute(
         "INSERT INTO view.page (tenant, page_id, ns, title, content_model, latest_offset,
            latest_revid, latest_at, revisions, reserved)

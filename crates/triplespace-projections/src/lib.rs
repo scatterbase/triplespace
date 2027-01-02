@@ -54,6 +54,7 @@ pub mod shown;
 pub mod site_stats;
 pub mod sitelinks;
 pub mod sources;
+pub mod talk_begun;
 pub mod tenants;
 pub mod threads;
 pub mod vacuum;
@@ -94,7 +95,7 @@ pub fn milestone_pipeline<B: Backend<Cx = PgCx>>(
         .with(JobProjection)?
         .with(PageProjection)?
         .with(files::FileProjection)?
-        .with(threads::ThreadProjection)?
+        .with(threads::ThreadProjection::default())?
         .with(moderation::ModerationProjection)?
         .with(EntityProjection::default())?
         .with(ActivityProjection)?

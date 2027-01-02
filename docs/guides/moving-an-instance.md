@@ -266,7 +266,10 @@ written of a wiki whose own entities' log lost any, and `triplespace rebuild` ne
 
 The restore then ends by naming what is missing, and what it *passed over*: a record that is
 there and needs one that is not, such as the end of a job whose start is lost. If it says that the
-record that registers a wiki is gone, that wiki is not served. If it says that nothing makes a
+record that registers a wiki is gone, that wiki is not served; what it holds is kept, and its
+address is given to no other. Requests and erasures of wikis that the lost records may have
+settled wait, and the provisioner says what to do
+([Hosting several wikis](hosting-several-wikis.md)). If it says that nothing makes a
 partition again, that wiki can never save to it: without its `pages` it saves no page, and without
 its `local` no item, so look hard for an earlier backup before you go on. A lost record may also
 have been one that deleted or hid something, which then shows again: look the wiki over before you

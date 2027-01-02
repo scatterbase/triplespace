@@ -298,7 +298,7 @@ An adopted revision is an `edit` row at its source time, with the `bot` flag, th
 
 ### 4.1 A feed is activity rows filtered by a target set
 
-*Sources: [0020](../decisions/0020-change-feeds.md) §1, A26, A27.*
+*Sources: [0020](../decisions/0020-change-feeds.md) §1, A26, A27; [0023](../decisions/0023-moderation.md) A35.*
 
 A **feed** is defined by three things:
 
@@ -314,7 +314,7 @@ Its rows are the activity rows of §3.1, redacted for the viewer as [0012](../de
 
 **A deleted target's changes leave the lists** ([0020](../decisions/0020-change-feeds.md) §1, A19). Recent changes, contributions and watchlists, the everything, actor and watched sets, leave out the change rows (`edit`, `sync`, `erased`) of a page, thread or local entity that is deleted now, for every viewer, the deletion group included, as MediaWiki moves a deleted page's revisions out of `recentchanges`. Its log events stay, its deletion's among them. A one-target history and a talk page's composite history keep the rows, which is where `prop=deletedrevisions` and the deletion group read them ([09](09-security-and-moderation.md) §6.2). The test is made when the list is read, so an undeletion brings the rows back.
 
-**A history asked for by its target alone keeps them only for the deletion group** ([0020](../decisions/0020-change-feeds.md) A26). `GET /activity?target=` names a page or an entity and passes no gate of a route of its own, where a page's and an entity's history routes answer that a deleted one is gone. So for a caller without `deletedhistory` it leaves out a deleted target's change rows as a list does, and keeps its log events, the deletion's among them; a caller with the right is answered the rows as before.
+**A history asked for by its target alone keeps them only for the deletion group** ([0020](../decisions/0020-change-feeds.md) A26). `GET /activity?target=` names a page or an entity and passes no gate of a route of its own, where a page's and an entity's history routes answer that a deleted one is gone. So for a caller without `deletedhistory` it leaves out a deleted target's change rows as a list does, and keeps its log events, the deletion's among them; a caller with the right is answered the rows as before. `list=logevents&letitle=` asks the same way ([0023](../decisions/0023-moderation.md) A35): the row of the making of a page or a thread is both a change and an event of the log, so the log of a deleted page's title leaves it out, and that of a deleted talk page's title those of the threads on it.
 
 **Every list of changes the UI or the API shows is one of these.** No feature builds its own list. That is the rule that keeps a history, a watchlist and the downstream stream from drifting apart.
 

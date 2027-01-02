@@ -7,17 +7,19 @@
 //! away and retires the ACL only when nothing is left, and protecting a deleted page keeps
 //! it deleted. Hiding merges the parts already hidden with those named.
 //!
-//! - **`action=delete`**: `title` or `pageid`, `reason`, `deletetalk`. Document pages,
-//!   threads and local entities by title (`Q5`, `Property:P3`); a mirrored entity is its
-//!   provider's to moderate (`ts-not-supported`).
+//! - **`action=delete`**: `title` or `pageid`, `reason`, `deletetalk`, which takes the talk
+//!   page of a page or an entity with it. Document pages, threads and local entities by
+//!   title (`Q5`, `Property:P3`); a mirrored entity is its provider's to moderate
+//!   (`ts-not-supported`).
 //! - **`action=undelete`**: `title`, `reason`, and `pageid` (ours) to choose among several
 //!   deleted pages that had the title, which is otherwise `ts-ambiguous-undelete`, listing
-//!   their IDs. `timestamps` or `revisions` name the revisions to restore (partial
-//!   undeletion, 09 §4.3), of a page or an entity: the others stay hidden under `record`
-//!   ACLs to the deletion group, written in the same transaction before the target's ACL is
-//!   retired, and the `delete/restore` event lists them as `kept`. An entity's latest
-//!   revision is not kept back (0023 A32). A title a new page or a reservation has taken
-//!   meanwhile is `ts-title-taken`.
+//!   their IDs, or to name without a title a talk page that has none. A talk page comes
+//!   back whole, whether its own deletion or its subject's took it. `timestamps` or
+//!   `revisions` name the revisions to restore (partial undeletion, 09 §4.3), of a page or
+//!   an entity: the others stay hidden under `record` ACLs to the deletion group, written in
+//!   the same transaction before the target's ACL is retired, and the `delete/restore`
+//!   event lists them as `kept`. An entity's latest revision is not kept back (0023 A32).
+//!   A title a new page or a reservation has taken meanwhile is `ts-title-taken`.
 //! - **`action=protect`**: `title` or `pageid`, `protections` (`edit=autoconfirmed|move=sysop`,
 //!   `read={group}` for a confidential restriction, `{action}=all` to lift one), `expiry`
 //!   (one, or one per protection), `reason`, and `tstalk` (`1` or `0`), which takes the
@@ -439,10 +441,7 @@ pub async fn delete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     acl.restrictions
         .insert(READ.into(), Restriction::to_group(&delete_group, None));
     acl.read_kind = Some(ReadKind::Moderation);
-    acl.talk = match &target {
-        Target::Page(page) if ctx.params.flag("deletetalk") => takes_talk(ctx, *page).await?,
-        _ => ctx.params.flag("deletetalk"),
-    };
+    acl.talk = ctx.params.flag("deletetalk") && takes_talk(ctx, &target).await?;
     let (logid, _) = save(ctx, target, Some(acl), read, &reason, &suppress_group, None).await?;
     Ok(ApiResponse::ok(json!({"delete": {
         "title": title,
@@ -451,14 +450,25 @@ pub async fn delete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     }})))
 }
 
-/// Whether a deletion with `deletetalk` takes the page's talk page: the talk page is a
-/// target of the deletion too, so `delete` is checked on its chain as on the page's
-/// (09 §4.4, §5.5). A talk page the caller may not read does not exist for it and is left
-/// as it is, as a page with no talk page is; one whose ACL keeps `delete` from the caller
-/// refuses the request.
-async fn takes_talk(ctx: &Ctx, page: u64) -> Result<bool, ApiError> {
+/// Whether a deletion with `deletetalk` takes the talk page of the target, a page or an
+/// entity: the talk page is a target of the deletion too, so `delete` is checked on its
+/// chain as on its subject's (09 §4.4, §5.5). A talk page the caller may not read does not
+/// exist for it and is left as it is, as a page with no talk page is; one whose ACL keeps
+/// `delete` from the caller refuses the request.
+async fn takes_talk(ctx: &Ctx, target: &Target) -> Result<bool, ApiError> {
     use scatter_actors::acl::{ReadDecision, check_on, read_decision};
-    use triplespace_projections::acl_read::{listing_chain, listing_scope};
+    use triplespace_projections::acl_read::{entity_page, listing_chain, listing_scope};
+    // A talk page is kept under its subject's page ID, which an entity has too.
+    let page = match target {
+        Target::Page(page) => Some(*page),
+        Target::Entity(id) => entity_page(ctx.db(), &ctx.tenant.slug, id)
+            .await
+            .map_err(ApiError::internal)?,
+        _ => None,
+    };
+    let Some(page) = page else {
+        return Ok(false);
+    };
     let listed = scatter_threads::Target::Page(page);
     let chain = listing_chain(ctx.db(), &ctx.tenant.slug, &listed)
         .await
@@ -479,110 +489,208 @@ async fn takes_talk(ctx: &Ctx, page: u64) -> Result<bool, ApiError> {
     Ok(true)
 }
 
+/// The deleted page an undeletion names: by `title`, with `pageid` to choose where several
+/// had it; or by `pageid` alone, which is the way to a talk page that has no title, its
+/// page having been erased (09 §6.2). Its title is given as its row has it, where it has one.
+///
+/// A deleted page that is confidential to a group the caller is outside is not one of its
+/// deleted pages to undelete, list or count (09 §5.3).
+async fn deleted_page(ctx: &Ctx, site: &Site) -> Result<(u64, Option<(i32, String)>), ApiError> {
+    let tenant = &ctx.tenant.slug;
+    let asked = match ctx.params.get("pageid") {
+        Some(p) => Some(
+            p.parse::<u64>()
+                .map_err(|_| ApiError::bad_value("pageid", p))?,
+        ),
+        None => None,
+    };
+    let (ids, title) = if let (None, Some(n)) = (ctx.params.get("title"), asked) {
+        let named = queries::pages::named(ctx.db(), tenant, n).await?;
+        let deleted = match &named {
+            Some(page) => page.deleted,
+            None => queries::threads::untitled_deleted(ctx.db(), tenant, n).await?,
+        };
+        let title = named.map(|p| (p.ns, p.title));
+        (deleted.then_some(n).into_iter().collect(), title)
+    } else {
+        let name = ctx.params.required("title")?;
+        let t = pages::resolve_title(site, name).ok_or_else(|| ApiError::bad_title(name))?;
+        let ids = queries::pages::deleted_ids(ctx.db(), tenant, &t).await?;
+        (ids, Some((t.namespace(), t.text().to_string())))
+    };
+    let mut seen = Vec::with_capacity(ids.len());
+    for id in ids {
+        if matches!(admit(ctx, id, "undelete").await?, Admit::Yes) {
+            seen.push(id);
+        }
+    }
+    let page_id = match (asked, seen.as_slice()) {
+        (Some(n), ids) if ids.contains(&n) => n,
+        (Some(n), _) => {
+            return Err(ApiError::says(
+                "cantundelete",
+                "ts-apierror-not-deleted-page",
+                &[&n],
+            ));
+        }
+        (None, []) => return Err(no_deleted_revisions()),
+        (None, [one]) => *one,
+        // Several deleted pages may have had the title; which one is the caller's to say.
+        (None, many) => {
+            return Err(ApiError::says(
+                "ts-ambiguous-undelete",
+                "ts-apierror-ambiguous-undelete",
+                &[&many.len()],
+            )
+            .with("pageids", json!(many)));
+        }
+    };
+    Ok((page_id, title))
+}
+
+/// A target's ACL once its deletion is lifted, or `None` where nothing is left of it:
+/// undeleting a confidential target restores its confidential restriction (09 §5.2), with
+/// the talk page under it where the restriction took it (`talk`, kept in the ACL's
+/// `confidential_talk` while deleted).
+fn undeleted(mut acl: Acl) -> Option<Acl> {
+    acl.restrictions.remove(READ);
+    acl.read_kind = None;
+    acl.talk = false;
+    if let Some(c) = acl.confidential.take() {
+        acl.restrictions.insert(READ.into(), c);
+        acl.read_kind = Some(ReadKind::Confidential);
+        acl.talk = std::mem::take(&mut acl.confidential_talk);
+    }
+    (!acl.restrictions.is_empty()).then_some(acl)
+}
+
+/// An ACL that an undeletion writes: its target, what it is to be, and the one it is made
+/// from and written over.
+struct Lift {
+    target: Target,
+    acl: Option<Acl>,
+    over: Over,
+}
+
+/// What lifts the deletion of a page: its own ACL without it, and for a talk page that the
+/// deletion of its subject took, the subject's ACL with the talk page let go (09 §6.2).
+/// The subject stays deleted, and a confidential restriction that it keeps goes on reaching
+/// the talk page where it did. The right was asked on the talk page, which is all that
+/// comes back.
+///
+/// A subject that is confidential to a group the caller is outside cannot be written to
+/// by it, and is not named: nothing is deleted there for the caller.
+async fn lifts(ctx: &Ctx, page: u64) -> Result<Vec<Lift>, ApiError> {
+    let mut out = Vec::new();
+    let subject = triplespace_projections::acl_read::talk_subject(ctx.db(), &ctx.tenant.slug, page)
+        .await
+        .map_err(ApiError::internal)?;
+    if let Some(target) = subject
+        && let Some(mut acl) = current(ctx, &target).await?
+        && acl.talk
+        && acl.read_kind == Some(ReadKind::Moderation)
+    {
+        let who = &ctx.caller.effective;
+        if scatter_actors::acl::check_lock_out_change(Some(&acl), Some(&acl), who).is_err() {
+            return Err(no_deleted_revisions());
+        }
+        let over = over(Some(&acl));
+        acl.talk = false;
+        out.push(Lift {
+            target,
+            acl: Some(acl),
+            over,
+        });
+    }
+    let target = Target::Page(page);
+    let own = current(ctx, &target).await?;
+    // A talk page with no deletion of its own keeps what else restricts it.
+    if out.is_empty()
+        || own
+            .as_ref()
+            .is_some_and(|a| a.read_kind == Some(ReadKind::Moderation))
+    {
+        let over = over(own.as_ref());
+        out.push(Lift {
+            target,
+            acl: own.and_then(undeleted),
+            over,
+        });
+    }
+    Ok(out)
+}
+
 /// `action=undelete`.
-#[allow(clippy::too_many_lines)]
 pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     ctx.caller.check_csrf(&ctx.app, &ctx.params)?;
     ctx.caller.require_somewhere("undelete")?;
     let site = Site::load(ctx).await?;
-    let name = ctx.params.required("title")?.to_string();
-    if let Some(id) = entity_of(&site, &name)? {
+    if let Some(name) = ctx.params.get("title").map(str::to_string)
+        && let Some(id) = entity_of(&site, &name)?
+    {
         return undelete_entity(ctx, &id, &name).await;
     }
-    let t = pages::resolve_title(&site, &name).ok_or_else(|| ApiError::bad_title(&name))?;
     let tenant = ctx.tenant.slug.clone();
-    let ids = queries::pages::deleted_ids(ctx.db(), &tenant, &t).await?;
-    // A deleted page that is confidential to a group the caller is outside is not one of
-    // its deleted pages to undelete, list or count (09 §5.3).
-    let mut ids_seen = Vec::with_capacity(ids.len());
-    for id in ids {
-        if matches!(admit(ctx, id, "undelete").await?, Admit::Yes) {
-            ids_seen.push(id);
-        }
-    }
-    let ids = ids_seen;
-    let none = no_deleted_revisions;
-    // Several deleted pages may have had the title; which one is the caller's to say.
-    let page_id = match ctx.params.get("pageid") {
-        Some(p) => {
-            let n: u64 = p.parse().map_err(|_| ApiError::bad_value("pageid", p))?;
-            if !ids.contains(&n) {
-                return Err(ApiError::says(
-                    "cantundelete",
-                    "ts-apierror-not-deleted-page",
-                    &[&n],
-                ));
-            }
-            n
-        }
-        None => match ids.as_slice() {
-            [] => return Err(none()),
-            [one] => *one,
-            many => {
-                return Err(ApiError::says(
-                    "ts-ambiguous-undelete",
-                    "ts-apierror-ambiguous-undelete",
-                    &[&many.len()],
-                )
-                .with("pageids", json!(many)));
-            }
-        },
-    };
+    let (page_id, title) = deleted_page(ctx, &site).await?;
     // A page or a reservation that has taken the title since.
-    if queries::pages::live_id(ctx.db(), &tenant, &t)
-        .await?
-        .is_some()
+    if let Some((ns, t)) = &title
+        && queries::pages::live_id_recorded(ctx.db(), &tenant, *ns, t)
+            .await?
+            .is_some()
     {
         return Err(title_taken());
     }
     let (delete_group, suppress_group) = groups(ctx).await?;
     let reason = ctx.params.get("reason").unwrap_or_default().to_string();
-    let target = Target::Page(page_id);
-    // Undeleting a confidential page restores its confidential restriction (09 §5.2),
-    // with the talk page under it where the restriction took it (`talk`, kept in the
-    // ACL's `confidential_talk` while deleted).
-    let existing = current(ctx, &target).await?;
-    let read = over(existing.as_ref());
-    let acl = existing.and_then(|mut a| {
-        a.restrictions.remove(READ);
-        a.read_kind = None;
-        a.talk = false;
-        if let Some(c) = a.confidential.take() {
-            a.restrictions.insert(READ.into(), c);
-            a.read_kind = Some(ReadKind::Confidential);
-            a.talk = std::mem::take(&mut a.confidential_talk);
-        }
-        (!a.restrictions.is_empty()).then_some(a)
-    });
+    let lifts = lifts(ctx, page_id).await?;
     // Partial undeletion (09 §4.3): the revisions named by `timestamps` or `revisions`
     // come back; every other revision of the page stays hidden under a `record` ACL to
     // the deletion group, written before the page ACL is retired so that the restore
     // event can list what stays. With neither, every revision comes back.
     all_listed(ctx, "pages").await?;
-    let revisions = queries::activity::page_revisions(ctx.db(), &tenant, page_id).await?;
+    let talk = queries::threads::talk_target(ctx.db(), &tenant, page_id)
+        .await?
+        .is_some_and(|(_, about)| about != page_id.to_string());
+    let revisions = if talk {
+        queries::activity::talk_revisions(ctx.db(), &tenant, page_id).await?
+    } else {
+        queries::activity::page_revisions(ctx.db(), &tenant, page_id).await?
+    };
     let kept = kept_back(ctx, &revisions)?;
+    // A talk page's revisions are its threads', which other talk pages may list and which
+    // are hidden one by one: it comes back whole, were every thread gone from it (16 §6.1).
+    if talk && !kept.is_empty() {
+        return Err(ApiError::says(
+            "cantundelete",
+            "ts-apierror-undelete-talk-whole",
+            &[],
+        ));
+    }
     let restored = revisions.len() - kept.len();
-    if restored == 0 {
+    if restored == 0 && !talk {
         return Err(none_named());
     }
     restore(
         ctx,
-        target,
-        (acl, read),
+        &Target::Page(page_id),
+        lifts,
         &kept,
         &reason,
         (&delete_group, &suppress_group),
     )
     .await?;
     ctx.subjects.push(crate::http_cache::Subject::Page(page_id));
-    Ok(ApiResponse::ok(json!({"undelete": {
-        "title": site.prefixed(t.namespace(), t.text()),
+    let mut out = json!({
         "pageid": page_id,
         "revisions": restored,
         "fileversions": 0,
         "reason": reason,
         "ts-kept": kept.iter().map(|r| r.revid).collect::<Vec<_>>(),
-    }})))
+    });
+    if let Some((ns, t)) = title {
+        out["title"] = json!(site.prefixed(ns, &t));
+    }
+    Ok(ApiResponse::ok(json!({"undelete": out})))
 }
 
 /// The refusal of an undeletion whose title is another's by now.
@@ -590,16 +698,17 @@ fn title_taken() -> ApiError {
     ApiError::says("ts-title-taken", "ts-apierror-title-taken", &[])
 }
 
-/// Writes an undeletion in one transaction: a `record` ACL that hides each of `kept` whole,
-/// then the target's ACL `acl` (its remaining restrictions, or `None` to retire it) over the
-/// one it was made from. Each carries the job of the batch the request names. A revision's ACL is made from the one it has, read under the
+/// Writes an undeletion of `target` in one transaction: a `record` ACL that hides each of
+/// `kept` whole, then `lifts`, which are what lifts the deletion ([`lifts`]). Each carries
+/// the job of the batch the request names, and is written with the rights the person has on
+/// the target. A revision's ACL is made from the one it has, read under the
 /// partition's lock: what is hidden of it stays hidden for the group it names, so that a
 /// suppression is not undone by the deletion group's (0023 A31), and one hidden whole is
 /// left alone.
 async fn restore(
     ctx: &Ctx,
-    target: Target,
-    (acl, over): (Option<Acl>, Over),
+    target: &Target,
+    lifts: Vec<Lift>,
     kept: &[&TargetRevision],
     reason: &str,
     (delete_group, suppress_group): (&str, &str),
@@ -610,19 +719,19 @@ async fn restore(
         .actor_key
         .clone()
         .ok_or_else(|| ApiError::permission_denied("undelete"))?;
-    let enclosing = enclosing(ctx, &target, None).await?;
+    let enclosing = enclosing(ctx, target, None).await?;
     let tenant = &ctx.tenant.slug;
     let store = ctx.app.store();
     let pipeline = ctx.app.pipeline();
     let mut cx = store.begin().await.map_err(ApiError::internal)?;
-    let job = match lock_and_join(ctx, &mut cx, &target).await {
+    let job = match lock_and_join(ctx, &mut cx, target).await {
         Ok(j) => j,
         Err(e) => {
             let _ = store.rollback(cx).await;
             return Err(e);
         }
     };
-    let mut writes: Vec<AclWrite> = Vec::with_capacity(kept.len() + 1);
+    let mut writes: Vec<AclWrite> = Vec::with_capacity(kept.len() + lifts.len());
     for r in kept {
         let record = Target::Record {
             partition: r.partition,
@@ -667,16 +776,16 @@ async fn restore(
             job,
         });
     }
-    writes.push(AclWrite {
-        target,
-        acl,
-        over,
+    writes.extend(lifts.into_iter().map(|l| AclWrite {
+        target: l.target,
+        acl: l.acl,
+        over: l.over,
         reason: reason.to_string(),
         suppress_group: suppress_group.to_string(),
         reserve: None,
-        enclosing,
+        enclosing: enclosing.clone(),
         job,
-    });
+    }));
     for w in writes {
         if let Err(e) = write(
             store,
@@ -844,20 +953,15 @@ async fn undelete_entity(ctx: &Ctx, id: &str, title: &str) -> Result<ApiResponse
     }
     let (delete_group, suppress_group) = groups(ctx).await?;
     let reason = ctx.params.get("reason").unwrap_or_default().to_string();
-    let read = over(existing.as_ref());
-    let acl = existing.and_then(|mut a| {
-        a.restrictions.remove(READ);
-        a.read_kind = None;
-        if let Some(c) = a.confidential.take() {
-            a.restrictions.insert(READ.into(), c);
-            a.read_kind = Some(ReadKind::Confidential);
-        }
-        (!a.restrictions.is_empty()).then_some(a)
-    });
+    let lift = Lift {
+        target: target.clone(),
+        over: over(existing.as_ref()),
+        acl: existing.and_then(undeleted),
+    };
     restore(
         ctx,
-        target,
-        (acl, read),
+        &target,
+        vec![lift],
         &kept,
         &reason,
         (&delete_group, &suppress_group),
@@ -1143,11 +1247,12 @@ pub async fn protect(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     // can answer `ts-locked-out` for a restriction to a group nobody is in.
     crate::acl_api::known_groups(ctx, &named).await?;
     // `tstalk`: a confidential restriction takes the subject's talk page and its threads
-    // with it (09 §4.4; 0056 A24); it is the talk page's own only while `read` is set.
-    if ctx.params.get("tstalk").is_some() {
-        acl.talk = ctx.params.flag("tstalk") && acl.read_kind == Some(ReadKind::Confidential);
-    } else if acl.read_kind != Some(ReadKind::Confidential) {
-        acl.talk = false;
+    // with it (09 §4.4; 0056 A24), while `read` is set. What a deletion took stays taken.
+    match acl.read_kind {
+        Some(ReadKind::Moderation) => {}
+        Some(ReadKind::Confidential) if ctx.params.get("tstalk").is_none() => {}
+        Some(ReadKind::Confidential) => acl.talk = ctx.params.flag("tstalk"),
+        None => acl.talk = false,
     }
     let acl = (!acl.restrictions.is_empty()).then_some(acl);
     if acl.is_none() && existing.is_none() {

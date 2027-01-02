@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-18
-- **Updated:** 2027-01-01 (A85)
+- **Updated:** 2027-01-02 (A86)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -804,5 +804,33 @@ Replaced text: none.
   - **(11) What the migration does.** Where a talk page has its row, its namespace and its user are read from it and the row then goes; elsewhere (2), (6) and (7) hold. It gives a freed title to the talk page that waited for it, but none to one whose own page was moved or whose user was renamed since. An entity's talk page gets its title back, for an entity that is gone by what its records say in the wiki's own log and in its sources'. One that the upstream of a shared mirror deleted waits for a rebuild, since that log may hold all of Wikidata. It deletes the kept exports and purges the cached answers, as `0107` did. A user's page is found by the name the user has now: a thread on `User:Old`, of a user since renamed and then hidden, was open before the migration and stays so until a rebuild, which hides it, as no row of `view` has the former name.
 
   Chapter text: 01 §5.1, §5.3; 03 §4.5, §9.10; 09 §6.6, §9.2; 14 §1.3.
+
+Replaced text: none.
+
+### A86. A discussion stays hidden once the first thread on its talk page is erased
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building the rule that a talk page stays where it was once the thread that began it is erased, 2027-01-02; unconfirmed
+- **Change:** extends §2 (A83, A85)
+- **Summary:** A talk page whose first thread is erased whole stays where it was for the other threads there, live, after a rebuild and after a restore, so whoever could not read them still cannot. A talk page has the title its page had when it was begun and does not follow the page to another. The record that began it says when that was, and a rebuild no longer read it once it was erased: it began the talk page at the next thread, which after a move of the page is in the talk namespace of another title. A restriction on the first, on a talk page above, or on the user whose page it was, then no longer reached the other threads. The calls that cost something come first:
+  - **(1) Where an older record leaves it open which title the talk page had, the closed answer is given**, as in A85 (2). That is where the thread was erased before this, and the log has records of erased threads from both before and after a move of the page, any of which can have begun the talk page. It is then held to be in the talk namespace of each title, and on the page of each user whose page one is, and in no other. It loses its title, and so its address, on an instance that knew it too, since such an instance cannot tell whether it was rebuilt since. A public discussion there is hidden where one of these is restricted, until a thread is moved to another page.
+  - **(2) The talk page keeps its title**, as the other threads' record of the page they are about still gives it. To drop it, as the title goes with a page that is erased, was considered: every talk page whose first thread is erased would lose its address, mostly for a page that was never moved.
+
+  How it is kept:
+  - **(3) The `erase` record of a thread says which talk pages its records named**, each by its page ID and the offset of the first record that did, in `talks` of the thread's entry in `stood`. These are numbers, and nobody is given them. It says so of every such thread, since one that is not the first there can become it when the one before it is erased.
+  - **(4) A rebuild begins the talk page at that record**, though it is erased, so that all that comes after finds it as it was: what waits for its title, what is above and below it, and its deletion.
+  - **(5) For an older record the log says between which records that was.** Talk pages and threads take their IDs from one sequence in the order of the log. So a talk page was begun after the thread with the next lower ID, before the one with the next higher, and not after the first record that names it still. The page's own moves say what it was called at each erased record there. Mostly that is one title, which the talk page then has, in a log that was written before this too.
+  - **(6) A talk page that goes with its last thread is deleted in `view.gone` by its own ACL alone**, live as in a rebuild. Nothing is on it that this could show.
+  - **(7) Migration `0114_talk_begun` brings `view` to what (1) and (5) say**, for an instance that was rebuilt since such an erasure and for one that was not. A title that a talk page had by mistake goes to the one that waited for it, and one that it should have had is taken back from a talk page begun later. Kept exports and cached answers go, as in A85 (11).
+
+  What is left open, all of it for erasures from before this:
+  - **(8) A user's talk page, where the user was renamed in between**, has the first name it can have been begun under after a rebuild, and keeps the title it has in the migration. It is that user's in `User talk` either way, so what hides it is the same. So with two talk pages that can have one title, where the first was deleted between: which has it, and which waits, can be as a wrong rebuild had it until the next one.
+  - **(9) The migration finds a user by the name they have now**, as A85 (11) does. A talk page of (1) that was on the page of a user renamed since is theirs only after a rebuild.
+  - **(10) What an instance wrote after a wrong rebuild stays as it was written.** Where the page itself was erased whole after that, its record says the talk page stood where the rebuild had it, and the log holds nothing that shows it to be wrong. Only an instance that ran A85 can have such a record.
+  - **(11) In Query talk and Scope talk, what a talk page without a title is above stays as a wrong rebuild had it** until the next one. The migration moves the talk pages that have or wait for a title, and does not go over the rows of erased pages. So on an instance that was rebuilt since such an erasure, a restriction on such a talk page may reach a discussion below it that it should not, or miss one. A `triplespace rebuild` puts it right.
+
+  Only an erasure of a thread whole takes what it says of its talk page. One of some parts, one of all that a user wrote, and a nuke, which deletes, leave it.
+
+  Chapter text: 01 §5.1, §5.3; 03 §4.5, §4.8, §9.10; 09 §6.6; 14 §1.3.
 
 Replaced text: none.

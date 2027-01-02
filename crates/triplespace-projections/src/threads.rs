@@ -19,6 +19,9 @@
 //! fold before appending it. [`read_record`] gives the fold's view of a log record, which
 //! the write path uses to replay a thread.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+
 use scatter_actors::UserName;
 use scatter_log::cbor::Value;
 use scatter_log::record::Record;
@@ -33,6 +36,8 @@ use scatter_wikibase_model::id::EntityId;
 use crate::acl_read::Held;
 use crate::backend::PgCx;
 use crate::common::{attestation, attested, content, indexable, partition_info, time_of, to_jsonb};
+use crate::gone;
+use crate::talk_begun::{self, Beginnings};
 
 fn sql(e: &tokio_postgres::Error) -> String {
     crate::common::describe(e)
@@ -126,8 +131,65 @@ fn i64_of(n: u64) -> Result<i64, String> {
 }
 
 /// The `view` rows of threads and talk pages.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct ThreadProjection;
+#[derive(Debug, Default)]
+pub struct ThreadProjection {
+    /// The talk pages that erased records began, by partition, once a rebuild has come to an
+    /// erased record ([`crate::talk_begun`]).
+    begun: Mutex<HashMap<u64, Arc<Beginnings>>>,
+}
+
+impl ThreadProjection {
+    /// Those of a partition as it is now.
+    async fn beginnings(&self, cx: &PgCx, partition: u64) -> Result<Arc<Beginnings>, String> {
+        let size = scatter_log_postgres::log::size(cx, partition)
+            .await
+            .map_err(|e| e.to_string())?;
+        let held = self.held().get(&partition).cloned();
+        if let Some(held) = held.filter(|b| b.of_size(size)) {
+            return Ok(held);
+        }
+        let read = Arc::new(Beginnings::load(cx, partition, size).await?);
+        self.held().insert(partition, read.clone());
+        Ok(read)
+    }
+
+    fn held(&self) -> MutexGuard<'_, HashMap<u64, Arc<Beginnings>>> {
+        self.begun.lock().expect("the talk pages begun")
+    }
+
+    /// Begins the talk pages that an erased record began, which other threads are on still.
+    /// The record says nothing of its thread, and nothing is written of that.
+    async fn begin_again(&self, cx: &PgCx, tenant: &str, record: &Record) -> Result<u64, String> {
+        let h = record.header();
+        let beginnings = self.beginnings(cx, h.partition).await?;
+        let mut rows = 0;
+        for begun in beginnings.at(h.offset) {
+            // One of several that can have begun it, and what it is about was not there yet.
+            if begun.by.len() > 1 && talk_title(cx, tenant, &begun.target).await?.is_none() {
+                continue;
+            }
+            let at = At {
+                tenant,
+                thread: i64_of(h.page_id.ok_or("a thread record carries its page ID")?)?,
+                revid: i64_of(h.revid.ok_or("a thread record carries a revision ID")?)?,
+                offset: i64_of(h.offset)?,
+                time: time_of(h.appended_at),
+            };
+            let talk = i64_of(begun.talk)?;
+            let places = talk_begun::places(cx, tenant, h.partition, begun).await?;
+            rows += match (&begun.target, places) {
+                (Target::Page(page), Some(places)) => {
+                    match put_about(cx, tenant, talk, &begun.target).await? {
+                        0 => 0,
+                        n => n + gone::somewhere(cx, tenant, begun.talk, *page, &places).await?,
+                    }
+                }
+                (target, _) => talk_page(cx, tenant, talk, target, &at).await?,
+            };
+        }
+        Ok(rows)
+    }
+}
 
 struct At<'a> {
     tenant: &'a str,
@@ -159,7 +221,8 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ThreadProjection {
             let h = record.header();
             let info = partition_info(cx, h.partition).await?;
             let Some(rec) = read_record(record)? else {
-                return Ok(Applied::rows(0));
+                let rows = self.begin_again(cx, &info.tenant, record).await?;
+                return Ok(Applied::rows(usize::try_from(rows).unwrap_or(usize::MAX)));
             };
             let at = At {
                 tenant: info.tenant.as_str(),
@@ -179,6 +242,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ThreadProjection {
     fn reset<'a>(&'a self, cx: &'a mut PgCx, partition: u64) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             let info = partition_info(cx, partition).await?;
+            self.held().remove(&partition);
             crate::pages::unlink_threads(cx, &info.tenant).await?;
             for q in [
                 "DELETE FROM view.post WHERE tenant = $1",
@@ -429,6 +493,11 @@ pub(crate) async fn clear(
             )
             .await
             .map_err(|e| sql(&e))?;
+            // Nothing says any more which page it was about, so what remains of its deletion
+            // is what its own ACL says, as in a rebuild.
+            let page = u64::try_from(*talk).map_err(|e| e.to_string())?;
+            let deleted = crate::moderation::is_deleted(cx, tenant, page).await?;
+            gone::set_deleted(cx, tenant, *talk, deleted).await?;
             named.extend(untitle(cx, tenant, *talk).await?);
         }
     }
@@ -521,12 +590,12 @@ async fn untitle(cx: &PgCx, tenant: &str, talk: i64) -> Result<Option<i64>, Stri
         return Ok(None);
     };
     let next: i64 = r.get(0);
-    let latest = (r.get(1), r.get(2), r.get(3));
+    let latest = Some((r.get(1), r.get(2), r.get(3)));
     // Another may have got the title meanwhile, where this one was deleted and had it still.
     if entitle(cx, tenant, next, (ns, &title), latest).await? == 0 {
         return Ok(None);
     }
-    crate::gone::named(cx, tenant, next).await?;
+    gone::named(cx, tenant, next).await?;
     Ok(Some(next))
 }
 
@@ -538,7 +607,7 @@ async fn entitle(
     tenant: &str,
     talk: i64,
     named: (i32, &str),
-    latest: crate::pages::Latest,
+    latest: Option<crate::pages::Latest>,
 ) -> Result<u64, String> {
     let put = crate::pages::put_talk(cx, tenant, talk, named, latest).await?;
     let page = u64::try_from(talk).map_err(|e| e.to_string())?;
@@ -1069,6 +1138,9 @@ pub async fn talk_title<C: scatter_log_postgres::PgClient>(
 /// does not know which entity it is about; the `erase` record that took them names them,
 /// and they the entity ([`crate::gone`]; 0126 A85). Its ID is no content, so the talk page
 /// stays as it was. For a shared mirror, whose tenant is `""`, every tenant's talk page.
+///
+/// One that a thread began which an erasure has taken since may have no other thread yet
+/// where a rebuild is: its newest record comes with that one.
 pub(crate) async fn name_entity_talk(
     cx: &PgCx,
     owner: &str,
@@ -1079,7 +1151,7 @@ pub(crate) async fn name_entity_talk(
         .query(
             "SELECT k.tenant, k.page_id, l.latest_offset, l.latest_revid, l.latest_at
              FROM view.talk_page k
-             JOIN LATERAL (SELECT t.latest_offset, t.latest_revid, t.latest_at
+             LEFT JOIN LATERAL (SELECT t.latest_offset, t.latest_revid, t.latest_at
                            FROM view.talk_page_thread t
                            WHERE t.tenant = k.tenant AND t.talk_page_id = k.page_id
                            ORDER BY t.latest_offset DESC LIMIT 1) l ON true
@@ -1098,17 +1170,32 @@ pub(crate) async fn name_entity_talk(
         let (tenant, talk): (String, i64) = (r.get(0), r.get(1));
         let held = Held::own(cx, &tenant, id.as_str()).await?;
         if let Some(named) = held.talk(id.as_str()) {
-            let latest = (r.get(2), r.get(3), r.get(4));
+            let latest = match (r.get(2), r.get(3), r.get(4)) {
+                (Some(offset), Some(revid), Some(at)) => Some((offset, revid, at)),
+                _ => None,
+            };
             let put = entitle(cx, &tenant, talk, named, latest).await?;
             let page = u64::try_from(talk).map_err(|e| e.to_string())?;
             rows += if put > 0 {
                 put
             } else {
-                crate::gone::unnamed(cx, &tenant, page, Some(named), None).await?
+                gone::unnamed(cx, &tenant, page, Some(named), None).await?
             };
         }
     }
     Ok(rows)
+}
+
+/// Writes what a talk page is about, unless it is there already.
+async fn put_about(cx: &PgCx, tenant: &str, talk: i64, target: &Target) -> Result<u64, String> {
+    let (kind, id) = target_columns(target);
+    cx.execute(
+        "INSERT INTO view.talk_page (tenant, page_id, target_kind, target_id)
+         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+        &[&tenant, &talk, &kind, &id],
+    )
+    .await
+    .map_err(|e| sql(&e))
 }
 
 /// Records a talk page for a target, and its `view.page` row where its title can be named:
@@ -1122,15 +1209,7 @@ async fn talk_page(
     target: &Target,
     at: &At<'_>,
 ) -> Result<u64, String> {
-    let (kind, id) = target_columns(target);
-    let n = cx
-        .execute(
-            "INSERT INTO view.talk_page (tenant, page_id, target_kind, target_id)
-             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
-            &[&tenant, &talk, &kind, &id],
-        )
-        .await
-        .map_err(|e| sql(&e))?;
+    let n = put_about(cx, tenant, talk, target).await?;
     if n == 0 || matches!(target, Target::Page(p) if i64::try_from(*p).ok() == Some(talk)) {
         return Ok(n);
     }
@@ -1138,13 +1217,13 @@ async fn talk_page(
     let named = named.as_ref().map(|(ns, title)| (*ns, title.as_str()));
     let page = u64::try_from(talk).map_err(|e| e.to_string())?;
     if let Target::Page(subject) = target {
-        crate::gone::begun(cx, tenant, page, *subject, named.map(|(ns, _)| ns)).await?;
+        gone::begun(cx, tenant, page, *subject, named.map(|(ns, _)| ns)).await?;
     }
     if let Some(named) = named {
-        let latest = (at.offset, at.revid, at.time);
+        let latest = Some((at.offset, at.revid, at.time));
         let m = entitle(cx, tenant, talk, named, latest).await?;
         if m > 0 {
-            return Ok(n + m + crate::gone::titled(cx, tenant, talk, named.0).await?);
+            return Ok(n + m + gone::titled(cx, tenant, talk, named.0).await?);
         }
     }
     let actor = match target {
@@ -1154,7 +1233,7 @@ async fn talk_page(
     if named.is_none() && actor.is_none() {
         return Ok(n);
     }
-    Ok(n + crate::gone::unnamed(cx, tenant, page, named, actor).await?)
+    Ok(n + gone::unnamed(cx, tenant, page, named, actor).await?)
 }
 
 /// The most user pages a post's mentions address (16 §5.2): Echo's `$wgEchoMaxMentionsCount`.

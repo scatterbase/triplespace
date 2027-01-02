@@ -215,7 +215,7 @@ pub async fn lacks_on<C: GenericClient + Partitions>(
     Ok(lacks(who, &[right], &scope, &chain, now))
 }
 
-/// Whether a deletion of a page takes its talk page with it, as `deletetalk` of
+/// Whether a deletion of a page or an entity takes its talk page with it, as `deletetalk` of
 /// `action=delete` does: the talk page is a target of the deletion too, so `delete` is
 /// asked on its chain. One that `who` may not know of is left as it is, `false`; `Err` with
 /// why where its restriction keeps `delete` from them.
@@ -227,9 +227,20 @@ pub async fn takes_talk<C: GenericClient + Partitions>(
     client: &C,
     tenant: &str,
     who: &Effective,
-    page: u64,
+    target: &Target,
     now: u64,
 ) -> Result<Result<bool, String>, IngestError> {
+    // A talk page is kept under its subject's page ID, which an entity has too.
+    let page = match target {
+        Target::Page(page) => Some(*page),
+        Target::Entity(id) => acl_read::entity_page(client, tenant, id)
+            .await
+            .map_err(store_err)?,
+        _ => None,
+    };
+    let Some(page) = page else {
+        return Ok(Ok(false));
+    };
     let listed = scatter_threads::Target::Page(page);
     let chain = acl_read::listing_chain(client, tenant, &listed)
         .await

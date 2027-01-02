@@ -151,9 +151,12 @@ pub(super) async fn erased_as(
     .unwrap();
     let at = record.header().offset;
     let parts: Vec<usize> = old.parts.iter().filter_map(|n| part_index(n)).collect();
+    let mut thread = false;
     for &offset in old.offsets {
         let slot = scatter_log_postgres::log::read(cx.conn(), old.partition, offset);
         let slot = slot.await.unwrap();
+        let payload = &slot.record().expect("a record").header().payload_type;
+        thread |= payload == triplespace_projections::threads::PAYLOAD;
         // A move of a page has no text.
         let body = slot.record().expect("a record").body();
         let parts: Vec<usize> = parts
@@ -168,7 +171,7 @@ pub(super) async fn erased_as(
     let gone = old
         .page_id
         .filter(|_| parts.contains(&CONTENT))
-        .map(Gone::Page);
+        .map(if thread { Gone::Thread } else { Gone::Page });
     dispatch(&mut cx, TENANT, old.partition, old.offsets, at, gone)
         .await
         .unwrap();

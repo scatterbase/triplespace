@@ -494,6 +494,14 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0113_source_types",
         sql: include_str!("../migrations/0113_source_types.sql"),
     },
+    Migration {
+        name: "0114_talk_begun",
+        sql: include_str!("../migrations/0114_talk_begun.sql"),
+    },
+    Migration {
+        name: "0115_entity_talk",
+        sql: include_str!("../migrations/0115_entity_talk.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

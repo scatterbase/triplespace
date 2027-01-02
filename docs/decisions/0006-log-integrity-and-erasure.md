@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2027-01-01 (A85)
+- **Updated:** 2027-01-02 (A86)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -118,7 +118,7 @@ Three terms are used precisely below:
 - **Q8. Prior-use acknowledgments for each term.** Whether they eventually move from the attestation into a log-level check shared by both products.
 - **Q9. An authority that itself holds personal data.** Nothing erases an `erase` record's `basis` (A81), so a name typed into the authority reference, where a ticket number was meant, stays in the log for good. It is shown to holders of `ts-viewerasures` alone, and every backup and transfer carries it. Whether a basis may be erased by a later `erase` record, what then says why both were made, and whether the routes should instead refuse an authority that is no reference.
 - **Q10. The basis is outside what is signed.** The instance's signature (08 §8.3) and an actor's (01 §2.4) are over the content and the comment, so on an `erase` record they vouch for what was erased and not for why. While the two were in the content, the signature covered them. No `erase` record is signed today; those of an expunge and of a reclamation are to be (08 §8.6). Whether the preimage gains the parts a type adds, which a page's `text` needs as well before a page edit can be signed.
-- **Q11. A loss that was accepted.** Nothing in the log says that a lost record is known to be lost (A83). After a restore with `--accept-lost`, every later backup of the instance is written and exits non-zero, `triplespace rebuild` needs the flag each time, and no dump is written of a tenant whose `local` partition has lost a record. Whether an operator may sign a record that names the lost offsets and why, as an `erase` record does for a part, which `verify`, an export, a dump and a rebuild then accept.
+- **Q11. A loss that was accepted.** Nothing in the log says that a lost record is known to be lost (A83). After a restore with `--accept-lost`, every later backup of the instance is written and exits non-zero, `triplespace rebuild` needs the flag each time, no dump is written of a tenant whose `local` partition has lost a record, and the orphan sweep deletes no file of one whose `pages` has (A86). Whether an operator may sign a record that names the lost offsets and why, as an `erase` record does for a part, which `verify`, an export, a dump and a rebuild then accept.
 
 ## References
 
@@ -840,5 +840,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the handling of the null character, 2027-01-01; unconfirmed
 - **Change:** extends §2
 - **Summary:** Every store refuses an append whose payload type, key or body has U+0000 in any text, and whatever reads a part's value is given U+FFFD in its place. A label or an edit summary with one was accepted and committed; Postgres stores the character in no `text` and no `jsonb`, so the wiki's entities, activity and identities stopped at that record for everyone, and a rebuild, and a restore with it, failed for good. Any editor could do it. These calls are made here. (1) **The check is where every store's appends meet**, and not in the restore of a record that is in a log already, which has to keep it. (2) **The reading is in the one function that decodes a part**, and not in each projection. What is hashed, signed, verified, compared with a later copy or exported as a record takes the bytes, which nothing changes. (3) **Nothing is migrated.** A stopped partition is tried again within five minutes or at its next write, and a rebuild reads as the live projection does. A state that an earlier release stored with the character in it is read in the same way, and a post's size stays that of its bytes. (4) **A job or a sync rejects the one thing that holds it**: a batch its line, a sync, a bootstrap or a follower its entity, an adoption its revision, and an import its page, whole, since a page without one of its revisions would be a history that never was. The entity keeps the state that was held. Replacing the character there too was the alternative: an upstream's text is recorded as it gave it or not at all. Chapter text: 01 §3.5; 05 §3.3.
+
+Replaced text: none.
+
+### A86. Nothing is destroyed on the word of what a loss has left
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building the provisioner's handling of a log that has lost records, 2027-01-02; unconfirmed
+- **Change:** extends §6, §9.3 (A83)
+- **Summary:** Whatever deletes for good because of what a record says, or because none says otherwise, first asks the log whether it lacks a later one that could. A83 let a log with losses be replayed on request, and its views are mended by another rebuild once the record is back. What was deleted by them meanwhile is not. Two things did that. The provisioner deleted the data of living wikis, which 0111 A11 ends. The orphan sweep deleted the bytes of every file whose upload record was lost, an hour after the rebuild at the latest. It now leaves every object at a content address that nothing names, for as long as the wiki's `pages` lacks a record, and goes on with the rest. The cost is that such a wiki's abandoned uploads are kept, and that the partition is counted once an hour where there is one. The bytes of an erased file are destroyed as before, although a lost record may have named them as well: an erasure is asked for, and one that waited for good would be the worse fault. The commands that name a wiki as registered by nothing now also name one whose slug has only an erased wiki's record left. Chapter text: 03 §6.1; 12 §5.3.
 
 Replaced text: none.

@@ -23,8 +23,9 @@
 //! gone, and no row, while the threads begun there stay. So the page's `erase` record says
 //! where its talk page stood too, and a row here holds it ([`Stood::of_talk`]; 0126 A85). A
 //! talk page that never got a row, since another page had its title (`unnamed`), has one
-//! here as well, which says for whose title it waits. An entity's talk page keeps its row:
-//! its title is the entity's ID.
+//! here as well, which says for whose title it waits. So does one whose first thread was
+//! erased, where no record says which title its page had then (`somewhere`; 0126 A86). An
+//! entity's talk page keeps its row: its title is the entity's ID.
 //!
 //! **What is above and below a talk page without a title is kept in the rows**, since no
 //! title tells it: a talk page above it in its `pages`, and one below it in `encloses`, or
@@ -96,6 +97,20 @@ pub struct Stood {
     /// for a talk page, those below it that have no title too.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub encloses: BTreeSet<u64>,
+    /// Of a thread, the talk pages its records named ([`crate::talk_begun`]): one of them
+    /// may have begun a talk page that other threads are on. None where the record does not
+    /// say it, which is another thing than that there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talks: Option<Vec<Named>>,
+}
+
+/// A talk page, and the offset of the first record of a thread that names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Named {
+    /// The talk page's ID.
+    pub id: u64,
+    /// The record's offset.
+    pub offset: u64,
 }
 
 impl Stood {
@@ -109,6 +124,7 @@ impl Stood {
             subjects: BTreeSet::new(),
             actors: BTreeSet::new(),
             encloses: BTreeSet::new(),
+            talks: None,
         }
     }
 
@@ -168,7 +184,7 @@ impl Stood {
             subjects: acl_read::subjects_of(client, tenant, &talks)
                 .await?
                 .into_iter()
-                .map(|(_, subject)| subject)
+                .map(|s| s.page)
                 .collect(),
             actors: acl_read::users_of(client, tenant, ns, title)
                 .await?
@@ -206,14 +222,16 @@ impl Stood {
     /// Where a thread stands, for the erasure that is about to take it: under its home,
     /// and under whatever its home is under; and where each talk page stands that goes with
     /// it, as the last thread there (`threads::clear`), one that waits for its title too.
+    /// `records` are the thread's.
     ///
     /// # Errors
     ///
-    /// The database's.
+    /// The database's, or a record that is no thread's.
     pub async fn of_thread<C: PgClient>(
         client: &C,
         tenant: &str,
         thread: u64,
+        records: &[(u64, Record)],
     ) -> Result<Vec<Self>, String> {
         let id = i64::try_from(thread).map_err(|e| e.to_string())?;
         let Some(row) = client
@@ -239,6 +257,7 @@ impl Stood {
             what: SetMember::Page(thread),
             home,
             encloses: BTreeSet::new(),
+            talks: crate::talk_begun::named_by(records)?,
             ..under.unwrap_or_else(|| Self::of(SetMember::Page(thread)))
         };
         stood.namespaces.insert(NS_THREAD);
@@ -479,7 +498,7 @@ pub async fn page_of<C: PgClient>(
         stood.pages = over.iter().filter_map(first_id).collect();
         let over: Vec<u64> = stood.pages.iter().copied().collect();
         let subjects = acl_read::subjects_of(client, tenant, &over).await?;
-        stood.subjects.extend(subjects.into_iter().map(|(_, s)| s));
+        stood.subjects.extend(subjects.into_iter().map(|s| s.page));
     }
     Ok(Some(stood))
 }
@@ -618,17 +637,7 @@ pub(crate) async fn apply(cx: &PgCx, record: &Record) -> Result<usize, String> {
         if let (Some(page), None) = (of(page), of(talk)) {
             let moved = was_moved(cx, record, &erase).await?;
             let stood = beside(cx, tenant, talk, page, moved).await?;
-            rows += put(cx, tenant, &stood, &[], Known::Not).await?;
-            // It is over those too that wait for the title of a subpage, whose rows name it.
-            let waiting = format!(
-                "g.waits IN (SELECT p.page_id FROM view.page p
-                   JOIN view.gone o ON o.tenant = p.tenant AND o.kind = $2
-                    AND o.id = ($3::bigint[])[1]::text AND {} AND {}
-                   WHERE p.tenant = $1)",
-                unplaced("o"),
-                under_unplaced("p", "o")
-            );
-            rows += put_above(cx, tenant, talk, &stood.subjects, &waiting, &[]).await?;
+            rows += untold(cx, tenant, talk, &stood).await?;
         }
     }
     for (page, id) in entities(cx, tenant, record, &erase).await? {
@@ -744,6 +753,50 @@ async fn put_above(
     .map_err(|e| describe(&e))
 }
 
+/// Writes the row of a talk page of which no record says where it stood, but in which places
+/// it can have been.
+async fn untold(cx: &PgCx, tenant: &str, talk: u64, stood: &Stood) -> Result<u64, String> {
+    let rows = put(cx, tenant, stood, &[], Known::Not).await?;
+    // It is over those too that wait for the title of a subpage, whose rows name it.
+    let waiting = format!(
+        "g.waits IN (SELECT p.page_id FROM view.page p
+           JOIN view.gone o ON o.tenant = p.tenant AND o.kind = $2
+            AND o.id = ($3::bigint[])[1]::text AND {} AND {}
+           WHERE p.tenant = $1)",
+        unplaced("o"),
+        under_unplaced("p", "o")
+    );
+    Ok(rows + put_above(cx, tenant, talk, &stood.subjects, &waiting, &[]).await?)
+}
+
+/// Writes where a talk page stands that was begun while its page had one of these titles, and
+/// nothing says which: it has none of them itself, and is held to be in the talk namespace of
+/// each, and each user's whose page one is (0126 A86).
+pub(crate) async fn somewhere(
+    cx: &PgCx,
+    tenant: &str,
+    talk: u64,
+    page: u64,
+    titles: &BTreeSet<(i32, String)>,
+) -> Result<u64, String> {
+    let mut stood = Stood {
+        subjects: BTreeSet::from([page]),
+        ..Stood::of(SetMember::Page(talk))
+    };
+    for (ns, title) in titles {
+        if let Some(ns) = scatter_titles::talk_number(*ns) {
+            stood.namespaces.insert(ns);
+            let users = acl_read::users_of(cx, tenant, ns, title).await?;
+            stood.actors.extend(users.iter().map(ToString::to_string));
+        }
+    }
+    let mut rows = 0;
+    if let Some(ns) = stood.namespaces.iter().find(|ns| nested().contains(ns)) {
+        rows += begun(cx, tenant, talk, page, Some(*ns)).await?;
+    }
+    Ok(rows + untold(cx, tenant, talk, &stood).await?)
+}
+
 /// Writes what the `erase` record that took a talk page's title says of those around it: it
 /// was above those without a title that the record names and no others, which a rebuild,
 /// that never gave it its title, could not tell; and it is no longer among those that have
@@ -850,7 +903,7 @@ pub(crate) async fn titled(cx: &PgCx, tenant: &str, talk: i64, ns: i32) -> Resul
     }
     let talk = u64::try_from(talk).map_err(|e| e.to_string())?;
     let subjects = acl_read::subjects_of(cx, tenant, &[talk]).await?;
-    let subjects: BTreeSet<u64> = subjects.into_iter().map(|(_, s)| s).collect();
+    let subjects: BTreeSet<u64> = subjects.into_iter().map(|s| s.page).collect();
     let waiting = "g.waits IN (SELECT p.page_id FROM view.page t
                      JOIN view.page p ON p.tenant = t.tenant AND p.ns = t.ns
                       AND p.title COLLATE \"C\" > (t.title || '/') COLLATE \"C\"

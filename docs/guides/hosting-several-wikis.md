@@ -420,9 +420,9 @@ chmod 600 provision.env
 TRIPLESPACE_ENV_FILE=provision.env triplespace provision
 ```
 
-Without the accounts service's login three things wait, and the provisioner says so each time it
-looks: erasing a wiki, a new wiki on a slug that another had, and a request whose owner signs in
-with a login they already have. Everything else goes on.
+Without the accounts service's login three things wait, and the provisioner says so once: erasing
+a wiki, a new wiki on a slug that another had, and a request whose owner signs in with a login
+they already have. Everything else goes on.
 
 It waits for requests and carries out each one as soon as it is filed. `triplespace provision
 --once` carries out whatever is pending and exits, for a deployment that would rather run it
@@ -534,6 +534,19 @@ erased before. Until then the request stays pending, and `triplespace provision`
 `waits` with the reason. `tenant create` says that the request is filed and ends: the
 provisioner creates the wiki later, and you give its owner a password with
 `triplespace password set`. A wiki with another slug on the old host does not wait.
+
+**If the database has lost records,** and you went on without them with `--accept-lost`, the
+provisioner does nothing that a lost record could have made wrong. It prints `waits`, once, with
+the wiki and the reason:
+
+- *… nothing is done for it any more. File it again if it is still wanted*: the lost records may
+  say that this request was carried out, or refused. Look at what the wiki is now, and file the
+  request again only if you still want what it asked for. If the new one waits too, file it again
+  in a few minutes: the server has to sign the log once after the loss.
+- *… has lost the record that registers the wiki*: nothing of the wiki is deleted, its address is
+  given to no other wiki, and it is not served. Look for a backup from before the loss.
+- *its erasure, which is due: …*: a lost record may have cancelled the deletion. If you do want
+  the wiki erased, undelete it on `Special:Tenants` and delete it again.
 
 **Handing over the primary role.** An owner of the primary wiki offers the role to another
 wiki under **Offer the primary role** on `Special:Tenants` at the farm base. The offer stays open

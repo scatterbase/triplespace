@@ -318,7 +318,8 @@ pub(crate) async fn hide_part(
 }
 
 /// Deletes a page, a thread or a local entity: a `read` ACL naming the deletion group
-/// (0023 §4), written under `job`. With `talk`, a page's talk page goes with it.
+/// (0023 §4), written under `job`. With `talk`, the talk page of a page or an entity goes
+/// with it.
 ///
 /// # Errors
 ///
@@ -361,7 +362,7 @@ pub(crate) async fn delete_target(
         scatter_actors::acl::Restriction::to_group(&groups.0, None),
     );
     acl.read_kind = Some(ReadKind::Moderation);
-    acl.talk = talk && matches!(target, Target::Page(_));
+    acl.talk = talk;
     let enclosing = crate::acl::enclosing(&*cx, tenant, who, &target)
         .await
         .map_err(store_err)?;

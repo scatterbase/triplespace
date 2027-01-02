@@ -679,6 +679,27 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for FileProjection {
     }
 }
 
+/// Whether the log has lost records of `tenant`'s `pages` partition ("" for the instance's
+/// own pages): one may be an upload's, and a hash that no row names is then not one that
+/// nothing references (01 §8.3; 0006 A86). It counts the partition, so it is asked only where
+/// something would be destroyed.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn uploads_lost<C: PgClient>(cx: &C, tenant: &str) -> Result<bool, String> {
+    let tenant = (!tenant.is_empty()).then_some(tenant);
+    let pages = scatter_log_postgres::registry::find(cx, tenant, "pages")
+        .await
+        .map_err(|e| sql(&e))?;
+    let Some(pages) = pages else {
+        return Ok(false);
+    };
+    scatter_log_postgres::reads::lost_since(cx, pages.partition, 0)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

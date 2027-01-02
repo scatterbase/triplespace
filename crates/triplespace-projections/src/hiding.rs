@@ -18,7 +18,7 @@
 //! out of the stream in the same unit of work, so that no reader is answered with it for
 //! the worker's lag (0126 A51).
 //!
-//! implements 0126 §2 (A85)
+//! implements 0126 §2 (A86)
 
 use std::collections::BTreeSet;
 
@@ -296,8 +296,9 @@ pub(crate) mod run {
     }
 
     /// `view.report_entry` (0047 §4.5): a read restriction changes what reports may
-    /// list. A page's reaches that page and what it links to; a namespace's, a set's, the
-    /// tenant's or the `pages` graph's, the whole tenant.
+    /// list. A page's reaches that page, its talk page and what it links to; an entity's,
+    /// its talk page; a namespace's, a set's, the tenant's or the `pages` graph's, the whole
+    /// tenant.
     pub async fn reports(cx: &PgCx, hiding: &Hiding<'_>, _: &mut Shown) -> Result<(), String> {
         let key = match &hiding.target {
             Target::Page(p) => format!("page:{p}"),
@@ -305,9 +306,17 @@ pub(crate) mod run {
             Target::Graph(g) if g == "pages" => "tenant".to_owned(),
             // The stored entries name pages and categories, by title, and count the links
             // and the members of pages. A report that lists entities, of the `local` graph
-            // or of a mirror, stores none and is read under the restrictions as they stand.
+            // or of a mirror, stores none and is read under the restrictions as they stand;
+            // an entity's talk page is a page, which its restriction may take with it
+            // (09 §4.4).
+            Target::Entity(id) => {
+                let talk = crate::moderation::talk_page_of_entity(cx, hiding.tenant, id).await?;
+                let Some(talk) = talk else {
+                    return Ok(());
+                };
+                format!("page:{talk}")
+            }
             Target::Graph(_)
-            | Target::Entity(_)
             | Target::Statement(_)
             | Target::Property(_)
             // A page is listed or not by what restricts it whole. A hidden text takes the

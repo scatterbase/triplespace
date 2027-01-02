@@ -40,7 +40,8 @@ pub(crate) fn configs_gone<'a>(
 pub(crate) struct Loss {
     /// What is lost.
     pub(crate) lost: Vec<Lost>,
-    /// The tenants that have partitions and whose `tenant:` record is gone.
+    /// The tenants that have partitions and whose `tenant:` record is gone: there is none of
+    /// the slug, or the newest is of a tenant that had it before and is erased.
     unregistered: Vec<String>,
     /// The farm, or why the log does not say it.
     farm: Result<Farm>,
@@ -75,7 +76,11 @@ impl Loss {
         let owners: BTreeSet<&str> = held.iter().filter_map(|(tenant, _)| *tenant).collect();
         out.unregistered = owners
             .into_iter()
-            .filter(|slug| tenants.iter().all(|t| t.slug != *slug))
+            .filter(|slug| {
+                tenants
+                    .iter()
+                    .all(|t| t.slug != *slug || t.status == "erased")
+            })
             .map(str::to_string)
             .collect();
         Ok(out)

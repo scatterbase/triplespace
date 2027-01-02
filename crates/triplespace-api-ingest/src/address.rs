@@ -175,7 +175,8 @@ async fn uses<C: GenericClient>(client: &C) -> Result<Vec<Recorded>, String> {
 
 /// The tenant that has `slug` now, with its base and which use of its host it is: what a
 /// partition made for it is named by for good (01 §4.2; 0006 A84). `None` where no tenant
-/// was ever registered under the slug, or the last one is erased.
+/// was ever registered under the slug, or the last one is erased, or the log has lost the
+/// record of the one that has the slug's partitions ([`occupant`]).
 ///
 /// # Errors
 ///
@@ -186,7 +187,35 @@ pub async fn holder<C: GenericClient>(client: &C, slug: &str) -> Result<Option<U
         .into_iter()
         .rev()
         .find(|u| u.last.slug == slug);
-    Ok(latest.filter(|u| u.erased.is_none()).map(|u| u.last))
+    let Some(latest) = latest.filter(|u| u.erased.is_none()).map(|u| u.last) else {
+        return Ok(None);
+    };
+    let occupant = occupant(client, slug).await?;
+    Ok(occupant
+        .is_none_or(|issuer| issuer == latest.issuer)
+        .then_some(latest))
+}
+
+/// The issuer code of the tenant whose partitions the log has under `slug`, from its founding
+/// record (08 §1.2): who has the slug, whatever the `tenant:` records say that are left.
+/// Where the log has lost the later of them, the newest may be another tenant's, which had
+/// the slug before and is erased. `None` where the slug has no `config` partition, or that
+/// has lost its founding record.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn occupant<C: GenericClient>(client: &C, slug: &str) -> Result<Option<String>, String> {
+    let config = scatter_log_postgres::registry::find(client.client(), Some(slug), "config")
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(config) = config else {
+        return Ok(None);
+    };
+    let founding = scatter_log_postgres::reads::leaf_at(client.client(), config.partition, 0)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(founding.map(|leaf| scatter_actors::issuer::derived_code(&leaf)))
 }
 
 /// The uses of the tenants that were erased at `since` or later, in microseconds since the

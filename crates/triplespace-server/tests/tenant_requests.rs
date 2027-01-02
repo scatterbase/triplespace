@@ -994,6 +994,16 @@ impl Instance {
         self.erasure_of(slug).await
     }
 
+    /// Deletes and erases a tenant, where others wait.
+    async fn erase_beside(&self, slug: &str) {
+        file_act(&self.database, &self.owner, act::DELETE, slug, None).await;
+        let done = self.provisioner.pass().await.unwrap();
+        let erased = done
+            .iter()
+            .any(|(s, o)| s == slug && matches!(o, Outcome::Erased));
+        assert!(erased, "{done:?}");
+    }
+
     /// The offset of the last `tenant/erase` record of an erased tenant.
     async fn erasure_of(&self, slug: &str) -> u64 {
         let offset: i64 = self
@@ -2213,7 +2223,7 @@ async fn an_erasure_takes_its_accounts_private_rows() {
     ] {
         file(&on.database, &on.owner, &a, None).await.unwrap();
     }
-    let waits = |why: &str| why.contains("--accounts-database");
+    let lacks = |why: &str| why.contains("--accounts-database");
     let done = without.pass().await.unwrap();
     assert!(
         matches!(
@@ -2223,7 +2233,9 @@ async fn an_erasure_takes_its_accounts_private_rows() {
                 (_, Outcome::Waits(no_login)),
                 (_, Outcome::Waits(used)),
                 (_, Outcome::Created(_)),
-            ] if act == "delete" && waits(no_login) && waits(used)
+                (gone, Outcome::Waits(erasure)),
+            ] if act == "delete" && lacks(no_login) && lacks(used)
+                && gone == "gamma" && lacks(erasure)
         ),
         "{done:?}"
     );
@@ -2234,10 +2246,7 @@ async fn an_erasure_takes_its_accounts_private_rows() {
     );
     assert_eq!(of_others().await, before);
     let done = without.pass().await.unwrap();
-    assert!(
-        matches!(&done[..], [(_, Outcome::Waits(_)), (_, Outcome::Waits(_))]),
-        "{done:?}"
-    );
+    assert_eq!(waits(&done).len(), 3, "{done:?}");
     let done = on.provisioner.pass().await.unwrap();
     assert!(
         matches!(
@@ -2462,7 +2471,10 @@ async fn a_deletion_is_cancelled_until_the_tenant_is_erased() {
         on.waiting(1).await;
         store.commit(cx).await.unwrap();
     });
-    carried(&done.unwrap(), &[]);
+    assert!(
+        matches!(&waits(&done.unwrap())[..], [("beta", why)] if why.contains("cancel")),
+        "its erasure"
+    );
     carried(&on.provisioner.pass().await.unwrap(), &[act::UNDELETE]);
     assert_eq!(on.projected("beta").await["status"], "active");
     assert_eq!(private().await, had);
@@ -2671,5 +2683,461 @@ async fn a_wiki_without_files_is_not_waited_for() {
             .collect();
         assert_eq!(waiting, want, "older: {older}");
     }
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// The offsets of the records of a partition under `key`, in order.
+async fn offsets(db: &tokio_postgres::Client, partition: u64, key: &str) -> Vec<u64> {
+    let records = scatter_log_postgres::log::read_by_key(db, partition, key)
+        .await
+        .unwrap();
+    records.iter().map(|(offset, _)| *offset).collect()
+}
+
+/// Loses records of a partition, as a damaged table does.
+async fn lose(db: &tokio_postgres::Client, partition: u64, offsets: &[u64]) {
+    let offsets: Vec<String> = offsets.iter().map(u64::to_string).collect();
+    db.batch_execute(&format!(
+        "ALTER TABLE log.record DISABLE TRIGGER append_only_delete;
+         DELETE FROM log.record WHERE partition = {} AND \"offset\" IN ({});
+         ALTER TABLE log.record ENABLE TRIGGER append_only_delete",
+        scatter_log_postgres::ids::partition_to_db(partition),
+        if offsets.is_empty() {
+            "NULL".into()
+        } else {
+            offsets.join(", ")
+        }
+    ))
+    .await
+    .unwrap();
+}
+
+/// Every row of `private` and of `ops`, less how far each reader of the log has come, and
+/// each tenant's partitions with how many records they have.
+async fn everything(db: &tokio_postgres::Client) -> Vec<String> {
+    let tables = db
+        .query(
+            "SELECT format('%I.%I', table_schema, table_name) FROM information_schema.tables
+              WHERE table_type = 'BASE TABLE' AND table_schema IN ('private', 'ops')
+                AND table_name <> 'projection_state' ORDER BY 1",
+            &[],
+        )
+        .await
+        .unwrap();
+    let mut found = Vec::new();
+    for table in &tables {
+        let table: String = table.get(0);
+        for row in db
+            .query(&format!("SELECT x::text FROM {table} x ORDER BY 1"), &[])
+            .await
+            .unwrap()
+        {
+            found.push(format!("{table} {}", row.get::<_, String>(0)));
+        }
+    }
+    for row in db
+        .query(
+            "SELECT format('%s %s %s', tenant, name, next_offset) FROM log.partition
+              WHERE tenant IS NOT NULL ORDER BY 1",
+            &[],
+        )
+        .await
+        .unwrap()
+    {
+        found.push(row.get(0));
+    }
+    found
+}
+
+/// What waits, as the provisioner says it: the tenant and why.
+fn waits(done: &[(String, Outcome)]) -> Vec<(&str, &str)> {
+    done.iter()
+        .map(|(slug, outcome)| match outcome {
+            Outcome::Waits(why) => (slug.as_str(), why.as_str()),
+            other => panic!("{slug}: {other:?}"),
+        })
+        .collect()
+}
+
+impl Instance {
+    /// Loses records of a partition, and rebuilds the views without them: what the rebuild
+    /// says of the loss before it is accepted.
+    async fn lost(&self, partition: u64, offsets: &[u64]) -> String {
+        lose(&self.db, partition, offsets).await;
+        self.rebuilt_without().await
+    }
+
+    async fn rebuilt_without(&self) -> String {
+        let rebuild = async |accept_lost| {
+            triplespace_cli::status::rebuild(triplespace_cli::status::Rebuild {
+                database: self.database.clone(),
+                accept_lost,
+                wait_for_reads: 0,
+            })
+            .await
+        };
+        let refused = rebuild(false).await.expect_err("the log has lost records");
+        rebuild(true).await.expect("rebuild --accept-lost");
+        format!("{refused:#}")
+    }
+
+    /// Signs the heads of the log, as a running server does.
+    async fn signed(&self) {
+        log_bundle::checkpoint(&log_bundle::Checkpoint {
+            database: self.database.clone(),
+            key_file: self.key_file.clone(),
+            tenant: None,
+            take_over: false,
+        })
+        .await
+        .expect("checkpoint");
+    }
+
+    /// Has the provisioner look three times, each of which finds the same to wait and leaves
+    /// everything as it was: what it says each time.
+    async fn left_alone(&self) -> Vec<(String, Outcome)> {
+        let before = everything(&self.db).await;
+        let said = format!("{:?}", waits(&self.provisioner.pass().await.unwrap()));
+        for _ in 0..2 {
+            let done = self.provisioner.pass().await.unwrap();
+            assert_eq!(format!("{:?}", waits(&done)), said);
+            assert_eq!(everything(&self.db).await, before);
+        }
+        self.provisioner.begin().await.unwrap();
+        assert_eq!(everything(&self.db).await, before);
+        self.provisioner.pass().await.unwrap()
+    }
+}
+
+/// 08 §1.4, §6.6; 01 §8.3; 0111 §4, §10, A11: where the log has lost records of a wiki whose
+/// partitions stand, whichever of them, the provisioner deletes nothing of it, writes nothing
+/// of it, and carries out what else is asked for; and nobody is given its address.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_wiki_whose_registration_is_lost_is_left_alone() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let beta = format!("https://{BETA}");
+    // The records of `beta`: made, deleted and erased, and made again.
+    for first_lost in [3, 2, 1, 0] {
+        let on = Instance::new("tslostwiki_test").await;
+        let first = on.created("beta", &beta, None).await.entry.issuer;
+        let erased = on.erase("beta").await;
+        let second = on.created("beta", &beta, Some(&[erased])).await;
+        let (second, config) = (second.entry.issuer, offsets(&on.db, 0, "tenant:beta").await);
+        assert_eq!(config.len(), 4);
+        let refused = on.lost(0, &config[first_lost..]).await;
+        if [3, 0].contains(&first_lost) {
+            // No record of a wiki that has the slug is left.
+            let named = "The record that registers `beta` is gone";
+            assert!(refused.contains(named), "{first_lost}: {refused}");
+        }
+        give_private_rows(&on.db, "beta", &[&format!("{second}:1")]).await;
+        give_tenant_rows(&on.db, "beta").await;
+        let had = (
+            private_of(&on.db, &second).await,
+            private_on(&on.db, "beta").await,
+        );
+
+        let done = on.left_alone().await;
+        let said = waits(&done);
+        assert!(!said.is_empty());
+        for (slug, why) in &said {
+            assert_eq!(*slug, "beta");
+            assert!(why.contains("the log has lost"), "{first_lost}: {why}");
+        }
+
+        // What is asked for from now on is judged, and answered: a new use of the address,
+        // whatever it declares, and what is asked of the wiki that the records misstate.
+        on.signed().await;
+        for (slug, host, new_use) in [
+            ("beta", BETA, None),
+            ("beta", BETA, Some(vec![erased])),
+            ("other", BETA, None),
+            ("beta", "other.example", None),
+        ] {
+            let a = Ask {
+                new_use,
+                ..ask(slug, host, None)
+            };
+            file(&on.database, &on.owner, &a, None).await.unwrap();
+        }
+        file_act(&on.database, &on.owner, act::UNDELETE, "beta", None).await;
+        file_act(&on.database, &on.owner, act::DELETE, "beta", None).await;
+        let gamma = ask("gamma", "gamma.example", None);
+        file(&on.database, &on.owner, &gamma, None).await.unwrap();
+        let done = on.provisioner.pass().await.unwrap();
+        let (mut refused, mut made) = (Vec::new(), Vec::new());
+        for (slug, outcome) in &done {
+            match outcome {
+                Outcome::Refused(_, why) => refused.push(why),
+                Outcome::Created(_) => made.push(slug),
+                Outcome::Waits(_) => {}
+                other => panic!("{first_lost}: {slug}: {other:?}"),
+            }
+        }
+        assert_eq!(refused.len(), 6, "{first_lost}: {done:?}");
+        assert_eq!(made, ["gamma"], "{first_lost}");
+        let err = tenant::run(tenant::TenantCommand::Create(tenant::Create {
+            database: on.database.clone(),
+            key_file: on.key_file.clone(),
+            tenant: "beta".into(),
+            base: beta.clone(),
+            name: None,
+            adopt: None,
+            owner: None,
+            owner_name: "Owner".into(),
+            owner_password_file: None,
+            operator: None,
+            auth_base: Some(format!("https://{AUTH}")),
+            owner_login_of: None,
+            new_use: true,
+        }))
+        .await
+        .expect_err("the address is taken");
+        assert!(format!("{err:#}").contains("beta"), "{err:#}");
+
+        // Nor is a partition made for it, whose name would be the erased wiki's for good.
+        on.add_source("beta").await.expect_err("nothing says it");
+
+        // And where another wiki is erased, which has the provisioner look for what erased
+        // wikis left.
+        on.erase_beside("gamma").await;
+        give_private_rows(&on.db, "alpha", &[&format!("{first}:1")]).await;
+        on.provisioner.begin().await.unwrap();
+        let now = (
+            private_of(&on.db, &second).await,
+            private_on(&on.db, "beta").await,
+        );
+        assert_eq!(now, had, "{first_lost}");
+        let _ = std::fs::remove_dir_all(&on.dir);
+    }
+}
+
+/// 08 §1.4, §6.6; 01 §8.3; 0111 §10, A11: a request is carried out once, also where the log
+/// has lost the record that says so, or that it was refused; and a wiki whose deletion was
+/// cancelled is not erased where the log has lost that. What the operator asks for instead is
+/// done.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn what_became_of_a_request_is_not_guessed() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    // What was asked of `beta` after it was made, in order; the records lost of the instance
+    // `config` and of its `log`, counted from the end; the status that the records left give
+    // it; and how much waits.
+    let (delete, undelete) = (act::DELETE, act::UNDELETE);
+    for (acts, config, log, status, held) in [
+        // The cancellation: its deletion is the newest left, and due.
+        (&[delete, undelete][..], Some(1), None, "deleted", 2),
+        // And the request for it.
+        (&[delete, undelete], Some(1), Some(1), "deleted", 1),
+        // The deletion, which was cancelled.
+        (&[delete, undelete], Some(2), None, "active", 1),
+        // The refusal of the second deletion, filed as the wiki was deleted already.
+        (&[delete, delete, undelete], None, Some(1), "active", 1),
+    ] {
+        let on = Instance::new("tslostact_test").await;
+        on.created("beta", &format!("https://{BETA}"), None).await;
+        let issuer = common::issuer_of(&on.db, "beta").await.unwrap();
+        give_private_rows(&on.db, "beta", &[&format!("{issuer}:1")]).await;
+        give_tenant_rows(&on.db, "beta").await;
+        let had = private_on(&on.db, "beta").await;
+        for a in acts {
+            file_act(&on.database, &on.owner, a, "beta", None).await;
+        }
+        let done = on.provisioner.pass().await.unwrap();
+        assert_eq!(done.len(), acts.len(), "{done:?}");
+        assert_eq!(on.projected("beta").await["status"], "active");
+
+        let case = format!("{acts:?} {config:?} {log:?}");
+        for (partition, back) in [(0, config), (instance_log(&on.db).await.unwrap(), log)] {
+            let records = offsets(&on.db, partition, "tenant:beta").await;
+            let back = back.map(|back: usize| records[records.len() - back]);
+            lose(&on.db, partition, back.as_slice()).await;
+        }
+        on.rebuilt_without().await;
+        assert_eq!(on.projected("beta").await["status"], status, "{case}");
+        let done = on.left_alone().await;
+        assert_eq!(waits(&done).len(), held, "{case}: {done:?}");
+
+        // Asked for again, after the loss, it is done.
+        on.signed().await;
+        if status == "deleted" {
+            file_act(&on.database, &on.owner, undelete, "beta", None).await;
+            on.provisioner.pass().await.unwrap();
+            assert_eq!(on.projected("beta").await["status"], "active", "{case}");
+        }
+        assert_eq!(private_on(&on.db, "beta").await, had, "{case}");
+        on.erase_beside("beta").await;
+        assert_eq!(private_on(&on.db, "beta").await, [], "{case}");
+        let _ = std::fs::remove_dir_all(&on.dir);
+    }
+}
+
+/// 08 §1.4, §6.6; 0111 §10, A11: what the log has lost stops what rests on it, and nothing
+/// else: an erasure whose request is gone, and every request where nobody is known to hold the
+/// right to file one.
+#[tokio::test]
+async fn what_lacks_its_record_waits_beside_the_rest() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tslostrequest_test").await;
+    on.created("beta", &format!("https://{BETA}"), None).await;
+    let log = instance_log(&on.db).await.unwrap();
+    // Deleted, and its erasure put off by a transaction that has the log open.
+    let mut reader = common::connect(&on.database).await.unwrap();
+    let read = reader.transaction().await.unwrap();
+    read.execute("SELECT count(*) FROM log.record WHERE partition = 0", &[])
+        .await
+        .unwrap();
+    file_act(&on.database, &on.owner, act::DELETE, "beta", None).await;
+    on.provisioner.pass().await.unwrap();
+    read.rollback().await.unwrap();
+    assert_eq!(on.projected("beta").await["status"], "deleted");
+    let asked = offsets(&on.db, log, "tenant:beta").await;
+    on.lost(log, &asked[asked.len() - 1..]).await;
+    on.signed().await;
+    let gamma = ask("gamma", "gamma.example", None);
+    file(&on.database, &on.owner, &gamma, None).await.unwrap();
+    let done = on.provisioner.pass().await.unwrap();
+    assert!(
+        matches!(
+            &done[..],
+            [(made, Outcome::Created(_)), (beta, Outcome::Waits(why))]
+                if made == "gamma" && beta == "beta" && why.contains("lost the request")
+        ),
+        "{done:?}"
+    );
+    file_act(&on.database, &on.owner, act::UNDELETE, "beta", None).await;
+    on.provisioner.pass().await.unwrap();
+    assert_eq!(on.projected("beta").await["status"], "active");
+
+    // A partition of `beta` is gone whole, and another wiki is erased.
+    let issuer = common::issuer_of(&on.db, "beta").await.unwrap();
+    give_private_rows(&on.db, "beta", &[&format!("{issuer}:1")]).await;
+    let accounts = scatter_log_postgres::registry::find(&on.db, Some("beta"), "accounts")
+        .await
+        .unwrap()
+        .unwrap()
+        .partition;
+    let id = scatter_log_postgres::ids::partition_to_db(accounts);
+    on.db
+        .batch_execute(&format!(
+            "UPDATE private.binding SET partition = {id} WHERE tenant = 'beta';
+             DELETE FROM private.inbox;
+             ALTER TABLE log.partition DISABLE TRIGGER USER;
+             DROP TABLE log.record_{accounts:016x};
+             DELETE FROM log.partition WHERE partition = {id};
+             ALTER TABLE log.partition ENABLE TRIGGER USER"
+        ))
+        .await
+        .unwrap();
+    let had = (
+        private_of(&on.db, &issuer).await,
+        private_on(&on.db, "beta").await,
+    );
+    on.erase_beside("gamma").await;
+    let now = (
+        private_of(&on.db, &issuer).await,
+        private_on(&on.db, "beta").await,
+    );
+    assert_eq!(now, had);
+
+    // The record of an erasure, where no wiki has the address since: it is written again.
+    on.erase_beside("beta").await;
+    let erased = offsets(&on.db, 0, "tenant:beta").await;
+    on.lost(0, &erased[erased.len() - 1..]).await;
+    assert_eq!(on.projected("beta").await["status"], "deleted");
+    let done = on.provisioner.pass().await.unwrap();
+    assert!(matches!(&done[..], [(_, Outcome::Erased)]), "{done:?}");
+    assert_eq!(on.projected("beta").await["status"], "erased");
+
+    // The registration of the primary wiki, whose `owner` files the requests.
+    let delta = ask("delta", "delta.example", None);
+    file(&on.database, &on.owner, &delta, None).await.unwrap();
+    let alpha = offsets(&on.db, 0, "tenant:alpha").await;
+    on.lost(0, &alpha).await;
+    let done = on.left_alone().await;
+    assert!(
+        matches!(&waits(&done)[..], [("delta", why)] if why.contains("primary")),
+        "{done:?}"
+    );
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// 08 §6.6; 01 §8.3; 0111 §10, A11: so it is in an instance restored from a backup of what was
+/// left, before the log is signed there and after: the wiki that has the address is not erased
+/// for the one that had it before it.
+#[tokio::test]
+async fn a_restore_without_what_is_lost_erases_nobody() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let mut on = Instance::new("tslostfrom_test").await;
+    let beta = format!("https://{BETA}");
+    on.created("beta", &beta, None).await;
+    let erased = on.erase("beta").await;
+    let issuer = on
+        .created("beta", &beta, Some(&[erased]))
+        .await
+        .entry
+        .issuer;
+    let config = offsets(&on.db, 0, "tenant:beta").await;
+    lose(&on.db, 0, &config[2..]).await;
+    let bundle = on.dir.join("bundle");
+    log_bundle::export(&log_bundle::Export {
+        database: on.database.clone(),
+        scope: log_bundle::Scope::Backup,
+        tenant: None,
+        out: bundle.clone(),
+        without_private: true,
+        blobs: None,
+        blob_dir: None,
+    })
+    .await
+    .expect_err("the log has lost records");
+    let database = fresh_database("tslostto_test").await;
+    restore::restore(&restore::Restore {
+        database: database.clone(),
+        bundle,
+        shares: vec![],
+        without_private: true,
+        blob_dir: None,
+        without_blobs: false,
+        accept_lost: true,
+    })
+    .await
+    .expect("restore --accept-lost");
+    on.db = common::connect(&database).await.unwrap();
+    on.provisioner.database = as_role(&database, "ts_provision");
+    on.provisioner.accounts_database = as_role(&database, "ts_accounts");
+    on.database = database;
+    give_private_rows(&on.db, "beta", &[&format!("{issuer}:1")]).await;
+    give_tenant_rows(&on.db, "beta").await;
+    let before = waits(&on.left_alone().await).len();
+    log_bundle::checkpoint(&log_bundle::Checkpoint {
+        database: on.database.clone(),
+        key_file: on.key_file.clone(),
+        tenant: None,
+        take_over: true,
+    })
+    .await
+    .expect("checkpoint --take-over");
+    assert_eq!(waits(&on.left_alone().await).len(), before);
+    let gamma = ask("gamma", "gamma.example", None);
+    file(&on.database, &on.owner, &gamma, None).await.unwrap();
+    let done = on.provisioner.pass().await.unwrap();
+    assert!(
+        matches!(done[before - 1].1, Outcome::Created(_)),
+        "{done:?}"
+    );
     let _ = std::fs::remove_dir_all(&on.dir);
 }
