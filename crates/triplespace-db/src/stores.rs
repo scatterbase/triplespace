@@ -415,14 +415,14 @@ pub fn declared() -> Result<[Declared; 3], StoreError> {
     ])
 }
 
-/// The tables of `private` whose rows are an account's and not by a `tenant` column a
-/// tenant's, each with the column that holds the account's key: what the erasure of a
-/// tenant deletes from by the tenant's issuer code (08 §6.6; 0111 A8).
+/// The names of the columns of `private` that hold an actor key, each with its table, where no
+/// `tenant` column says whose a row is: what the erasure of a tenant deletes from by the
+/// tenant's issuer code (08 §6.6; 0111 A8).
 ///
 /// # Errors
 ///
 /// As [`parse`].
-pub fn of_accounts() -> Result<Vec<(String, String)>, StoreError> {
+pub fn actor_key_columns() -> Result<Vec<(String, String)>, StoreError> {
     Ok(parse("private", PRIVATE_TABLES_TOML)?
         .tables
         .into_iter()

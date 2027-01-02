@@ -533,7 +533,7 @@ pub(crate) fn left(e: &anyhow::Error) -> String {
 /// does nothing.
 pub(crate) async fn delete_accounts(accounts: &Client, issuers: &[String]) -> Result<u64> {
     let mut gone = 0;
-    for (table, column) in triplespace_db::stores::of_accounts()? {
+    for (table, column) in triplespace_db::stores::actor_key_columns()? {
         gone += accounts
             .execute(
                 &format!(

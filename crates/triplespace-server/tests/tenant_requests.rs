@@ -2077,7 +2077,7 @@ async fn an_erasure_takes_its_accounts_private_rows() {
         .await
         .unwrap();
     // Each table that holds an account's key, and nothing says it is another's.
-    let tables = triplespace_db::stores::of_accounts().unwrap();
+    let tables = triplespace_db::stores::actor_key_columns().unwrap();
     let places: Vec<String> = tables.iter().map(|(t, c)| format!("{t}.{c}")).collect();
     let given = private_of(&on.db, &issuer).await;
     for place in &places {
