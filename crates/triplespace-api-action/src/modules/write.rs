@@ -17,6 +17,7 @@ use scatter_wikibase_model::json::Form;
 use scatter_wikibase_model::statement::{Reference, Snak, SnakGroups, SnakKind, Statement};
 use scatter_wikibase_model::value::{DataType, DataValue};
 use serde_json::{Map, Value, json};
+use triplespace_projections::common::Partitions as _;
 use triplespace_projections::common::indexable;
 use triplespace_projections::read::Current;
 
@@ -434,6 +435,7 @@ pub(super) async fn save_with(
     // stored: a client writes `unit`, `globe` and `calendarmodel` as IRIs.
     let mut stored = after.clone();
     entity_json::value_iris(ctx.registry().await?, &ctx.tenant.base).store_entity(&mut stored);
+    to_standing_properties(ctx, &mut stored).await?;
     property_datatypes(ctx, &mut stored).await?;
     canonical_keyed_values(ctx, &mut stored).await?;
     // A write to a statement projected onto the entity goes to its source (06 §7.6).
@@ -1101,7 +1103,7 @@ async fn snak_from_params(
     property: &str,
     value: Option<&str>,
 ) -> Result<Snak, ApiError> {
-    let property = parse_id(property)?;
+    let property = super::claims::now_of(ctx, &parse_id(property)?).await?;
     let datatype = property_datatype(ctx, &property).await?;
     let kind = match snaktype {
         "value" => {
@@ -1135,6 +1137,22 @@ async fn property_datatype(ctx: &Ctx, property: &EntityId) -> Result<Option<Data
     Ok(edit::current(ctx, property)
         .await?
         .and_then(|c| c.resolved.entity.datatype))
+}
+
+/// Puts what an edit says with a property a redirect retired under the one it stands for,
+/// as what is stored is served (04 §4.10): a client that still names the old one, or sends
+/// back a statement it read before the redirect, writes what it meant.
+async fn to_standing_properties(ctx: &Ctx, entity: &mut Entity) -> Result<(), ApiError> {
+    let named: Vec<String> = triplespace_projections::identity::predicates(entity)
+        .into_iter()
+        .collect();
+    let retired = ctx
+        .reader()
+        .retired_properties(&ctx.tenant.slug, &named)
+        .await
+        .map_err(ApiError::internal)?;
+    triplespace_projections::identity::rename_predicates(entity, &retired);
+    Ok(())
 }
 
 /// Gives each snak that names no data type its property's (18 §2.5; 0084 A3), as

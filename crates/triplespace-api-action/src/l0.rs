@@ -109,6 +109,9 @@ struct Inner {
     membership: Cache<Key, Option<Membership>>,
     canonical: Cache<Key, Option<String>>,
     matches: Cache<Key, Vec<String>>,
+    /// The property each retired local property stands for; `None` for one that stands for
+    /// itself.
+    retired: Cache<Key, Option<String>>,
     registries: Cache<String, Stamped>,
     acls: Cache<EpochKey, Option<Acl>>,
     sets: Cache<EpochKey, Vec<u64>>,
@@ -167,6 +170,7 @@ impl L0 {
                 membership: cache(capacity),
                 canonical: cache(capacity),
                 matches: cache(capacity),
+                retired: cache(capacity),
                 registries: cache(capacity),
                 acls: cache(capacity),
                 sets: cache(capacity),
@@ -228,6 +232,7 @@ impl L0 {
         self.inner.membership.invalidate_all();
         self.inner.canonical.invalidate_all();
         self.inner.matches.invalidate_all();
+        self.inner.retired.invalidate_all();
         self.inner.registries.invalidate_all();
     }
 
@@ -269,6 +274,7 @@ impl L0 {
                 self.inner.membership.invalidate_all();
                 self.inner.canonical.invalidate_all();
                 self.inner.matches.invalidate_all();
+                self.inner.retired.invalidate_all();
                 if kind == "registry" {
                     self.inner.registries.invalidate_all();
                     self.inner.partition_of.invalidate_all();
@@ -293,6 +299,11 @@ impl L0 {
         let _ = self
             .inner
             .matches
+            .invalidate_entries_if(move |k, _| k.0 == t);
+        let t = tenant.to_string();
+        let _ = self
+            .inner
+            .retired
             .invalidate_entries_if(move |k, _| k.0 == t);
     }
 
@@ -455,6 +466,7 @@ impl L0 {
             ("membership", i.membership.entry_count()),
             ("canonical", i.canonical.entry_count()),
             ("matches", i.matches.entry_count()),
+            ("retired", i.retired.entry_count()),
             ("registries", i.registries.entry_count()),
             ("acls", i.acls.entry_count()),
             ("sets", i.sets.entry_count()),
@@ -477,6 +489,7 @@ impl L0 {
         i.membership.run_pending_tasks().await;
         i.canonical.run_pending_tasks().await;
         i.matches.run_pending_tasks().await;
+        i.retired.run_pending_tasks().await;
         i.registries.run_pending_tasks().await;
         i.acls.run_pending_tasks().await;
         i.sets.run_pending_tasks().await;
@@ -675,6 +688,41 @@ impl<C: Partitions> Partitions for Reader<'_, C> {
                         .into_iter()
                         .map(|(k, v)| (k, Some(v)))
                         .collect())
+                },
+            )
+            .await?;
+        Ok(answers
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| (k, v)))
+            .collect())
+    }
+
+    async fn retired_properties(
+        &self,
+        tenant: &str,
+        ids: &[String],
+    ) -> Result<BTreeMap<String, String>, String> {
+        // Only a local property is ever in the answer, so nothing else is kept.
+        let local: Vec<String> = ids
+            .iter()
+            .filter(|id| id.starts_with('P'))
+            .cloned()
+            .collect();
+        if local.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        if !self.l0.live() {
+            return self.client.retired_properties(tenant, &local).await;
+        }
+        let answers = self
+            .each(
+                &self.l0.inner.retired,
+                tenant,
+                &local,
+                None,
+                |misses| async move {
+                    let found = self.client.retired_properties(tenant, &misses).await?;
+                    Ok(found.into_iter().map(|(k, v)| (k, Some(v))).collect())
                 },
             )
             .await?;

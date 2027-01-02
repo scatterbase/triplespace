@@ -45,6 +45,7 @@ use scatter_projection::{Applied, Backend, BoxFuture, Projection, Step};
 use scatter_wikibase_changeset::rank::ProviderOrder;
 use scatter_wikibase_changeset::{Link, Operation, Retention};
 use scatter_wikibase_ids::{IdForm, TriplespaceId as _};
+use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::id::EntityId;
 
 use crate::backend::PgCx;
@@ -659,6 +660,10 @@ async fn withdrawn(
     let partition = scatter_log_postgres::ids::partition_to_db(record.header().partition);
     let offset = offset_db(record)?;
     let mut seeds = Vec::new();
+    let key = record.header().key.as_deref().unwrap_or_default();
+    let stood_for = property_now(cx, tenant, key).await?;
+    // The property and what it stood for, where a redirect of it is gone.
+    let mut moved: Vec<String> = Vec::new();
     // An inferred link is not the record's own: its row holds the position of whichever
     // record last changed who holds the value, and may join two other entities. It is
     // worked out again below, not deleted by the position (0126 A17).
@@ -674,13 +679,23 @@ async fn withdrawn(
             .query(statement, &[&tenant, &partition, &offset])
             .await
             .map_err(|e| sql(&e))?;
-        seeds.extend(rows.iter().flat_map(|r| [r.get::<_, String>(0), r.get(1)]));
+        let ends = || rows.iter().flat_map(|r| [r.get::<_, String>(0), r.get(1)]);
+        seeds.extend(ends());
+        if statement.contains("view.retired") {
+            moved.extend(ends());
+        }
     }
     if live && !tenant.is_empty() {
         seeds.extend(restore(cx, tenant, record).await?);
     }
     if live && tenant.is_empty() {
         seeds.extend(reinfer(cx, record).await?);
+    }
+    // A redirect that is gone, or an earlier one put back.
+    if !moved.is_empty() || property_now(cx, tenant, key).await? != stood_for {
+        moved.insert(0, key.to_string());
+        moved.push(stood_for);
+        property_moved(cx, tenant, &moved).await?;
     }
     changed(cx, tenant, seeds).await
 }
@@ -965,7 +980,9 @@ async fn local_record(
             redirect: Some(to),
             ..
         } => {
+            let stood_for = property_now(cx, tenant, from.as_str()).await?;
             retire(cx, tenant, from.as_str(), Some(to.as_str()), record).await?;
+            property_moved(cx, tenant, &[from.as_str().to_string(), stood_for]).await?;
             block.retired.insert(from.as_str().to_string());
             let seeds = vec![from.as_str().to_string(), to.as_str().to_string()];
             return if linked(cx, tenant, &seeds).await? {
@@ -983,7 +1000,11 @@ async fn local_record(
             if !block.retired.remove(id.as_str()) {
                 return Ok(Applied::rows(0));
             }
+            let stood_for = property_now(cx, tenant, id.as_str()).await?;
             let back = unretire(cx, tenant, id.as_str()).await?;
+            if !back.is_empty() {
+                property_moved(cx, tenant, &[id.as_str().to_string(), stood_for]).await?;
+            }
             return if back.is_empty() {
                 Ok(Applied::rows(0))
             } else {
@@ -1779,10 +1800,13 @@ async fn retired_among<C: PgClient>(
     Ok((aliases, gone))
 }
 
+/// The most redirects followed from one ID.
+pub(crate) const MOST_REDIRECTS: usize = 8;
+
 /// The ID an alias stands for, through a chain of redirects; `id` itself when it is none.
 fn target_of<'a>(aliases: &'a BTreeMap<String, String>, id: &'a str) -> &'a str {
     let mut at = id;
-    for _ in 0..8 {
+    for _ in 0..MOST_REDIRECTS {
         match aliases.get(at) {
             Some(next) if next != at => at = next,
             _ => break,
@@ -1804,6 +1828,184 @@ pub async fn retired_to<C: PgClient>(
     ids: &[String],
 ) -> Result<BTreeMap<String, String>, String> {
     Ok(retired_among(client, tenant, ids).await?.0)
+}
+
+/// For each of `ids` that is a local property the tenant's own redirect retired, the property
+/// it stands for, through a chain of them: what a statement that names it is served under
+/// (04 §4.10). Redirects that lead back to the property leave it standing for itself. Of any
+/// other ID nothing is asked: a mirror redirects no property, and what the shared view holds
+/// is composed once for every tenant.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn retired_properties<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    ids: &[String],
+) -> Result<BTreeMap<String, String>, String> {
+    let local = |id: &str| {
+        EntityId::parse(id).is_ok_and(|e| e.form() == IdForm::Local && e.type_code() == Some('P'))
+    };
+    let asked: Vec<String> = ids.iter().filter(|id| local(id)).cloned().collect();
+    if tenant.is_empty() || asked.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    // On the heap: every read and write of an entity asks, and their futures hold this one.
+    let steps = Box::pin(redirects_from(client, tenant, asked.clone(), local)).await?;
+    Ok(asked
+        .into_iter()
+        .filter_map(|id| {
+            let end = target_of(&steps, &id);
+            // A way that does not end is no way: the property stands for itself.
+            (end != id && !steps.contains_key(end)).then(|| (id.clone(), end.to_string()))
+        })
+        .collect())
+}
+
+/// Each redirect of the tenant's met on the way from `next`, going on from a target that is
+/// `local`.
+async fn redirects_from<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    mut next: Vec<String>,
+    local: impl Fn(&str) -> bool,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut steps: BTreeMap<String, String> = BTreeMap::new();
+    for _ in 0..MOST_REDIRECTS {
+        if next.is_empty() {
+            break;
+        }
+        let rows = client
+            .query(
+                "SELECT entity_id, target FROM view.retired
+                  WHERE tenant = $1 AND entity_id = ANY($2) AND target IS NOT NULL",
+                &[&tenant, &next],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        let found: Vec<(String, String)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+        next = found
+            .iter()
+            .map(|(_, to)| to.clone())
+            .filter(|to| local(to) && !steps.contains_key(to))
+            .collect();
+        steps.extend(found);
+    }
+    Ok(steps)
+}
+
+/// Each of `properties` as the tenant's redirects have it ([`retired_properties`]), each
+/// once: a role bound to a property that was retired is bound to what it stands for.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn standing_for<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    properties: Vec<EntityId>,
+) -> Result<Vec<EntityId>, String> {
+    let ids: Vec<String> = properties.iter().map(ToString::to_string).collect();
+    let retired = retired_properties(client, tenant, &ids).await?;
+    if retired.is_empty() {
+        return Ok(properties);
+    }
+    let mut out: Vec<EntityId> = Vec::with_capacity(properties.len());
+    for p in properties {
+        let p = retired
+            .get(p.as_str())
+            .and_then(|to| EntityId::parse(to).ok())
+            .unwrap_or(p);
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    Ok(out)
+}
+
+/// The properties `entity` names as predicates: of its statements, their qualifiers and
+/// their references.
+#[must_use]
+pub fn predicates(entity: &Entity) -> BTreeSet<String> {
+    entity
+        .all_statements()
+        .flat_map(scatter_wikibase_model::statement::Statement::snaks)
+        .map(|snak| snak.property.as_str().to_string())
+        .collect()
+}
+
+/// Puts what `entity` says under each property `map` names under the one it maps it to: a
+/// statement, a qualifier or a reference's snak moves to that property's group, after the
+/// group's own. Values are left as they are. The hash a snak or a reference came with is of
+/// what was stored, so one that moved has none.
+pub fn rename_predicates(entity: &mut Entity, map: &BTreeMap<String, String>) {
+    if map.is_empty() {
+        return;
+    }
+    let to = |id: &EntityId| {
+        map.get(id.as_str())
+            .and_then(|t| EntityId::parse(t).ok())
+            .unwrap_or_else(|| id.clone())
+    };
+    let regroup = |groups: &mut scatter_wikibase_model::statement::SnakGroups| {
+        for (property, snaks) in std::mem::take(groups) {
+            groups.entry(to(&property)).or_default().extend(snaks);
+        }
+    };
+    for statement in entity.statements.values_mut().flatten() {
+        regroup(&mut statement.qualifiers);
+        for reference in &mut statement.references {
+            let mut named = reference.snaks.values().flatten();
+            if named.any(|snak| map.contains_key(snak.property.as_str())) {
+                reference.hash = None;
+            }
+            regroup(&mut reference.snaks);
+        }
+        for snak in statement.snaks_mut() {
+            let property = to(&snak.property);
+            if property != snak.property {
+                snak.property = property;
+                snak.hash = None;
+            }
+        }
+    }
+    for (property, statements) in std::mem::take(&mut entity.statements) {
+        entity
+            .statements
+            .entry(to(&property))
+            .or_default()
+            .extend(statements);
+    }
+}
+
+/// What a local property stands for changed: `ids` are the property first, then what it
+/// stood for before. The worker composes again every entity of the tenant with a row under
+/// one of them, so that what is found by property is found under the one it now has, and the
+/// rules that name one (06 §7.5). Reads follow the redirect at once.
+async fn property_moved(cx: &PgCx, tenant: &str, ids: &[String]) -> Result<(), String> {
+    let property = ids
+        .first()
+        .and_then(|id| EntityId::parse(id).ok())
+        .is_some_and(|id| id.form() == IdForm::Local && id.type_code() == Some('P'));
+    if tenant.is_empty() || !property {
+        return Ok(());
+    }
+    crate::common::l0_changed(cx, "cluster", tenant).await?;
+    crate::refs::queue_users_of(cx, tenant, ids).await?;
+    if crate::inverse::in_use(cx, tenant).await? {
+        let rules = [crate::inverse::RECONCILE_KEY.to_string()];
+        crate::inverse::queue(cx, tenant, &rules).await?;
+    }
+    Ok(())
+}
+
+/// What `id` stands for on `tenant`: itself, unless it is a local property a redirect
+/// retired.
+async fn property_now(cx: &PgCx, tenant: &str, id: &str) -> Result<String, String> {
+    let asked = [id.to_string()];
+    let mut found = retired_properties(cx, tenant, &asked).await?;
+    Ok(found.remove(id).unwrap_or_else(|| id.to_string()))
 }
 
 /// Which of the entities upstream deleted (`gone`) a tenant keeps (04 §4.4; 05 §2.1): one

@@ -589,7 +589,7 @@ Each of these recomposes the cluster's members; no referrer's row, triple or cac
 
 ### 4.6 Properties
 
-*Sources: [0004](../decisions/0004-identity-clusters-and-equivalence.md) §6, A27.*
+*Sources: [0004](../decisions/0004-identity-clusters-and-equivalence.md) §6, A27, A31.*
 
 **Wikidata properties are used as they are,** as mirrored `WDP` entities.
 
@@ -617,7 +617,7 @@ A provider that needs vocabulary of its own has a property type in the registry:
 
 Property links come only from local assertions. Wikidata's P1628 ("equivalent property") points at external vocabularies, not at entities this instance holds, so it is ordinary data.
 
-- **Data types must match.** A link between properties with different data types is rejected when it is written.
+- **Data types must match.** A link between properties with different data types is rejected when it is written, and so is a redirect from one to the other (§4.10). Where the data type of either is not known yet, the link is accepted.
 - **The fused body treats the cluster as one property.** Statements on `P12` and on `WDP585` fuse as statements on one property (§4.8); stored predicates keep their IDs (§4.4), and a response shows the group under the property ID the consumer's preference selects (§4.12), `equivalent-property` being an exact match. A statement that fuses with none stays grouped under its own property until a response rewrites it ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A27).
 - **RDF output:** the fused statements are emitted under each property's predicates and property entity IRIs get the redirect-form `owl:sameAs`, as items do. OWL equivalence holds between predicates, not between entity IRIs. So `owl:equivalentProperty` is emitted for each pair of predicates in the same family: `wdt:`, `p:`, `ps:`, `psv:`, `pq:`, `pqv:`, `pr:`, `prv:`, and the normalized forms.
 
@@ -694,7 +694,7 @@ A `wbgetentities` request for a non-canonical member returns the fused body unde
 
 ### 4.10 Operations and configuration
 
-*Sources: [0004](../decisions/0004-identity-clusters-and-equivalence.md) §9, A29; [0009](../decisions/0009-keyed-entity-types-and-domain.md) §10; [0066](../decisions/0066-lexemes.md) §4; [0082](../decisions/0082-source-form-and-the-shared-view.md) §5.*
+*Sources: [0004](../decisions/0004-identity-clusters-and-equivalence.md) §9, A29, A31; [0009](../decisions/0009-keyed-entity-types-and-domain.md) §10; [0066](../decisions/0066-lexemes.md) §4; [0082](../decisions/0082-source-form-and-the-shared-view.md) §5.*
 
 | Operation | Graph | Meaning |
 |---|---|---|
@@ -705,6 +705,17 @@ A `wbgetentities` request for a non-canonical member returns the fused body unde
 `remove` retracts any of these. `same-as` and `different-from` apply to a Domain with an entity of another namespace, never between two Domains (§3.3), and `same-as` applies between lexemes but not their parts (§5.1).
 
 `redirect` in the local graph records a merge within one namespace. **For properties only, a local `redirect` may cross namespaces:** `{"op":"redirect","from":"P12","to":"WDP585"}` retires `P12` and makes `WDP585` the canonical predicate. `P12` becomes an alias of `WDP585` (§4.1), existing local statements keep `P12` in the log and are served under `WDP585` as any redirect's are. It needs `ts-linkproperty` and a matching data type. An item never redirects across namespaces, and a local item stays canonical.
+
+**A retired property's statements are its target's** ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A31). A local property that the tenant's own redirect retired, to a mirrored property or to another local one, is read as the last of its chain wherever it is a predicate: of a statement, a qualifier or a reference.
+
+- **The change is made as an entity is composed**, before its graphs are fused, so every reader sees the target: both APIs, RDF, the site, the fused statements (§4.8) and the statements projected from it ([06](06-statements-and-properties.md) §7). The log keeps what was written, and a revision shows it. Which form a response gives the target in is then §4.12's.
+- **A write means the target.** An edit that names the retired property, or sends back a statement read before the redirect, is written with the target. A bulk job's line is stored as it came and served under the target.
+- **A role bound to the retired property is played by the target** ([06](06-statements-and-properties.md) §1.4), and an inverse declared with it is declared with the target.
+- **Reads change at once; what is found by property follows.** The identifiers and references indexed under the property are written again under the target by the worker, one entity at a time, and until then a lookup finds them under the old property.
+- **Undoing the redirect**, by erasing it or by adopting a whole state of the property, brings its statements back under it in the same way. Redirects that lead back to the property leave it standing for itself.
+- **A mirrored property that the tenant redirects keeps its statements.** What a mirror says is composed once for every tenant, and no provider redirects a property.
+
+Not built: a route, a module or a form that writes the redirect, and with it the check of `ts-linkproperty`; only a bulk job's `redirect` line does. `owl:equivalentProperty` between the predicates of the two (§4.6). A `read` restriction on a property, which leaves no snak out yet ([09](09-security-and-moderation.md) §6.3): when it does, one on the retired property or on the target covers the statements stored with either.
 
 ```
 {"op":"same-as","ids":["Q456","OAW123"]}
@@ -747,7 +758,7 @@ Conflicts are listed for review, in the same way as the maintenance tooling for 
 
 ### 4.12 Rewriting in responses
 
-*Sources: [0082](../decisions/0082-source-form-and-the-shared-view.md) §3; [0004](../decisions/0004-identity-clusters-and-equivalence.md) §4, §7, A26, A29, A30; [0018](../decisions/0018-tenants.md) §7.*
+*Sources: [0082](../decisions/0082-source-form-and-the-shared-view.md) §3; [0004](../decisions/0004-identity-clusters-and-equivalence.md) §4, §7, A26, A29, A30, A31; [0018](../decisions/0018-tenants.md) §7.*
 
 **A layer on the way out rewrites entity identifiers to the form the consumer prefers.** It is the read-side rewrite that already turns a provider tenant's `Q6` into `LBQ6` or `lb:Q6` for a reader ([0018](../decisions/0018-tenants.md) §5, in [08](08-tenants-and-instances.md); [05](05-providers-and-ingest.md) §6.7), with the cluster map as one more table: where the consumer prefers the local namespace and `WDQ5` has an exact match `Q9`, the response says `Q9`. The store is never rewritten (§4.4); every entry point accepts every form (§2.1); the two together let a consumer round-trip what it was shown without the server remembering what form it gave out.
 
@@ -763,7 +774,7 @@ Conflicts are listed for review, in the same way as the maintenance tooling for 
 
 - **What is the alias's own stays its own.** Its history, its changes and comparisons, its page in `action=query`, which is a `redirect`, the list of what refers to it, its ACL and its erasure are about the ID asked for. Erasing an alias never touches its target.
 - **A write is refused**, with Wikibase's `unresolved-redirect`, which names the target and carries the same `redirects`; so is `wbgetclaims`, as in Wikibase. Nothing is written to the target in the alias's name.
-- **A value that names an alias is left as written**, and a reader follows it.
+- **A value that names an alias is left as written**, and a reader follows it. A property that was retired is different where it is a predicate: its statements are served under its target (§4.10).
 - **Each ID's own ACLs stand.** An alias that the caller may not read, or that leads through or to an entity they may not read, is answered as one that does not exist, and nothing in the answer, its cache tags included, names the target.
 - **An answer about an alias is tagged** with the ID asked for, each ID it leads through and the target.
 

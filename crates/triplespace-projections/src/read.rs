@@ -11,6 +11,7 @@ use scatter_wikibase_resolve::{Contribution, Correction, Resolved, resolve_with}
 
 use crate::common::Partitions;
 use crate::entities::EntityProjection;
+use crate::identity::MOST_REDIRECTS;
 use scatter_wikibase_ids::{IdForm, TriplespaceId as _};
 
 /// One row's version of an entity (03 §9.3): the view it is in (the tenant's, or the
@@ -242,9 +243,6 @@ pub async fn mapped_alias<C: Partitions>(
     })
     .transpose()
 }
-
-/// The most redirects [`alias`] follows from one ID.
-const MOST_REDIRECTS: usize = 8;
 
 /// The entity an ID stands for where it is an alias (04 §4.1, §4.12): the IDs it leads
 /// through, each retired in its turn, and the entity at the end.

@@ -54,7 +54,9 @@ pub fn properties_of(record: &serde_json::Value) -> Vec<EntityId> {
     out
 }
 
-/// The properties a tenant binds to `role`; none where it has no record.
+/// The properties a tenant binds to `role`; none where it has no record. One a redirect of
+/// the tenant's retired is the one it stands for, which its statements are served under
+/// (04 §4.10).
 ///
 /// # Errors
 ///
@@ -63,11 +65,13 @@ pub async fn bound<C: PgClient>(
     client: &C,
     tenant: &str,
     role: &str,
-) -> Result<Vec<EntityId>, tokio_postgres::Error> {
-    Ok(crate::registry::entry(client, tenant, KIND, role)
-        .await?
+) -> Result<Vec<EntityId>, String> {
+    let bound = crate::registry::entry(client, tenant, KIND, role)
+        .await
+        .map_err(|e| crate::common::describe(&e))?
         .map(|v| properties_of(&v))
-        .unwrap_or_default())
+        .unwrap_or_default();
+    crate::identity::standing_for(client, tenant, bound).await
 }
 
 /// Every role a tenant binds, by name, with the properties of each in the order its
@@ -79,21 +83,24 @@ pub async fn bound<C: PgClient>(
 pub async fn all<C: PgClient>(
     client: &C,
     tenant: &str,
-) -> Result<std::collections::BTreeMap<String, Vec<EntityId>>, tokio_postgres::Error> {
+) -> Result<std::collections::BTreeMap<String, Vec<EntityId>>, String> {
     let rows = client
         .query(
             "SELECT code, config FROM view.registry WHERE tenant = $1 AND kind = $2",
             &[&tenant, &KIND],
         )
-        .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| {
-            let config: serde_json::Value = r.get(1);
-            (r.get::<_, String>(0), properties_of(&config))
-        })
-        .filter(|(_, properties)| !properties.is_empty())
-        .collect())
+        .await
+        .map_err(|e| crate::common::describe(&e))?;
+    let mut out = std::collections::BTreeMap::new();
+    for r in rows {
+        let config: serde_json::Value = r.get(1);
+        let bound = properties_of(&config);
+        if !bound.is_empty() {
+            let bound = crate::identity::standing_for(client, tenant, bound).await?;
+            out.insert(r.get::<_, String>(0), bound);
+        }
+    }
+    Ok(out)
 }
 
 /// The key schemes a property's own statements give it (04 §3.9): the string values of

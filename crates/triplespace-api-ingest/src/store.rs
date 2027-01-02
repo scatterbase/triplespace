@@ -253,15 +253,25 @@ impl PgIngest {
         Ok(made)
     }
 
-    /// A property's data type from the resolved view.
+    /// A property's data type from the resolved view: where a redirect of the tenant's
+    /// retired it, that of the one it stands for (04 §4.10).
     async fn property_datatype(
         cx: &PgCx,
         tenant: &str,
         property: &EntityId,
     ) -> Result<Option<DataType>, IngestError> {
-        Ok(Self::property_state(cx, tenant, property)
-            .await?
-            .and_then(|e| e.datatype))
+        let now = triplespace_projections::identity::standing_for(
+            cx.conn(),
+            tenant,
+            vec![property.clone()],
+        )
+        .await
+        .map_err(IngestError::from)?;
+        Ok(
+            Self::property_state(cx, tenant, now.first().unwrap_or(property))
+                .await?
+                .and_then(|e| e.datatype),
+        )
     }
 
     /// The key schemes a property's statements give it (04 §3.9; 0110 A7): the values of
@@ -277,8 +287,7 @@ impl PgIngest {
             tenant,
             triplespace_projections::roles::KEY_SCHEME,
         )
-        .await
-        .map_err(db)?;
+        .await?;
         if bound.is_empty() {
             return Ok(Vec::new());
         }

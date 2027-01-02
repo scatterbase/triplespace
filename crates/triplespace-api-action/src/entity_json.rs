@@ -200,69 +200,55 @@ pub fn rewrite_values(entity: &mut Entity, map: &BTreeMap<String, String>) {
     if map.is_empty() {
         return;
     }
-    let to = |id: &EntityId| {
-        map.get(id.as_str())
-            .and_then(|t| EntityId::parse(t).ok())
-            .unwrap_or_else(|| id.clone())
-    };
-    let regroup = |groups: &mut scatter_wikibase_model::statement::SnakGroups| {
-        let old = std::mem::take(groups);
-        for (property, snaks) in old {
-            groups.entry(to(&property)).or_default().extend(snaks);
-        }
-    };
+    triplespace_projections::identity::rename_predicates(entity, map);
     for statement in entity.statements.values_mut().flatten() {
-        regroup(&mut statement.qualifiers);
+        let mainsnak = std::iter::once(&mut statement.mainsnak);
+        for snak in mainsnak.chain(statement.qualifiers.values_mut().flatten()) {
+            rewrite_value(snak, map);
+        }
         for reference in &mut statement.references {
-            let touched = reference.snaks.values().flatten().any(|snak| {
-                map.contains_key(snak.property.as_str())
-                    || match &snak.kind {
-                        SnakKind::Value(DataValue::EntityId(v)) => map.contains_key(v.id.as_str()),
-                        SnakKind::Value(v) => value_iri_id(v).is_some_and(|i| map.contains_key(i)),
-                        _ => false,
-                    }
-            });
-            regroup(&mut reference.snaks);
-            if touched {
-                reference.hash = None;
-            }
-        }
-        for snak in statement.snaks_mut() {
-            let property = to(&snak.property);
-            let mut changed = property != snak.property;
-            snak.property = property;
-            match &mut snak.kind {
-                SnakKind::Value(DataValue::EntityId(v)) => {
-                    let value = to(&v.id);
-                    changed |= value != v.id;
-                    v.id = value;
+            for snak in reference.snaks.values_mut().flatten() {
+                if rewrite_value(snak, map) {
+                    reference.hash = None;
                 }
-                // The unit of a quantity, the globe of a coordinate and the calendar
-                // model of a time are entity IDs as stored, and rewritten as one (04 §4.7).
-                SnakKind::Value(v) => {
-                    if let Some(new) = value_iri_id(v).and_then(|i| map.get(i)).cloned() {
-                        scatter_wikibase_model::iris::map_value_iris(v, |_| {
-                            std::borrow::Cow::Owned(new.clone())
-                        });
-                        changed = true;
-                    }
-                }
-                _ => {}
-            }
-            if changed {
-                // The hash upstream gave is of the stored snak.
-                snak.hash = None;
             }
         }
     }
-    let old = std::mem::take(&mut entity.statements);
-    for (property, statements) in old {
-        entity
-            .statements
-            .entry(to(&property))
-            .or_default()
-            .extend(statements);
+}
+
+/// Rewrites the entity a snak's value names, or its unit, globe or calendar model; whether
+/// it did. The hash upstream gave is of the stored snak, so one rewritten has none.
+fn rewrite_value(
+    snak: &mut scatter_wikibase_model::statement::Snak,
+    map: &BTreeMap<String, String>,
+) -> bool {
+    let changed = match &mut snak.kind {
+        SnakKind::Value(DataValue::EntityId(v)) => {
+            match map.get(v.id.as_str()).and_then(|t| EntityId::parse(t).ok()) {
+                Some(to) if to != v.id => {
+                    v.id = to;
+                    true
+                }
+                _ => false,
+            }
+        }
+        // The unit of a quantity, the globe of a coordinate and the calendar model of a
+        // time are entity IDs as stored, and rewritten as one (04 §4.7).
+        SnakKind::Value(v) => match value_iri_id(v).and_then(|i| map.get(i)).cloned() {
+            Some(new) => {
+                scatter_wikibase_model::iris::map_value_iris(v, |_| {
+                    std::borrow::Cow::Owned(new.clone())
+                });
+                true
+            }
+            None => false,
+        },
+        _ => false,
+    };
+    if changed {
+        snak.hash = None;
     }
+    changed
 }
 
 /// At most this many value entities tag a response: a cluster formed or dissolved around

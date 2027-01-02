@@ -82,6 +82,21 @@ async fn names_of(ctx: &Ctx, id: &EntityId) -> Result<Vec<String>, ApiError> {
     Ok(names)
 }
 
+/// The property `id` stands for: itself, unless it is one a redirect retired, whose
+/// statements are served under its target (04 §4.10).
+pub(super) async fn now_of(ctx: &Ctx, id: &EntityId) -> Result<EntityId, ApiError> {
+    let asked = [id.as_str().to_string()];
+    let found = ctx
+        .reader()
+        .retired_properties(&ctx.tenant.slug, &asked)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(found
+        .get(id.as_str())
+        .and_then(|to| EntityId::parse(to).ok())
+        .unwrap_or_else(|| id.clone()))
+}
+
 /// An ID as a client wrote it, in the form the tenant's entities are stored under.
 async fn named(ctx: &Ctx, text: &str) -> Result<EntityId, ApiError> {
     let id = parse_id(text)?;
@@ -147,7 +162,7 @@ pub async fn wbgetclaims(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let filter = Filter {
         claim: claim.map(|(claim, _)| claim),
         properties: match &property {
-            Some(p) => Some(names_of(ctx, p).await?),
+            Some(p) => Some(names_of(ctx, &now_of(ctx, p).await?).await?),
             None => None,
         },
         rank,

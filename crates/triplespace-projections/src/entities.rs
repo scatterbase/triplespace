@@ -155,6 +155,9 @@ pub(crate) struct Parts {
     pub(crate) headers: Vec<Header>,
     /// How many of the contributions are a mirror's or a source's.
     pub(crate) mirror_states: usize,
+    /// Whether they name a property a redirect retired, and so are not as their records
+    /// have them: each is under the property it stands for (04 §4.10).
+    pub(crate) renamed: bool,
 }
 
 impl Parts {
@@ -435,6 +438,36 @@ impl EntityProjection {
         id: &EntityId,
         current: Option<&Record>,
     ) -> Result<Parts, String> {
+        // On the heap: every read and write of an entity holds this future in its own.
+        let mut parts = Box::pin(self.as_written(client, tenant, id, current)).await?;
+        // What is said with a property the tenant's own redirect retired is said with the
+        // one it stands for: the log keeps what was written, and everything composed from
+        // here on reads the target (04 §4.10). 0004 §9 (A31)
+        let named: BTreeSet<String> = parts
+            .contributions
+            .iter()
+            .flat_map(|c| crate::identity::predicates(&c.entity))
+            .collect();
+        let named: Vec<String> = named.into_iter().collect();
+        let retired = client.retired_properties(tenant, &named).await?;
+        if !retired.is_empty() {
+            let states = parts.contributions.iter_mut().map(|c| &mut c.entity);
+            for entity in states.chain(parts.local.state.entity.as_mut()) {
+                crate::identity::rename_predicates(entity, &retired);
+            }
+            parts.renamed = true;
+        }
+        Ok(parts)
+    }
+
+    /// [`Self::parts`] with each statement under the property its record names.
+    async fn as_written<C: Partitions>(
+        &self,
+        client: &C,
+        tenant: &str,
+        id: &EntityId,
+        current: Option<&Record>,
+    ) -> Result<Parts, String> {
         // The cursors and the statements projected onto the entity go down the
         // connection together.
         let (mut sources, projected) = tokio::try_join!(
@@ -518,6 +551,7 @@ impl EntityProjection {
             contributions,
             headers,
             mirror_states,
+            renamed: false,
         })
     }
 
@@ -727,6 +761,7 @@ impl EntityProjection {
             headers,
             mirror_states,
             contributions: own_contributions,
+            renamed,
         } = own;
         let mut first_seen = sources.iter().map(|s| s.synced_at).min();
         let Some(mut resolved) = resolve_with(&contributions, &corrections, &canon) else {
@@ -787,6 +822,7 @@ impl EntityProjection {
         let single_source = contributions.len() == 1
             && own_contributions.len() == 1
             && (mirror_states == 1 || local.single_whole)
+            && !renamed
             && resolved.equals_given(&json, &contributions[0].entity);
         let (kind, blob): (&str, Option<Vec<u8>>) = if single_source {
             ("source", None)
@@ -1126,9 +1162,7 @@ impl EntityProjection {
         // entity projects and reads what is projected onto it; the rest of the block
         // is taken here (0116 A5). The rules are read once for the block.
         let rules = if crate::inverse::in_use(cx, tenant).await? {
-            let role = crate::roles::bound(cx, tenant, crate::inverse::ROLE)
-                .await
-                .map_err(|e| sql(&e))?;
+            let role = crate::roles::bound(cx, tenant, crate::inverse::ROLE).await?;
             Some(crate::inverse::rules(cx, self, tenant, &role).await?)
         } else {
             None
@@ -1339,6 +1373,27 @@ impl EntityProjection {
                     let key = last.header().key.as_deref();
                     rest.extend(records.iter().filter(|r| r.header().key.as_deref() == key));
                 }
+            }
+        }
+        // An entity that names a property a redirect retired is composed the full way,
+        // which puts it under the one it stands for (04 §4.10).
+        let named: std::collections::BTreeSet<&String> = rows
+            .iter()
+            .flat_map(|r| r.refs.iter().map(|(id, _)| id))
+            .collect();
+        let named: Vec<String> = named.into_iter().cloned().collect();
+        let retired = crate::identity::retired_properties(cx, tenant, &named).await?;
+        if !retired.is_empty() {
+            let (moved, kept): (Vec<_>, Vec<_>) = rows
+                .into_iter()
+                .partition(|r| r.refs.iter().any(|(id, _)| retired.contains_key(id)));
+            rows = kept;
+            for id in moved.iter().map(|r| r.id.as_str()) {
+                rest.extend(
+                    records
+                        .iter()
+                        .filter(|r| r.header().key.as_deref() == Some(id)),
+                );
             }
         }
         rest.sort_by_key(|r| r.header().offset);
