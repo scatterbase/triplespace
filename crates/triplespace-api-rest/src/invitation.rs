@@ -137,6 +137,15 @@ pub async fn post(
         .get("password")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    // What stands for a character that was not kept (18 §1.9): `action=clientlogin` takes a
+    // password as it was sent, which would not be this one.
+    if password.contains(char::REPLACEMENT_CHARACTER) {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "badbody",
+            "the password has a character that cannot be kept",
+        );
+    }
     let store = app.accounts_store();
     let mut cx = match store.begin().await {
         Ok(cx) => cx,

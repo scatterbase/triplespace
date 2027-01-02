@@ -33,6 +33,90 @@ pub fn draft(n: u64) -> Draft {
     }
 }
 
+/// A draft with `text` somewhere in it: 0 in its key, 1 to 4 in the parts of its body, the
+/// first as a map's key.
+fn saying(text: &str, place: usize) -> Draft {
+    let plain = |n: usize, v: Value| if place == n { v } else { Value::text("fine") };
+    let values = [
+        plain(1, Value::map(vec![(Value::text(text), Value::Int(0))])),
+        plain(2, Value::text(text)),
+        plain(3, Value::Array(vec![Value::text(text)])),
+        plain(4, Value::text(text)),
+    ];
+    let parts = values
+        .iter()
+        .map(|v| Part::of(v).expect("a part"))
+        .collect();
+    Draft {
+        key: Some(if place == 0 { text } else { "Q1" }.into()),
+        body: Body::new(parts).expect("four parts"),
+        ..draft(0)
+    }
+}
+
+/// No record is appended with U+0000 in its text, wherever it is, and nothing is written
+/// of one refused (01 §3.5). A log that holds one keeps it: it is restored as it is,
+/// hashed as it is, and read with U+FFFD in its place.
+async fn null_characters<S: LogStore>(make: &impl AsyncFn() -> S) {
+    let mut s = make().await;
+    s.create_partition(1, Segments::new(2).unwrap())
+        .await
+        .unwrap();
+    for (place, name) in ["key", "content", "comment", "attestation", "text"]
+        .into_iter()
+        .enumerate()
+    {
+        let e = s.append(1, saying("a\0b", place)).await.unwrap_err();
+        assert!(
+            matches!(e, StoreError::NullCharacter(found) if found == name),
+            "{name}: {e}"
+        );
+        assert_eq!(s.head(1).await.unwrap().size, place as u64, "{name}");
+        // Zeros that are no text, and every other control character, are not refused.
+        let mut fine = saying("a\u{1}b", place);
+        fine.body = Body::new(
+            fine.body
+                .parts()
+                .iter()
+                .cloned()
+                .chain([Part::of(&Value::Array(vec![
+                    Value::Int(0),
+                    Value::Int(256),
+                    Value::Int(1 << 32),
+                    Value::Float(0.0),
+                    Value::Bytes(vec![0; 300]),
+                    Value::Text("x".repeat(256)),
+                ]))
+                .unwrap()])
+                .collect(),
+        )
+        .unwrap();
+        s.append(1, fine).await.unwrap();
+    }
+    let mut other = make().await;
+    other
+        .create_partition(1, Segments::new(2).unwrap())
+        .await
+        .unwrap();
+    for place in 1..5 {
+        let held = saying("a\0b", place).seal(1, place as u64 - 1);
+        let leaf = held.leaf();
+        let a = other
+            .append_slot(1, Slot::Record(held.clone()))
+            .await
+            .unwrap();
+        assert_eq!(a.leaf, leaf);
+        let read = other.read(1, a.offset).await.unwrap();
+        let read = read.record().expect("a record");
+        assert_eq!(*read, held, "the log keeps its bytes");
+        let part = read.body().part(place - 1).unwrap();
+        assert!(crate::cbor::holds_null(part.bytes().unwrap()));
+        let shown = part.value().unwrap().unwrap();
+        assert!(!crate::cbor::holds_null(&shown.encode().unwrap()));
+        assert!(shown.to_string().contains("a\u{fffd}b"), "{shown}");
+    }
+}
+
 /// Restoring slots reproduces a partition: every slot of `from` appended to `to`.
 async fn restore<S: LogStore>(from: &S, to: &mut S, partition: u64) {
     let head = from.head(partition).await.unwrap();
@@ -144,6 +228,7 @@ pub async fn run<S: LogStore>(make: impl AsyncFn() -> S) {
     segment_boundaries(&mut make().await).await;
     restoring_slots(&make).await;
     times_never_go_back(&make).await;
+    null_characters(&make).await;
 }
 
 /// Runs the persistence checks: everything written before `reopen` is read after it.

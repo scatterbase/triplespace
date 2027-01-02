@@ -87,7 +87,7 @@ pub async fn rebuild_in<C: crate::common::Partitions>(
                          WHERE p.tenant = $1 AND {visible}),
                  ent AS (SELECT e.page_id, e.id FROM view.entity e
                          WHERE e.tenant = $1 AND NOT e.deleted AND e.local_offset IS NOT NULL
-                           AND NOT (e.id = ANY($4)) AND NOT (e.type = ANY($6)) AND NOT $7),
+                           AND NOT (e.id = ANY($4)) AND NOT {typed} AND NOT $7),
                  counted AS (SELECT
                    (SELECT count(*) FROM vis)
                      + (SELECT count(*) FROM ent x
@@ -126,6 +126,7 @@ pub async fn rebuild_in<C: crate::common::Partitions>(
                    admins = EXCLUDED.admins, computed_at = EXCLUDED.computed_at
                  RETURNING {COLUMNS}",
                 visible = crate::page_visible!("p", "$2", "$3"),
+                typed = crate::acl_read::row_of_type("e", "$6"),
             ),
             &[
                 &tenant,

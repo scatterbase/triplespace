@@ -341,9 +341,12 @@ async fn email_addresses_and_codes() {
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     assert_eq!(r.body["code"], "badtoken");
-    let r = c.email("", json!({"address": "alice at example"})).await;
-    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
-    assert_eq!(r.body["code"], "ts-email-invalid");
+    // U+FFFD, which a control character is read as (18 §1.9), is in none that is added.
+    for address in ["alice at example", "ali\0ce@example.org"] {
+        let r = c.email("", json!({"address": address})).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+        assert_eq!(r.body["code"], "ts-email-invalid");
+    }
 
     // 0100 §2: adding an address stores it unverified and stages a code; the worker
     // writes the message to the log sink, from which the code is read.

@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use scatter_log::body::Body;
-use scatter_log::cbor::Value;
+use scatter_log::cbor::{NULL, Value};
 use scatter_log::store::Draft;
 use scatter_wikibase_changeset::{JobHeader, MatchKey, Mode};
 use scatter_wikibase_model::id::EntityId;
@@ -282,19 +282,24 @@ impl Job {
             revid: None,
             logid: Some(logid),
             page_id: None,
+            // What a job was told and what it says of a line can quote a null character,
+            // which its own records write as they are read (01 §3.5).
             body: Body::core(
-                &Value::from_json(&content),
-                &comment.map_or(Value::Null, Value::text),
+                &Value::from_json_owned(content).without_null(),
+                &comment.map_or(Value::Null, Value::text).without_null(),
                 &self.attestation.with_job(None).to_value(),
             )
             .map_err(|e| e.to_string())?,
         })
     }
 
-    /// Records a reject, keeping the first [`REJECTS_KEPT`] for the finish record.
-    pub fn reject(&mut self, reject: Reject) {
+    /// Records a reject, keeping the first [`REJECTS_KEPT`] for the finish record. The
+    /// reason can quote what was rejected for a null character, which a follower's row, kept
+    /// between its batches, cannot hold either.
+    pub fn reject(&mut self, mut reject: Reject) {
         self.rejected_total += 1;
         if self.rejects.len() < REJECTS_KEPT {
+            reject.reason = reject.reason.replace(NULL, "\u{fffd}");
             self.rejects.push(reject);
         }
     }

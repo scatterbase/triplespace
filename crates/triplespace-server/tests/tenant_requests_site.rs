@@ -632,6 +632,16 @@ async fn tenant_requests_from_the_site() {
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
     assert_eq!(r.body["code"], "ts-tenant-request-invalid", "{}", r.body);
+    // No account is made with a name that lost a character (18 §1.9; 0012 A118).
+    let body = json!({"slug": "delta", "base": "https://delta.example", "owner_name": "D\0an",
+                      "token": token});
+    let r = farm.rest("POST", "/tenancy/requests", Some(body)).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert!(
+        r.body["message"].to_string().contains("owner_name"),
+        "{}",
+        r.body
+    );
 
     // 0046 §5: an offer through the page, withdrawn through the API.
     let token = farm.csrf().await;

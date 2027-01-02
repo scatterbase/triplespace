@@ -309,9 +309,9 @@ fn first_pass(
     Ok(())
 }
 
-/// What the sync's items are watched for on their way in: every reject, printed to stderr
-/// and, with a path, written as an `upstream ID<TAB>reason` line (the job record keeps only
-/// the first 100), and the newest upstream time, where the load ended.
+/// What the sync's items are watched for on their way in: every one the job rejects, printed
+/// to stderr and, with a path, written as an `upstream ID<TAB>reason` line (the job record
+/// keeps only the first 100), and the newest upstream time, where the load ended.
 pub struct Watch {
     rejects: Option<std::io::BufWriter<std::fs::File>>,
     /// The first error writing the rejects file: an iterator cannot return it.
@@ -336,29 +336,29 @@ impl Watch {
         })
     }
 
-    /// Notes one item.
-    pub fn observe(&mut self, item: &SyncItem) {
-        match item {
-            SyncItem::Rejected {
-                upstream_id,
-                reason,
-            } => {
-                eprintln!("reject {upstream_id}: {reason}");
-                if let Some(f) = self.rejects.as_mut()
-                    && self.error.is_none()
-                {
-                    let reason = reason.replace(['\t', '\n'], " ");
-                    if let Err(e) = writeln!(f, "{upstream_id}\t{reason}") {
-                        self.error = Some(e);
-                    }
-                }
-            }
-            SyncItem::State { upstream, .. }
-            | SyncItem::Deleted { upstream, .. }
-            | SyncItem::Redirected { upstream, .. } => {
-                if let Some(t) = upstream.time.as_deref().and_then(mwrecent::parse_iso) {
-                    self.latest = self.latest.max(Some(t));
-                }
+    /// Notes one item, and what [`SyncItem::refused`] says of it.
+    pub fn observe(&mut self, item: &SyncItem, refused: Option<(String, String)>) {
+        if let Some((upstream_id, reason)) = refused {
+            self.reject(&upstream_id, &reason);
+        }
+        if let SyncItem::State { upstream, .. }
+        | SyncItem::Deleted { upstream, .. }
+        | SyncItem::Redirected { upstream, .. } = item
+            && let Some(t) = upstream.time.as_deref().and_then(mwrecent::parse_iso)
+        {
+            self.latest = self.latest.max(Some(t));
+        }
+    }
+
+    /// Prints and writes one reject.
+    fn reject(&mut self, upstream_id: &str, reason: &str) {
+        eprintln!("reject {upstream_id}: {reason}");
+        if let Some(f) = self.rejects.as_mut()
+            && self.error.is_none()
+        {
+            let reason = reason.replace(['\t', '\n'], " ");
+            if let Err(e) = writeln!(f, "{upstream_id}\t{reason}") {
+                self.error = Some(e);
             }
         }
     }
@@ -682,10 +682,7 @@ async fn load_bootstrapped(
                     reason,
                 }) = p
                 {
-                    watch.observe(&SyncItem::Rejected {
-                        upstream_id: upstream_id.clone(),
-                        reason: reason.clone(),
-                    });
+                    watch.reject(upstream_id, reason);
                 }
             })
         }
@@ -836,7 +833,7 @@ async fn load_in_order(
         tenant,
         header,
         attestation,
-        items.inspect(|item| watch.observe(item)),
+        items.inspect(|item| watch.observe(item, item.refused(registry))),
         args.threshold,
         registry,
         now(),
@@ -864,7 +861,9 @@ async fn load_parsed_apart(
 ) -> Result<(scatter_ingest::SyncOutcome, u64, Option<u64>)> {
     let (workers, adapter) = dump_workers(provider, registry)?;
     let tally = std::sync::Arc::new(crate::bootstrap::Tally::default());
-    let items = crate::bootstrap::items(args.dump()?, &adapter, workers, &tally, |item| item)?;
+    // Each string of an entity is looked at, so on the workers too.
+    let refused = move |item: SyncItem| (item.refused(registry), item);
+    let items = crate::bootstrap::items(args.dump()?, &adapter, workers, &tally, refused)?;
     // Boxed: too large to hold inline.
     let outcome = Box::pin(run_sync_in(
         store,
@@ -872,7 +871,10 @@ async fn load_parsed_apart(
         tenant,
         header,
         attestation,
-        items.inspect(|item| watch.observe(item)),
+        items.map(|(refused, item)| {
+            watch.observe(&item, refused);
+            item
+        }),
         args.threshold,
         registry,
         now(),
@@ -1237,7 +1239,7 @@ mod tests {
         let file = std::env::temp_dir().join(format!("ts-rejects-{}.tsv", std::process::id()));
         let mut watch = Watch::new(Some(&file)).unwrap();
         for item in &prepared.items {
-            watch.observe(item);
+            watch.observe(item, item.refused(Registry::default_registry()));
         }
         assert_eq!(
             watch.finish().unwrap(),

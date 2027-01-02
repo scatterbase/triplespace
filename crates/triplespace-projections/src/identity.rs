@@ -48,7 +48,7 @@ use scatter_wikibase_ids::{IdForm, TriplespaceId as _};
 use scatter_wikibase_model::id::EntityId;
 
 use crate::backend::PgCx;
-use crate::common::{PAYLOAD_CHANGESET, offset_db, operation, partition_info};
+use crate::common::{PAYLOAD_CHANGESET, indexable, offset_db, operation, partition_info};
 
 fn sql(e: &tokio_postgres::Error) -> String {
     crate::common::describe(e)
@@ -794,12 +794,13 @@ async fn restore(cx: &PgCx, tenant: &str, record: &Record) -> Result<Vec<String>
         }
     }
     if let Some((from, to, offset)) = alias {
+        let target = indexable(&[&to]).then_some(&to);
         let put = cx
             .execute(
                 "INSERT INTO view.retired (tenant, entity_id, target, \"partition\", \"offset\")
                  VALUES ($1, $2, $3, $4, $5)
                  ON CONFLICT (tenant, entity_id) DO NOTHING",
-                &[&tenant, &from, &to, &partition, &offset],
+                &[&tenant, &from, &target, &partition, &offset],
             )
             .await
             .map_err(|e| sql(&e))?;
@@ -878,12 +879,12 @@ async fn left_under(cx: &PgCx, record: &Record) -> Result<Left, String> {
             _ => continue,
         };
         let [a, b] = ids.as_slice() else { continue };
-        if a == b {
+        let (a, b) = (a.as_str().to_string(), b.as_str().to_string());
+        let offset = offset_db(&left)?;
+        if a == b || !indexable(&[&a, &b, &offset.to_string()]) {
             continue;
         }
-        let (a, b) = (a.as_str().to_string(), b.as_str().to_string());
         let pair = if a <= b { (a, b) } else { (b, a) };
-        let offset = offset_db(&left)?;
         match (block, written) {
             (false, true) => links.entry(pair).or_default().push(offset),
             (false, false) => {
@@ -999,6 +1000,10 @@ async fn local_record(
     };
     let (a, b) = if a <= b { (a, b) } else { (b, a) };
     let source = offset.to_string();
+    // A link that no index can hold is none (03 §4.3): neither end of it is an entity.
+    if !indexable(&[&a, &b, &source]) {
+        return Ok(Applied::rows(0));
+    }
     let result = match op.as_ref() {
         Operation::SameAs { .. } | Operation::Convert { .. } | Operation::EquivalentProperty { .. } => {
             cx.execute(
@@ -1043,7 +1048,7 @@ async fn local_record(
 }
 
 /// Marks `id` retired on `tenant` (`''` for a shared mirror): an alias of `target`, or with
-/// none, deleted upstream.
+/// none, deleted upstream. A target that the index cannot hold is none (03 §4.3).
 async fn retire(
     cx: &PgCx,
     tenant: &str,
@@ -1051,6 +1056,7 @@ async fn retire(
     target: Option<&str>,
     record: &Record,
 ) -> Result<(), String> {
+    let target = target.filter(|t| indexable(&[t]));
     let partition = scatter_log_postgres::ids::partition_to_db(record.header().partition);
     cx.execute(
         "INSERT INTO view.retired (tenant, entity_id, target, \"partition\", \"offset\")
@@ -1195,7 +1201,9 @@ pub fn links_of(
                 || format!("{subject}#{property}={value}"),
                 |i| i.as_str().to_string(),
             );
-            out.push((a, b, source));
+            if indexable(&[&a, &b, &source]) {
+                out.push((a, b, source));
+            }
         }
     }
     out.sort();

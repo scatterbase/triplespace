@@ -12,7 +12,7 @@ use std::fmt;
 use scatter_providers::Registry;
 use scatter_wikibase_fusion::key::{Resolver, ResolverRegistry};
 use scatter_wikibase_ids::IdForm;
-use scatter_wikibase_model::entity::Entity;
+use scatter_wikibase_model::entity::{Entity, EntityType};
 use scatter_wikibase_model::id::{EntityId, StatementId, Subject};
 use scatter_wikibase_model::statement::{Snak, SnakKind, Statement};
 use scatter_wikibase_model::value::{DataType, DataValue};
@@ -526,7 +526,13 @@ fn check_entity(id: &EntityId, entity: &Entity, out: &mut Vec<Problem>) {
             entity: entity.id.clone(),
         });
     }
+    // The type of a source's entity is what the tenant declares (05 §6.2), which its ID's
+    // letters do not always say and is not known here.
+    let declared = id
+        .keyed_parts()
+        .is_some_and(|(name, _)| !EntityType::parse(name).is_keyed());
     if let Some(implied) = id.implied_entity_type()
+        && !declared
         && implied != entity.entity_type.name()
     {
         out.push(Problem::TypeMismatch {

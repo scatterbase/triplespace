@@ -18,9 +18,13 @@ use scatter_log::header::CONFIG_PARTITION;
 use scatter_log::registry::{GraphRegistry, PAYLOAD_CONFIG, Scope};
 use scatter_log_postgres::{log, sequences};
 use std::path::PathBuf;
+use triplespace_db::migrate::{self, Beside};
 use triplespace_projections::Farm;
 
-use crate::common::{connect, connect_to_log, draft_attested, new_signing_key, now, signing_key};
+use crate::common::{
+    connect, connect_to_log, draft_attested, new_signing_key, now, say_waiting, signing_key,
+    views_whole,
+};
 use crate::tenant::{
     self, Attester, Spec, authority_of, check_base, check_name, found, graph_config,
     open_partition, provision,
@@ -141,8 +145,15 @@ pub async fn create_with(args: Create, password: Option<&str>) -> Result<()> {
     let t = now();
 
     let mut client = connect(&args.database).await?;
+    // From before it looks for an instance until it has made one: a restore into the same
+    // database, or another of these, ends first or waits (0013 A142).
+    let watch = connect_to_log(&args.database).await?;
+    let mut say = say_waiting;
+    let mut beside = Beside::new(&watch, &mut say);
+    migrate::alone(&client, &mut beside).await?;
+    views_whole(&client).await?;
     triplespace_db::migrator()
-        .apply(&mut client)
+        .apply_beside(&mut client, &mut beside)
         .await
         .context("migrate")?;
     let exists = scatter_log_postgres::registry::describe(&client, CONFIG_PARTITION).await?;
@@ -161,6 +172,7 @@ pub async fn create_with(args: Create, password: Option<&str>) -> Result<()> {
         write(&client, &key, &args, &farm_base, &tenancy, mirrors, t),
     )
     .await?;
+    migrate::release(&client).await?;
 
     tenant::project(
         &args.database,

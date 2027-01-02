@@ -24,6 +24,18 @@ pub const PAYLOAD_RECLAIM: &str = "scatter:v0/reclaim";
 /// The keyed-surrogate mapping payload type (0009 §7).
 pub const PAYLOAD_KEYED_SURROGATE: &str = "scatter:v0/keyed-surrogate";
 
+/// The longest text that `view` and `ops` index, in bytes, and the most that the texts of one
+/// index entry come to together. An entry must fit in a third of a Postgres page, which is
+/// 2,704 bytes: the rest of it is for the tenant, the graph and the numbers beside them.
+pub const MAX_KEY: usize = 2_000;
+
+/// Whether one index entry can hold these texts ([`MAX_KEY`]). The log takes longer ones, and
+/// a row that no index can hold stops composition for everyone, so there is none (03 §4.3).
+#[must_use]
+pub fn indexable(texts: &[&str]) -> bool {
+    texts.iter().map(|t| t.len()).sum::<usize>() <= MAX_KEY
+}
+
 /// `view.activity.target_kind` codes.
 pub mod target_kind {
     /// An entity, by ID.

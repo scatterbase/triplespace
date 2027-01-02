@@ -334,6 +334,8 @@ canonical = "Domain talk"
 kind = "pages"
 content_models = ["triplespace-talk"]
 default_model = "triplespace-talk"
+normalizer = "domain"
+case = "case-sensitive"
 
 [[namespace]]
 id = 212
@@ -353,6 +355,8 @@ canonical = "Keyword talk"
 kind = "pages"
 content_models = ["triplespace-talk"]
 default_model = "triplespace-talk"
+normalizer = "keyword"
+case = "case-sensitive"
 
 [[namespace]]
 id = 214
@@ -392,6 +396,8 @@ canonical = "Notation talk"
 kind = "pages"
 content_models = ["triplespace-talk"]
 default_model = "triplespace-talk"
+normalizer = "notation"
+case = "case-sensitive"
 
 # --- Tables: 218–219 (0045 §2) -----------------------------------------------------------------
 # The last free pair in 210–219. A table's content is a definition; its values are its entities' (0045 §1).
@@ -513,6 +519,8 @@ canonical = "Remote talk"
 kind = "pages"
 content_models = ["triplespace-talk"]
 default_model = "triplespace-talk"
+normalizer = "remote"
+case = "case-sensitive"
 
 # 316–319 unallocated.
 

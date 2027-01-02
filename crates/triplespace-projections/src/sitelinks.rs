@@ -27,12 +27,14 @@ use scatter_wikibase_resolve::Contribution;
 
 use crate::acl_read::Hidden;
 use crate::backend::PgCx;
-use crate::common::Partitions;
+use crate::common::{MAX_KEY, Partitions};
 use crate::entities::{EntityProjection, GraphOrder};
 
-/// The longest key the table holds, in bytes: an index entry must fit in a third of a
-/// Postgres page. A longer URL has no row, and a local write of one is refused.
-pub const MAX_KEY: usize = 2_000;
+/// What a URL and the ID of the entity that holds it come to at most, in bytes. A URL may be
+/// [`MAX_KEY`] long, and a local write of a longer one is refused, so that every entity whose
+/// ID is of an ordinary length has a row for each of its links; nothing but the tenant is
+/// beside the two in an index entry.
+const MAX_ROW: usize = MAX_KEY + 500;
 
 /// The graph of a tenant's own assertions.
 const LOCAL: &str = "local";
@@ -66,10 +68,10 @@ pub fn rows(entity: &Entity, contributions: &[Contribution]) -> Vec<Row> {
     let sites = SiteRegistry::default_registry();
     let mut found: BTreeMap<ValueKey, (usize, Row)> = BTreeMap::new();
     for (site, link) in &entity.sitelinks {
-        let Some(key) = sites
-            .sitelink_key(link)
-            .filter(|k| k.as_str().len() <= MAX_KEY)
-        else {
+        let Some(key) = sites.sitelink_key(link).filter(|k| {
+            let key = k.as_str().len();
+            key <= MAX_KEY && key + entity.id.as_str().len() <= MAX_ROW
+        }) else {
             continue;
         };
         // The first graph that says anything of a site wins it (05 §1.5).
@@ -565,7 +567,8 @@ pub(crate) async fn lost<C: PgClient>(
         crate::link_hosts::params(&crate::link_hosts::of(client, tenant).await?.lists);
     let shown = |alias: &str| {
         format!(
-            "NOT {alias}.deleted AND NOT ({alias}.id = ANY($4)) AND NOT ({alias}.type = ANY($5))"
+            "NOT {alias}.deleted AND NOT ({alias}.id = ANY($4)) AND NOT {}",
+            crate::acl_read::row_of_type(alias, "$5")
         )
     };
     let rows = client

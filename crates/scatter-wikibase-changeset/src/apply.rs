@@ -70,7 +70,9 @@ impl LocalState {
     }
 
     /// The state to merge parts onto, made empty for `subject` if there is none yet; the
-    /// type is the one the subject's ID implies, or `item`.
+    /// type is the one the subject's ID implies, or `item`. For an entity source's ID that is
+    /// a guess from its letters: who reads the state gives it the type the tenant's
+    /// declaration says (05 §6.2), which the fold does not know.
     fn entity_for(&mut self, subject: &EntityId) -> &mut Entity {
         self.entity.get_or_insert_with(|| {
             let kind = subject
@@ -474,6 +476,13 @@ mod tests {
             None,
         );
         assert_eq!(d.entity.unwrap().entity_type, EntityType::Domain);
+        // A source's entity is of no type named like the source (05 §6.2).
+        let mut of_source = LocalState::new();
+        of_source.apply(
+            &op(json!({"op": "add", "id": "mhc:P31", "labels": {"en": "x"}})),
+            None,
+        );
+        assert_eq!(of_source.entity.unwrap().entity_type, EntityType::Property);
         // Mirror operations are not local.
         let mut m = LocalState::new();
         m.apply(

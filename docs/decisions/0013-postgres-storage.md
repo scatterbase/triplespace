@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2027-01-01 (A141)
+- **Updated:** 2027-01-01 (A143)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1314,3 +1314,28 @@ Replaced text: 03 §2.4.
 - **Source:** Direct: Claude, while building A140, 2027-01-01; unconfirmed
 - **Change:** extends §2 (A140)
 - **Summary:** The migration takes `log.partition` from the appends first and then each record table in turn. Putting a trigger on a table waits for the transactions that write to it, and an append that had its partition's row, or had written to one partition and went on to another, would have met the migration half way, each waiting for the other. So it takes the table in the mode that waits for a locked row (`EXCLUSIVE`): an append locks its row first and moves it last, and a weaker mode lets one that is half done through. No reader waits. On 4,000 partitions it took 0.2 seconds and one lock a partition, a third of what one read of `log.record` over all of them takes, so a database whose lock table is too small for it cannot make that read either. A table made by a server left running between the two migrations gets its trigger from the second. A detached table keeps the trigger, so it is dropped and not emptied. The alternative was an event trigger that gives one to every partition attached, which needs a superuser to make. Chapter text: 03 §2.4.
+
+### A142. A migration does not hold up a server that runs
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the migration runner's waits, 2027-01-01; unconfirmed
+- **Change:** amends §4 (A97, A98)
+- **Summary:** A run of the migrator with nothing to do takes no lock that a running server would notice, and one that needs a lock waits two seconds at a time for at most a minute and then stops, naming what has it. James asked for `triplespace migrate` not to hang beside a busy server. It hung, and the server with it, because every run enabled the row-level security of `log.record` again, which needs the table to itself: it waited behind the first open transaction, and everything that read or wrote the log waited behind it. What was decided:
+
+  - **Ask first.** The grants are still one list. The runner now works out from the catalogue which of them are missing and gives those alone, and takes back a privilege that the list takes back; likewise the policies. What an operator granted to one of the roles beside the list stays, as it did, unless the list takes it back.
+  - **Two seconds, then two seconds' pause, for a minute.** Two seconds is what the provisioner waits (0111 A5), and longer than the second after which Postgres ends a vacuum of its own that is in the way. Waiting is limited and working is not: `0006_newest_at` reads the whole log with `log.partition` locked, and `0090_moved_text` every record of a page with `view.entity_revision` locked, so a limit on work would leave a large instance unable to upgrade. The minute begins at the first refusal, so that work before it is not counted.
+  - **A second connection finds out** what the run waits for, since the one that waits answers nothing. Connections now say which program they are.
+  - **One run at a time**, by an advisory lock that a restore and `instance create` hold for as long as they work. The wait for it has no limit: nothing queues behind it, and what has it ends. The alternative, to refuse the second run, would fail an update script for a run that was about to succeed.
+
+  A server may still be refused a statement while a migration waits: Postgres ends one of two sessions that wait for each other, and it may be the server's. The runner tries again where it is the one. Chapter text: 03 §1.2, §1.4; 08 §6.7.
+
+Replaced text: 03 §1.2; 08 §6.7.
+
+### A143. A value too long for an index has no row, or the start of it
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the handling of the null character, 2027-01-01; unconfirmed
+- **Change:** extends §5.2
+- **Summary:** As a rule, the texts of one index entry come to at most 2,000 bytes together, and a row of which they are more is not written, or holds less: `view.term` has at most the first 1,500 bytes of a label or an alias. Each such value was accepted into the log, and the index refused the row, so the wiki's entities stopped at that record for everyone and a rebuild failed for good, as with the null character (0006 A85), which is how it was found; a page that named such a title was not saved, and a read by such an ID answered with a database error. These calls are made here. (1) **The limit is where the row is made**, and not at the write: the logs there are hold such records already, and a mirror's are not ours to refuse. 2,000 bytes is the limit `view.sitelink` has (0026 A11). (2) **The sum is bounded and not each text**, since an index holds two or three side by side: a property, a value and an entity. A sitelink may be 500 bytes longer with its entity's ID, so that every URL a write takes has a row. (3) **A label is cut and not left out**, since a search by its first letters is what the row is for; 1,500 bytes of it, because the index holds the lower case, which can be half as long again. What is searched for is cut the same. Rows written before are shortened by a rebuild or by the entity's next change: a migration would have to read all of `view.term`. (4) **A read by an ID over the limit answers as for an entity that is not there**, and only what would write the ID itself refuses it: `ts-sameas`, a fetch and a takedown of a mirrored entity, which ended in an error before. To refuse it wherever an ID is read would be simpler, but an older log may hold an entity whose ID has up to about 2,670 bytes, and it would become unreadable. A label or a statement is refused for its length no more than before. Wikibase refuses a label of over 250 characters, and whether this should is not decided here. Chapter text: 03 §4.3.
+
+Replaced text: none.

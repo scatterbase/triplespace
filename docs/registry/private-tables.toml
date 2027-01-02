@@ -19,6 +19,12 @@
 #          rewrites its rows from the log in the erasure's unit of work (03 §9.10).
 #   hide   where `holds` is not empty: "read-time", filtered by the viewer at every read
 #          (09 §9.3), or { flag = "<handler>" }, the handler that sets a stored flag.
+#   erase_tenant  how the erasure of a whole tenant takes the rows of its accounts (08 §6.6;
+#          0111 A8), asked of every table: "tenant", by the table's `tenant` column alone;
+#          { account = "<column>" }, the column that holds the key of the account the row is
+#          about, whose issuer code is the tenant's and no later tenant's; or "kept", which
+#          `why` explains. Rows that are found by a `tenant` or a `partition` column go
+#          whatever is said here.
 #   why    required with `holds = []`, optional otherwise.
 #
 # There is no reading field: the reader role reads no table of `private` (0126 Q1).
@@ -32,7 +38,8 @@ owner = "triplespace-accounts::logins"
 holds = ["content"]
 erase = { rederive = "logins" }
 hide = "read-time"
-why = "The index of logins: the private name a login's record holds, with the position of its newest record. Deleting a login erases every record under its key, and the erasure of the newest deletes the row, in the erasure's unit of work (`triplespace_accounts::logins::erased`; 07 §2.8). A login is in no public record and only its holder is shown it."
+erase_tenant = "kept"
+why = "The index of logins: the private name a login's record holds, with the position of its newest record. Deleting a login erases every record under its key, and the erasure of the newest deletes the row, in the erasure's unit of work (`triplespace_accounts::logins::erased`; 07 §2.8). A login is in no public record and only its holder is shown it. It is the instance's and no tenant's, so it stays when one it was used on is erased."
 
 [[table]]
 name = "binding"
@@ -40,110 +47,129 @@ owner = "triplespace-accounts::bindings"
 holds = ["content"]
 erase = { rederive = "bindings" }
 hide = "read-time"
+erase_tenant = { account = "holder" }
 why = "The index of binding records: the issuer and subject a record's content holds, with the provider's username and name for the person, which are in no record. The erasure of a binding record deletes the row that points at it, in the erasure's unit of work (`triplespace_accounts::bindings::erased`). Only the accounts service reads a row, and only for its holder, so hiding an account shows nobody its bindings."
 
 [[table]]
 name = "inbox"
 owner = "triplespace-notify::inbox"
 holds = []
+erase_tenant = { account = "actor_key" }
 why = "A recipient's key with the position of the activity row a notification is about, its reason and its target's ID. What a notification says is read from `view.activity` when the inbox is read, and the notifier deletes the rows delivered for a record once it is erased or hidden (16 §5.2)."
 
 [[table]]
 name = "name_tombstone"
 owner = "triplespace-accounts::tombstones"
 holds = []
-why = "A keyed hash of a released name under the instance's secret, with no actor key and no plain text. It is kept when the account's records are erased, and that is its purpose: no name is ever used again (03 §4.16; 19 §2.3)."
+erase_tenant = "kept"
+why = "A keyed hash of a released name under the instance's secret, with no actor key and no plain text. It is kept when the account's records are erased, and that is its purpose: no name is ever used again (03 §4.16; 19 §2.3). It says neither whose name it was nor on which tenant, so it stays when the tenant is erased; a later tenant with the slug does not find it, since its own hashes are made with its issuer code and not with the slug (0111 A8)."
 
 [[table]]
 name = "password"
 owner = "triplespace-accounts::password"
 holds = []
-why = "A password's hash under an actor key, written by the accounts service and in no record."
+erase_tenant = { account = "actor_key" }
+why = "A password's hash under a login, or under the key of the account it was set for before there were logins (0089 A3), written by the accounts service and in no record."
 
 [[table]]
 name = "challenge_spent"
 owner = "triplespace-accounts::challenge"
 holds = []
+erase_tenant = "tenant"
 why = "The MAC of a challenge already answered, until it expires; it names no record and no actor."
 
 [[table]]
 name = "oauth_client"
 owner = "triplespace-accounts::oauth"
 holds = []
+erase_tenant = "tenant"
 why = "The instance's client ID, secret and callback at an identity provider; configuration, in no record."
 
 [[table]]
 name = "inbox_state"
 owner = "triplespace-notify::inbox"
 holds = []
+erase_tenant = { account = "actor_key" }
 why = "An actor key with the time its inbox was last seen: a position."
 
 [[table]]
 name = "account_request"
 owner = "triplespace-accounts::requests"
 holds = []
+erase_tenant = "tenant"
 why = "A request for an account, before there is one: the chosen name, the credential it will be bound to and the statement, in no record until a reviewer approves it and the account's records are written (07 §2.4)."
 
 [[table]]
 name = "api_key"
 owner = "triplespace-accounts::keys"
 holds = []
+erase_tenant = { account = "actor_key" }
 why = "A subsidiary's keys: a label its operator chose, the secret's hash, the grants and the ranges, written by the accounts service and in no record."
 
 [[table]]
 name = "autoblock"
 holds = []
+erase_tenant = { account = "actor_key" }
 why = "An address a blocked account wrote from, with the account's key and an expiry, noted from requests and in no record."
 
 [[table]]
 name = "email"
 owner = "triplespace-accounts::email"
 holds = []
-why = "A login's addresses and the state of their verification, written by the accounts service and in no record."
+erase_tenant = { account = "login" }
+why = "A login's addresses and the state of their verification, written by the accounts service and in no record. Before there were logins the column held an account's key (0100 A1); a login's own rows are no tenant's, and stay."
 
 [[table]]
 name = "ip_block"
 holds = []
+erase_tenant = "tenant"
 why = "A block on an address or a range: what it removes, who set it and why. Nothing is logged for it, so the row is the only account of who set it (09 §3.5)."
 
 [[table]]
 name = "oauth_flow"
 owner = "triplespace-accounts::oauth"
 holds = []
+erase_tenant = "tenant"
 why = "A sign-in at an identity provider while it is under way: the state's hash, the PKCE verifier and where to return, until it expires."
 
 [[table]]
 name = "preference"
 owner = "triplespace-accounts::preferences"
 holds = []
+erase_tenant = { account = "actor_key" }
 why = "An account's preferences by key, written by the accounts service and in no record."
 
 [[table]]
 name = "rate_event"
 owner = "triplespace-accounts::challenge"
 holds = []
+erase_tenant = "tenant"
 why = "One counted attempt, by class and by an address key or a lower-cased name, until its window passes."
 
 [[table]]
 name = "session"
 owner = "triplespace-accounts::session"
 holds = []
+erase_tenant = { account = "actor_key" }
 why = "A browser's or a bot's session: the cookie value, the account's key and times. It names no record."
 
 [[table]]
 name = "tenant_invitation"
 owner = "triplespace-accounts::invitations"
 holds = []
+erase_tenant = { account = "actor_key" }
 why = "The hash of a code that binds a new tenant's owner account to the login its holder creates, with who issued it and when it lapses."
 
 [[table]]
 name = "upstream_login"
 owner = "triplespace-accounts::upstream_login"
 holds = []
+erase_tenant = "tenant"
 why = "The instance's own bot password at an upstream wiki, sealed: a secret of the instance, in no record."
 
 [[table]]
 name = "watch"
 owner = "triplespace-accounts::watch"
 holds = []
+erase_tenant = { account = "actor_key" }
 why = "An account's watchlist: a target's kind and ID with the times it was added and last seen, written by the accounts service and in no record."

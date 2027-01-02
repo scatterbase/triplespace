@@ -70,8 +70,24 @@ impl Part {
         }
     }
 
-    /// The part's decoded value, when present.
+    /// The part's value as everything that reads, projects or serves it has it, when
+    /// present: decoded, with U+FFFD for each U+0000 in its text (01 §3.5). No record is
+    /// appended with one now, but a log may hold some from before, and neither Postgres
+    /// nor XML can hold the character. What is hashed, signed or compared with the part is
+    /// [`Self::bytes`], or [`Self::exact`].
     pub fn value(&self) -> Result<Option<Value>, CborError> {
+        let held = self.bytes().is_some_and(cbor::holds_null);
+        let value = self.exact()?;
+        Ok(if held {
+            value.map(Value::without_null)
+        } else {
+            value
+        })
+    }
+
+    /// The part's value as its bytes have it, when present: for writing the part again, or
+    /// comparing it with what a source says.
+    pub fn exact(&self) -> Result<Option<Value>, CborError> {
         self.bytes().map(cbor::decode).transpose()
     }
 

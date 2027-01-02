@@ -6,6 +6,11 @@
 //! plaintext, and reveals nothing but that a candidate name is reserved, which the "name
 //! taken" check reveals anyway.
 //!
+//! **A later tenant with the slug has names of its own** (08 §1.1). A row outlives the tenant
+//! it was written for, since it does not say whose it is, so a later tenant's hashes are made
+//! with its issuer code in place of the slug (`names_under` of `triplespace-projections`;
+//! 0111 A8), and nobody there is refused a name of the wiki before it.
+//!
 //! **Under strict names a tombstone yields to the issuer that named it** (0102 §3; 07
 //! §2.10): a row remembers the OAuth issuer whose username the released name was derived
 //! from, and [`held`] reports it, so that the same issuer attesting the name for another
@@ -30,14 +35,15 @@ pub struct Tombstone {
     pub issuer: Option<String>,
 }
 
-/// The keyed hash a name is stored under: HMAC-SHA256 over the tenant and the lower-cased
-/// name, under a subkey of the instance secret, hex. The tenant is part of the input
-/// rather than a column, so that the row says nothing about where the name was held.
+/// The keyed hash a name is stored under: HMAC-SHA256 over what the tenant's names are told
+/// by, `under`, and the lower-cased name, under a subkey of the instance secret, hex. The
+/// tenant is part of the input rather than a column, so that the row says nothing about where
+/// the name was held.
 #[must_use]
-pub fn key(secret: &Secret, tenant: &str, name: &UserName) -> String {
+pub fn key(secret: &Secret, under: &str, name: &UserName) -> String {
     let k = secret.subkey("triplespace-accounts:name-tombstone:v1:");
     let mut mac = Hmac::<Sha256>::new_from_slice(&k).expect("any key length");
-    mac.update(tenant.as_bytes());
+    mac.update(under.as_bytes());
     mac.update(b"\0");
     mac.update(name.key().as_str().as_bytes());
     let out = mac.finalize().into_bytes();
@@ -45,6 +51,19 @@ pub fn key(secret: &Secret, tenant: &str, name: &UserName) -> String {
         let _ = write!(s, "{b:02x}");
         s
     })
+}
+
+/// [`key`] for the tenant that has the slug `tenant` now.
+async fn key_on<C: GenericClient>(
+    client: &C,
+    secret: &Secret,
+    tenant: &str,
+    name: &UserName,
+) -> Result<String, AccountsError> {
+    let under = triplespace_projections::tenants::names_under(client, tenant)
+        .await
+        .map_err(AccountsError::Log)?;
+    Ok(key(secret, &under, name))
 }
 
 /// Reserves a released name. `issuer` is the OAuth issuer that named it under strict
@@ -65,7 +84,7 @@ pub async fn reserve<C: GenericClient>(
         .execute(
             "INSERT INTO private.name_tombstone (name_hmac, issuer) VALUES ($1, $2)
              ON CONFLICT (name_hmac) DO UPDATE SET released = now(), issuer = EXCLUDED.issuer",
-            &[&key(secret, tenant, name), &issuer],
+            &[&key_on(client, secret, tenant, name).await?, &issuer],
         )
         .await?;
     Ok(())
@@ -85,7 +104,7 @@ pub async fn held<C: GenericClient>(
     let row = client
         .query_opt(
             "SELECT issuer FROM private.name_tombstone WHERE name_hmac = $1",
-            &[&key(secret, tenant, name)],
+            &[&key_on(client, secret, tenant, name).await?],
         )
         .await?;
     Ok(row.map(|r| Tombstone { issuer: r.get(0) }))

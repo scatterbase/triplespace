@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use crate::hash::Hash;
-use crate::store::{Appended, Draft, Head, LogStore, Slot, StoreError, check_restorable};
+use crate::store::{
+    Appended, Draft, Head, LogStore, Slot, StoreError, check_appendable, check_restorable,
+};
 use crate::tree::{Frontier, Segments};
 
 #[derive(Debug, Clone)]
@@ -96,6 +98,7 @@ impl LogStore for MemoryStore {
         // 0013 A136
         let at = draft.appended_at.max(self.newest);
         let p = self.partition_mut(partition)?;
+        check_appendable(&draft.payload_type, draft.key.as_deref(), &draft.body)?;
         let offset = p.frontier.size();
         let record = draft.dated(at).seal(partition, offset);
         let leaf = record.leaf();

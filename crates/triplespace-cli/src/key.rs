@@ -384,9 +384,9 @@ fn late_copy(record: &Record, since: u64, t: u64) -> Result<Draft> {
             })
     };
     let body = record.body();
-    let content = part(body.content().value(), "content")?;
-    let comment = part(body.comment().value(), "comment")?;
-    let Value::Map(mut attestation) = part(body.attestation().value(), "attestation")? else {
+    let content = part(body.content().exact(), "content")?;
+    let comment = part(body.comment().exact(), "comment")?;
+    let Value::Map(mut attestation) = part(body.attestation().exact(), "attestation")? else {
         bail!("the attestation of the instance's `key:` record is not a map");
     };
     attestation.push((Value::text(SINCE), Value::Int(since.into())));

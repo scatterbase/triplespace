@@ -177,6 +177,10 @@ impl Ask {
         if self.owner_name.is_empty() || self.owner_name.len() > 255 {
             return Err("`owner_name` is required".into());
         }
+        // As in any name that is new (18 §1.9).
+        if self.owner_name.contains(char::REPLACEMENT_CHARACTER) {
+            return Err("`owner_name` contains U+FFFD".into());
+        }
         if self.name.as_ref().is_some_and(|n| n.len() > 255) {
             return Err("`name` is at most 255 characters".into());
         }

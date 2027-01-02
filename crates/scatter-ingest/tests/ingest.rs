@@ -1638,6 +1638,127 @@ fn a_key_mapped_sync_follows_keys_as_they_move() {
     });
 }
 
+// 01 §3.5: no record holds a null character. A batch's line, a sync's or a bootstrap's entity
+// and an adoption's revision that holds one is rejected as any other that cannot be taken, and
+// the rest are written; what a sync held of the entity stays, and its sweep leaves it.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_line_or_an_entity_with_a_null_character_is_rejected_and_the_rest_written() {
+    const NULL: &str = "null character (U+0000)";
+    let actor = || Attestation::by("instance:scatter");
+    pollster::block_on(async {
+        // A batch: the value, and a match key no store can look up.
+        let (store, pipeline) = setup();
+        seed_known(&store, &pipeline).await;
+        let before = store.records(LOCAL).len();
+        let text = [
+            json!({"job": {"source": "bulk/\0", "graph": "local"}}),
+            json!({"op": "add", "id": "Q5", "labels": {"en": "a\0b"}}),
+            json!({"op": "create-or-add", "match": {"property": "P356", "value": "10.1/\0"},
+                "entity": {"type": "item", "labels": {"en": {"language": "en", "value": "x"}}}}),
+            json!({"op": "add", "id": "Q5", "labels": {"en": "whole"}}),
+        ]
+        .map(|l| l.to_string() + "\n")
+        .concat();
+        let out = run_batch(
+            &store,
+            &pipeline,
+            TENANT,
+            actor(),
+            &text,
+            &ProviderOrder::default(),
+            registry(),
+            NOW,
+        )
+        .await
+        .unwrap();
+        let lines: Vec<usize> = out.rejects.iter().map(|r| r.line).collect();
+        assert_eq!(lines, [2, 3], "{:?}", out.rejects);
+        assert!(out.rejects.iter().all(|r| r.reason.contains(NULL)));
+        assert_eq!(store.records(LOCAL).len(), before + 1);
+
+        // A sync that takes what it does not read for gone, and a bootstrap.
+        let (store, pipeline) = setup();
+        let sync = |items| {
+            run_sync(
+                &store,
+                &pipeline,
+                sync_header(Mode::Snapshot),
+                actor(),
+                items,
+                100,
+                registry(),
+                NOW,
+                2,
+            )
+        };
+        let out = sync(vec![xd_state("XDQ1", "One", 1), xd_state("XDQ2", "Two", 2)])
+            .await
+            .unwrap();
+        assert_eq!(out.counts.created, 2);
+        let items = || vec![xd_state("XDQ1", "On\0e", 3), xd_state("XDQ2", "Too", 4)];
+        let out = sync(items()).await.unwrap();
+        assert_eq!((out.counts.rejected, out.counts.merged), (1, 1));
+        assert_eq!(out.swept, 0, "XDQ1 was in the dump");
+        let said: Vec<String> = store
+            .records(INSTANCE_LOG)
+            .iter()
+            .map(|r| params_of(r).to_string())
+            .filter(|p| p.contains(NULL))
+            .collect();
+        assert!(said.len() == 1 && said[0].contains("Q1: its"), "{said:?}");
+        assert_eq!(store.records(MIRROR_XD).len(), 3);
+
+        let (store, pipeline) = setup();
+        let out = scatter_ingest::run_bootstrap(
+            &store,
+            &pipeline,
+            sync_header(Mode::Upsert),
+            actor(),
+            registry(),
+            NOW,
+            2,
+            1,
+            |prepare| {
+                let items = items().into_iter();
+                items
+                    .map(move |item| prepare.item(item))
+                    .collect::<Vec<_>>()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!((out.counts.rejected, out.counts.created), (1, 1));
+        let log = store.records(INSTANCE_LOG);
+        let said = |r| params_of(r).to_string().contains("\"Q1: its");
+        assert!(log.iter().any(said), "as upstream calls it");
+
+        // An adoption: a label, and a comment.
+        let (store, pipeline) = setup();
+        let mut noted = adopted("Q7", "Seven", 2, 13);
+        noted.comment = Some("a\0b".into());
+        let out = run_adoption(
+            &store,
+            &pipeline,
+            TENANT,
+            actor(),
+            adoption(true),
+            vec![
+                adopted("Q6", "Si\0x", 1, 12),
+                noted,
+                adopted("Q8", "Eight", 3, 14),
+            ],
+            registry(),
+            NOW,
+            10,
+        )
+        .await
+        .unwrap();
+        assert_eq!((out.counts.rejected, out.counts.adopted), (2, 1));
+        assert_eq!(store.records(LOCAL).len(), 1);
+    });
+}
+
 // --- adoption ----------------------------------------------------------------------------
 
 fn account(key: &str, name: &str) -> Draft {

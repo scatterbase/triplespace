@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-30 (A37)
+- **Updated:** 2027-01-01 (A38)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -479,3 +479,12 @@ Replaced text: none.
 - **Summary:** A36 (4) had a revert's moves back need nothing more than `ts-revertjob` in a session. They need what `action=move` asks, as §6 says of every record a job writes. Chapter text: 09 §9.5.
 
 Replaced text: 09 §9.5, of a move back in a session.
+
+### A38. Every entity is in a namespace
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the type of a source's entity, 2027-01-01; unconfirmed
+- **Change:** amends §3; amends A19
+- **Summary:** An entity is in the namespace of its type, and where no type with a namespace is known, in the one the letter before its number names: `P` Property, `L` Lexeme, and Item for any other. Both forms of the read model take the first of four that gives one: the entity's row, the record of its erasure, its source's declaration (0078 A13), the letter. Its talk page is in the talk namespace of that one. A19 (7) read the letter only for an ID nothing holds, and an ID with a colon or a row whose type has no namespace was in none, so that no restriction on a namespace reached it. An ID whose prefix nothing declares is refused in a write; where the log has one all the same, it is now under the restriction its letter names, and so is a type with no namespace of its own, `mediainfo` or `entityschema`, which the site titles as an item. The other reading, that such an entity is under every restriction on an entity namespace, would hide on a wiki that restricts Lexeme what anyone may read there as an item. §3 was checked against A22 when its `implements` claim was moved to this entry: A22 is 0128 §1, which is built. Chapter text: 09 §9.2.
+
+Replaced text: 09 §9.2, of the namespace of an entity.

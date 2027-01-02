@@ -138,7 +138,7 @@ impl InstanceAct {
     /// If the draft's parts do not read or the body cannot be rebuilt.
     pub fn attest(&self, draft: Draft) -> Result<Draft, IngestError> {
         let bad = |e: &dyn std::fmt::Display| IngestError::Store(format!("instance act: {e}"));
-        let Some(Value::Map(pairs)) = draft.body.attestation().value().map_err(|e| bad(&e))? else {
+        let Some(Value::Map(pairs)) = draft.body.attestation().exact().map_err(|e| bad(&e))? else {
             return Ok(draft);
         };
         let field = |name: &str| pairs.iter().find(|(k, _)| k.as_text() == Some(name));
@@ -149,13 +149,13 @@ impl InstanceAct {
         let content = draft
             .body
             .content()
-            .value()
+            .exact()
             .map_err(|e| bad(&e))?
             .unwrap_or(Value::Null);
         let comment = draft
             .body
             .comment()
-            .value()
+            .exact()
             .map_err(|e| bad(&e))?
             .unwrap_or(Value::Null);
         let job = field("job").and_then(|(_, v)| v.as_u64());

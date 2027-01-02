@@ -131,6 +131,17 @@ A bot sends `assert=user` with a write so that, once its session has expired, th
 
 Another `assert` is `badvalue`. With both parameters, `assert` is looked at first. A request without an account has no name, so `assertuser` never holds of one, whatever `meta=userinfo` calls it. An `origin=*` request has no account (§1.7). An answer to a request with either parameter is private in every cache, since what it says holds of its caller alone.
 
+### 1.9 The text of a request
+
+*Sources: [0012](../decisions/0012-api-requirements.md) §4, A118.*
+
+**U+FFFD is read in place of a character that a wiki cannot keep**: a control character below U+0020 other than tab, line feed and carriage return, and U+FFFE and U+FFFF. XML has no way to write one, so no export could carry it, and U+0000 can be in no record at all ([01](01-log-and-records.md) §3.5). One layer before every route reads requests so; no handler looks for these characters, and none fails on one.
+
+- **The Action API does as MediaWiki does**, for every parameter and for the strings of a parameter that is JSON, which Wikibase cleans in the same way. Each parameter whose text was changed gets a warning, `badutf8`, one that is JSON among them. Unlike MediaWiki, it does not make text NFC: what a client sends composed or decomposed is kept as it was sent, as it always has been here, and values are compared by a key that folds the two ([06](06-statements-and-properties.md) §3.1). A list's leading U+001F and the separators it announces are kept. A password is taken as it was sent, since it is stored nowhere and has to be the one it was; the one route of REST that sets a password refuses one it would change (`badbody`).
+- **REST does the same, and does not answer `400`**: it replaces a null character in the query or in a form, and each of these characters in the strings of a JSON body. One text then makes one record, whichever API it came by, and a client that sends a control character somebody pasted loses that character and not the edit. REST has no place for a warning; the answer shows what was saved. A path with a null character names nothing and is `404`, `notfound`.
+- **A new name or address has no U+FFFD**: it says that something was lost, and nothing is called by that. So it is refused where a control character is: in a title (`invalidtitle`, as in MediaWiki), a new account's name (`noname`), a thread's subject (`ts-bad-subject`), the wiki's name (`ts-invalid-setting`), an e-mail address that is added (`ts-email-invalid`) and the ID of a keyed entity that is not there yet (`invalid-entity-id` where its type's own grammar refuses it, as a domain's does, and else `no-such-entity`; in a keyword, whose ID is normalized first, it becomes a hyphen); `wbparsevalue` finds it wrong in a URL and in a file's name. An imported talk page's heading loses it, as it loses a control character. A text that may hold control characters, such as a page, a post or a summary, keeps it. What already has such a name keeps working and can be renamed, but its export is not imported again, and an account with one gets no new user page.
+- **A client's signature** ([07](07-actors-and-accounts.md) §5.4) is over the text as it is read, so one made over text with such a character does not verify.
+
 ## 2. The Action API
 
 *Sources: [0012](../decisions/0012-api-requirements.md) §4; [0008](../decisions/0008-namespaces-and-document-pages.md) §12; [0041](../decisions/0041-content-models.md) §8.*

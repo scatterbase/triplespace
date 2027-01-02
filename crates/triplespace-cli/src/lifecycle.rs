@@ -11,17 +11,21 @@
 //!   **cancelling** a deletion before then. The primary tenant is neither frozen nor deleted
 //!   (`ts-primary-tenant`, 08 §7.6).
 //! - **Erasing** a deleted tenant whose grace period is over, on the provisioner's pass: a
-//!   `tenant/erase` log event, the tenant's rows in `view`, `ops` and `private` deleted, its
-//!   record tables, log bookkeeping and sequences dropped (`log.drop_tenant_storage`), its
-//!   files queued for the blob worker, and the status `erased`. Its slug and host stay used:
-//!   another tenant takes them only by a request that declares a new use (08 §1.1; A6).
+//!   `tenant/erase` log event, the tenant's rows in `view`, `ops` and `private` deleted, those
+//!   of `private` that are its accounts' included (`delete_accounts`), its record tables, log
+//!   bookkeeping and sequences dropped (`log.drop_tenant_storage`), its files queued for the
+//!   blob worker, and the status `erased`. What its members wrote in `private` meanwhile goes
+//!   after that (`forget`; A8). Its slug and host stay used: another tenant takes them only by
+//!   a request that declares a new use (08 §1.1; A6).
 //! - **Accepting the primary role** offered to a tenant: the acceptance, filed by a member of
 //!   `owner` on the offered tenant, is checked against an open offer, and the new `primary`
 //!   record is appended, attested by the instance with the acceptance as its authority.
 //!
 //! Each act's outcome is a record in the instance `config` naming the request's offset in
 //! `request`: the tenant's next `tenant:` record, with its new `status`, or the `primary`
-//! record; a request is done once one names it. This implements 0111 §10 (A7).
+//! record; a request is done once one names it. This implements 0111 §10 (A8).
+
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use scatter_actors::key::ActorKey;
@@ -30,20 +34,31 @@ use scatter_log::header::CONFIG_PARTITION;
 use scatter_log::registry::PAYLOAD_CONFIG;
 use scatter_log_postgres::{log, sequences};
 use tokio_postgres::Client;
+use triplespace_api_ingest::address::{self, Use};
 use triplespace_api_ingest::instance_act::hold_key;
 use triplespace_api_ingest::tenant_requests::{self, act};
 use triplespace_projections::Farm;
 use triplespace_projections::common::PAYLOAD_LOGEVENT;
 use triplespace_projections::tenants::{self, TenantEntry};
 
-use crate::common::{connect, connect_to_log, draft_attested, now};
+use crate::common::{connect, draft_attested, now};
 use crate::provision::{Outcome, Provisioner, Refusal, Request};
-use crate::tenant::{project, provision, transaction};
+use crate::tenant::{provision, transaction};
 
 /// `tenants.delete_grace_days` when the instance sets none (0028 A26).
 pub const DEFAULT_GRACE_DAYS: u64 = 90;
 
 const MICROS_PER_DAY: u64 = 86_400 * 1_000_000;
+
+/// How long the requests that an erasure overtook are given to end, before what they wrote in
+/// `private` is deleted: the server reads the registry once for a request, as it begins, so
+/// that none begins for the tenant once its record is projected.
+pub(crate) const UNDER_WAY: Duration = Duration::from_secs(3);
+
+/// For how long after an erasure every pass deletes what was written in `private` since, in
+/// microseconds: a request has no time it must end by. Each pass reads the tables whole for
+/// it, so it is not for ever; what comes later still goes when the provisioner next begins.
+pub(crate) const STILL_WRITING: u64 = 3_600 * 1_000_000;
 
 /// The tenant's partitions.
 async fn partitions_of(client: &Client, slug: &str) -> Result<Vec<i64>> {
@@ -189,14 +204,7 @@ impl Provisioner {
             }
         })
         .await?;
-        let projector = connect_to_log(&self.accounts_database).await?;
-        project(
-            &self.accounts_database,
-            farm,
-            projector,
-            &[CONFIG_PARTITION],
-        )
-        .await?;
+        self.project(farm, &[CONFIG_PARTITION]).await?;
         Ok(Outcome::Carried(ask.act().to_string()))
     }
 
@@ -352,7 +360,8 @@ impl Provisioner {
     }
 
     /// Erases every deleted tenant whose grace period is over (08 §6.6), returning their
-    /// slugs. One whose tables a transaction has open is left for the next look.
+    /// slugs. One whose tables a transaction has open is left for the next look, and so are
+    /// all where the provisioner may not write `private`: none would be whole.
     pub(crate) async fn erase_due(&self, client: &Client, farm: &Farm) -> Result<Vec<String>> {
         let due: Vec<(String, u64)> =
             triplespace_projections::queries::registry::tenants_due_for_erasure(
@@ -363,7 +372,7 @@ impl Provisioner {
             .into_iter()
             .map(|(code, request)| (code, u64::try_from(request).unwrap_or(0)))
             .collect();
-        let mut erased = Vec::new();
+        let mut to_erase = Vec::new();
         for (slug, request) in due {
             // The registry finds them, and the log says whether this one is still deleted by
             // that request: one undeleted or erased since may not be projected yet.
@@ -371,11 +380,28 @@ impl Provisioner {
             if config["status"] != "deleted" || config["request"] != request {
                 continue;
             }
-            match self.erase(client, farm, &slug, request).await {
-                Err(e) if in_use(&e) => say_in_use("the erasure", &slug),
+            if let Some(tenant) = TenantEntry::from_config(slug, &config) {
+                to_erase.push((tenant, request));
+            }
+        }
+        let mut erased = Vec::new();
+        if to_erase.is_empty() {
+            return Ok(erased);
+        }
+        if !self.writes_private().await? {
+            let slugs: Vec<&str> = to_erase.iter().map(|(t, _)| t.slug.as_str()).collect();
+            eprintln!(
+                "provisioner: the erasure of `{}` waits: {NO_PRIVATE}",
+                slugs.join("`, `")
+            );
+            return Ok(erased);
+        }
+        for (tenant, request) in to_erase {
+            match self.erase(client, farm, &tenant, request).await {
+                Err(e) if in_use(&e) => say_in_use("the erasure", &tenant.slug),
                 done => {
                     done?;
-                    erased.push(slug);
+                    erased.push(tenant.slug);
                 }
             }
         }
@@ -384,7 +410,14 @@ impl Provisioner {
 
     /// Erases one deleted tenant: the `tenant/erase` record, its rows, its storage, and the
     /// status `erased`.
-    async fn erase(&self, client: &Client, farm: &Farm, slug: &str, request: u64) -> Result<()> {
+    async fn erase(
+        &self,
+        client: &Client,
+        farm: &Farm,
+        tenant: &TenantEntry,
+        request: u64,
+    ) -> Result<()> {
+        let slug = tenant.slug.as_str();
         let instance_log = crate::provision::instance_log(client).await?;
         let leaf = scatter_log_postgres::reads::leaf_at(client, instance_log, request)
             .await?
@@ -403,8 +436,11 @@ impl Provisioner {
             set_frozen(client, slug, true).await
         })
         .await?;
-        // The tenant's private rows, on the accounts service's connection.
+        // The tenant's private rows, on the accounts service's connection. Its members may
+        // write more until the server knows that it is erased, which the pass deletes then
+        // ([`Provisioner::pass`]).
         let accounts = connect(&self.accounts_database).await?;
+        delete_accounts(&accounts, std::slice::from_ref(&tenant.issuer)).await?;
         delete_rows(&accounts, &["private"], slug, &partitions).await?;
         transaction(client, async {
             hold_key(client, &self.key).await?;
@@ -457,28 +493,125 @@ impl Provisioner {
                 .await
         })
         .await?;
-        let projector = connect_to_log(&self.accounts_database).await?;
-        project(
-            &self.accounts_database,
-            farm,
-            projector,
-            &[CONFIG_PARTITION],
-        )
-        .await?;
-        Ok(())
+        self.project(farm, &[CONFIG_PARTITION]).await
     }
 }
 
-/// Deletes the tenant's rows from every table in `schemas` with a `tenant` or a `partition`
-/// column: by tenant, and by the tenant's partitions. Found from the catalogue, so a table
-/// added later is covered.
-pub(crate) async fn delete_rows(
-    client: &Client,
-    schemas: &[&str],
-    slug: &str,
-    partitions: &[i64],
-) -> Result<()> {
-    let schemas: Vec<String> = schemas.iter().map(|s| (*s).to_string()).collect();
+/// Why what a provisioner cannot do without writing `private` waits.
+pub(crate) const NO_PRIVATE: &str = "the login given may not write the accounts' private tables; \
+     give the provisioner the accounts service's login (--accounts-database)";
+
+/// Whether the login of `accounts` may write every table of `private`.
+pub(crate) async fn writes_private(accounts: &Client) -> Result<bool> {
+    Ok(accounts
+        .query_one(
+            "SELECT has_schema_privilege('private', 'USAGE')
+                    AND coalesce(bool_and(has_table_privilege(c.oid, 'SELECT')
+                                          AND has_table_privilege(c.oid, 'INSERT')
+                                          AND has_table_privilege(c.oid, 'UPDATE')
+                                          AND has_table_privilege(c.oid, 'DELETE')), true)
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'private' AND c.relkind IN ('r', 'p')",
+            &[],
+        )
+        .await?
+        .get(0))
+}
+
+/// Says that rows of erased wikis stay in `private`, and why.
+pub(crate) fn left(e: &anyhow::Error) -> String {
+    format!("private rows of erased wikis may be left: {e:#}")
+}
+
+/// Deletes from `private` what belongs to an account and says no tenant: the rows whose
+/// account key has one of `issuers` for its issuer code, in the tables that
+/// `private-tables.toml` says hold one (`erase_tenant`). Returns how many went. A tenant's
+/// accounts are those of its issuer code, which no other tenant ever has (08 §1.2); a farm
+/// account's is the farm's, and a login's rows are under the login's ID, so both stay.
+///
+/// It fails for a login that may not delete them, where [`delete_rows`] finds no table and
+/// does nothing.
+pub(crate) async fn delete_accounts(accounts: &Client, issuers: &[String]) -> Result<u64> {
+    let mut gone = 0;
+    for (table, column) in triplespace_db::stores::actor_key_columns()? {
+        gone += accounts
+            .execute(
+                &format!(
+                    "DELETE FROM \"private\".\"{table}\" WHERE split_part(\"{column}\", ':', 1) = ANY($1)"
+                ),
+                &[&issuers],
+            )
+            .await
+            .context(
+                "delete the private rows of an erased wiki's accounts, as the login of the \
+                 accounts service (--accounts-database)",
+            )?;
+    }
+    Ok(gone)
+}
+
+/// Deletes what is left in `private` of every tenant that the log says is erased, however
+/// long ago (`forget`), and returns how many rows went.
+///
+/// # Errors
+///
+/// The database's, or an undecodable record.
+pub async fn forget_erased(client: &Client) -> Result<u64> {
+    let erased = address::erased(client, 0)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    forget(client, erased).await
+}
+
+/// Deletes what is left in `private` of `erased` tenants: a tenant erased before its accounts'
+/// rows went with it, a backup of one, and a request that was being answered as the tenant was
+/// erased all leave some (08 §6.6; 0111 A8). Returns how many went.
+///
+/// An account's rows are found by its issuer code, which no later tenant has. What says the
+/// slug alone goes only while no tenant has the slug, or it may be the later one's. Each
+/// statement asks the log for itself, so this needs no lock, and a rebuild that is replaying
+/// the registry misleads it in nothing.
+///
+/// # Errors
+///
+/// The database's, or that the login may not write `private`.
+pub(crate) async fn forget(accounts: &Client, erased: Vec<Use>) -> Result<u64> {
+    if erased.is_empty() {
+        return Ok(0);
+    }
+    if !writes_private(accounts).await? {
+        anyhow::bail!(NO_PRIVATE);
+    }
+    let (slugs, issuers): (Vec<String>, Vec<String>) =
+        erased.into_iter().map(|u| (u.slug, u.issuer)).unzip();
+    let mut gone = delete_accounts(accounts, &issuers).await?;
+    for (schema, table, ..) in scoped(accounts, &["private"])
+        .await?
+        .iter()
+        .filter(|(_, _, by_tenant, _)| *by_tenant)
+    {
+        gone += accounts
+            .execute(
+                &format!(
+                    "DELETE FROM \"{schema}\".\"{table}\" x
+                      WHERE x.tenant = ANY($1) AND NOT {}",
+                    scatter_log_postgres::registry::in_use("x.tenant")
+                ),
+                &[&slugs],
+            )
+            .await?;
+    }
+    Ok(gone)
+}
+
+/// What [`forget_erased`] did, as a command says it.
+pub(crate) fn forgotten(gone: u64) -> String {
+    format!("deleted {gone} private rows that erased wikis had left")
+}
+
+/// The tables of `schemas` with a `tenant` or a `partition` column: the schema, the table,
+/// and whether it has each. Found from the catalogue, so a table added later is covered.
+async fn scoped(client: &Client, schemas: &[&str]) -> Result<Vec<(String, String, bool, bool)>> {
     let tables = client
         .query(
             "SELECT c.table_schema, c.table_name,
@@ -492,11 +625,21 @@ pub(crate) async fn delete_rows(
             &[&schemas],
         )
         .await?;
-    for row in &tables {
-        let schema: String = row.get(0);
-        let table: String = row.get(1);
-        let by_tenant: bool = row.get(2);
-        let by_partition: bool = row.get(3);
+    Ok(tables
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
+        .collect())
+}
+
+/// Deletes the tenant's rows from every table in `schemas` with a `tenant` or a `partition`
+/// column ([`scoped`]): by tenant, and by the tenant's partitions.
+pub(crate) async fn delete_rows(
+    client: &Client,
+    schemas: &[&str],
+    slug: &str,
+    partitions: &[i64],
+) -> Result<()> {
+    for (schema, table, by_tenant, by_partition) in scoped(client, schemas).await? {
         if by_tenant {
             client
                 .execute(

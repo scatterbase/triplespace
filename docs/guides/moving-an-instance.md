@@ -111,6 +111,25 @@ Every projection should be current, and no migration pending. A backup carries t
 views, so a view that is behind is rebuilt on the other side anyway; but a pending migration or
 a stuck job is better found now than mid-move.
 
+**If pages were erased whole under an older version**, look for discussions that only this
+database still knows to hide. Where the name of a user is hidden, so are the discussions on their
+talk page; but if their user page was erased, or moved away first, no record of that time says
+whose page it was, and the restored instance shows them
+([09](../architecture/09-security-and-moderation.md) §6.6). This lists them, by wiki, with the
+user's key:
+
+```sql
+SELECT g.tenant, g.actors, t.thread_id
+  FROM view.gone g
+  JOIN view.talk_page_thread t ON t.tenant = g.tenant AND t.talk_page_id::text = g.id
+ WHERE g.kind = 2 AND 3 = ANY (g.namespaces) AND g.actors <> '{}' AND g.erase_offset IS NULL;
+```
+
+Restrict each one whose user's name is hidden to a group, while the server still runs: as an
+administrator of that wiki, `PUT /w/rest.php/triplespace/v0/acl/page/<thread_id>` with
+`{"restrictions": {"read": {"group": "<group>"}}, "token": "<csrf token>"}`. The backup carries
+that. A `triplespace rebuild` of this database needs the same done first.
+
 ## 3. Stop writes
 
 Stop `triplespace-server` (and `triplespace-web`, if you run it), and any `triplespace follow`
@@ -231,9 +250,10 @@ bundle through before it touches the database, so a bundle cut short or shares t
 it fail at once. Then it migrates the database (making the schemas, roles and grants), loads
 every partition and checks its checkpoints, rebuilds every projection from the log, and loads the
 operational and private state. It ends by printing how many partitions, records and tables it
-restored.
+restored, and how many private rows of erased wikis it deleted, where the backup held any.
 
-The restore runs as one command, but not as one transaction. If it stops part way, drop the
+While it runs, `triplespace migrate` and `instance create` on the same database wait for it, and
+say so. The restore runs as one command, but not as one transaction. If it stops part way, drop the
 database, create it again, and run the restore once more: it refuses a database that is not
 empty. Until its last step nothing is served from the new database: a server that already runs
 on it answers 503, and `triplespace rebuild` refuses to finish what a stopped restore left.
@@ -333,13 +353,14 @@ triplespace migrate --database "$NEW"
 
 `pg_restore` reports two errors on a server that lacks the roles (`log.record`'s two row-level
 security policies name them); `triplespace migrate` then makes the roles and gives every grant
-again ([08](../architecture/08-tenants-and-instances.md) §6.7). If the old server went on writing
+that is missing ([08](../architecture/08-tenants-and-instances.md) §6.7). If the old server went on writing
 after the dump, §6.7 also says what to do about the update stream and a shared Valkey.
 
 ## If something goes wrong
 
 | The restore says | Meaning |
 |---|---|
+| waiting for another run of the migrations, a restore or an `instance create`, held by … | Another `triplespace` command is making this database ready, and is named. This one goes on when that one ends. |
 | the database already has the schema(s) … | It has been migrated or restored into, or an earlier restore stopped part way. Drop it and create it again. |
 | the instance is not whole: a restore has not come to its end … | Said by the server and by every other command: a restore is running, or one stopped part way. If it stopped, drop the database, create it again and restore. |
 | the backup's `private` is sealed: give *n* share file(s) | Too few `--share` files for the set's threshold (step 7), or none. |

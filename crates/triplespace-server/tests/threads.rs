@@ -2777,6 +2777,23 @@ async fn the_watch_set() {
         ))
         .await;
     assert_eq!(r["watch"][0]["invalid"], true, "{r}");
+    // Nor is what no row could hold (03 §4.3; 0013 A143).
+    let digits = (0..6_000).map(|n| char::from(b'1' + u8::try_from(n * n % 9).unwrap()));
+    let long = format!("WDQ{}", digits.collect::<String>());
+    let form = format!("action=watch&titles={long}&token={}", enc(&awt));
+    let r = alice.api_post(&form).await;
+    assert_eq!(r["watch"][0]["invalid"], true, "{r}");
+    let csrf = alice.csrf().await;
+    let path = format!("/watchlist/entity/{long}");
+    let r = alice.rest("PUT", &path, Some(json!({"token": csrf}))).await;
+    assert_eq!(r.body["code"], "bad-target", "{}", r.body);
+    // A watch of it could still be ended, which an earlier release may have stored.
+    let form = format!("action=watch&unwatch=1&titles={long}&token={}", enc(&awt));
+    let r = alice.api_post(&form).await;
+    assert_eq!(r["watch"][0]["unwatched"], true, "{r}");
+    let body = json!({"token": csrf});
+    let r = alice.rest("DELETE", &path, Some(body)).await;
+    assert_eq!(r.body["removed"], false, "{}", r.body);
 
     // Bob starts a thread on the talk page: Alice is notified, and Bob watches the thread
     // by his auto-watch preference.

@@ -139,6 +139,10 @@ async fn created(name: &str) -> String {
 
 /// Syncs a dump into an instance, read as Librarybase's.
 async fn sync_into(database: &str, load: &Load) -> anyhow::Result<()> {
+    sync_with(database, load, None).await
+}
+
+async fn sync_with(database: &str, load: &Load, rejects: Option<PathBuf>) -> anyhow::Result<()> {
     sync::run(sync::Sync {
         job_id: None,
         database: database.to_string(),
@@ -150,7 +154,7 @@ async fn sync_into(database: &str, load: &Load) -> anyhow::Result<()> {
         snapshot: false,
         threshold: 1000,
         batch: load.batch,
-        rejects: None,
+        rejects,
         no_bootstrap: load.no_bootstrap,
         writers: load.writers,
         no_gap_check: true,
@@ -158,6 +162,72 @@ async fn sync_into(database: &str, load: &Load) -> anyhow::Result<()> {
         subsidiary: None,
     })
     .await
+}
+
+/// 05 §3.3; 01 §3.5: an entity that no record can hold is printed and written to the
+/// `--rejects` file whichever way the dump is read, as upstream calls it, and the rest is
+/// loaded.
+#[tokio::test]
+async fn an_entity_with_a_null_character_is_among_the_rejects_of_every_load() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let dir = std::env::temp_dir();
+    let json = std::fs::read_to_string(generated(3, None)).unwrap();
+    let dump = dir.join(format!("tsbootstrap-{}-null.json", std::process::id()));
+    std::fs::write(
+        &dump,
+        json.replacen("\"site1002.example\"", r#""a\u0000b""#, 1),
+    )
+    .unwrap();
+    // An XML dump, which is read on the caller's thread.
+    let page = |id: u32, label: &str| {
+        let text = format!(
+            r#"{{"type":"item","id":"Q{id}","labels":{{"en":{{"language":"en","value":"{label}"}}}},"descriptions":[],"aliases":[],"claims":[],"sitelinks":[]}}"#
+        );
+        format!(
+            "<page><title>Item:Q{id}</title><ns>120</ns><id>{id}</id><revision><id>{id}</id>\
+             <timestamp>2026-10-02T00:00:00Z</timestamp><model>wikibase-item</model>\
+             <format>application/json</format><text>{}</text></revision></page>",
+            text.replace('"', "&quot;")
+        )
+    };
+    let xml = dir.join(format!("tsbootstrap-{}-null.xml", std::process::id()));
+    let pages = [page(1002, r"a\u0000b"), page(1004, "four")].concat();
+    std::fs::write(&xml, format!("<mediawiki>{pages}</mediawiki>")).unwrap();
+
+    let database = created("tsbootstrap_null").await;
+    let rejects = dir.join(format!("tsbootstrap-{}-null.tsv", std::process::id()));
+    for (way, dump, no_bootstrap) in [
+        ("bootstrap", &dump, false),
+        ("JSON", &dump, true),
+        ("XML", &xml, true),
+    ] {
+        let load = Load {
+            dump: dump.clone(),
+            no_bootstrap,
+            writers: 1,
+            batch: 2,
+        };
+        sync_with(&database, &load, Some(rejects.clone()))
+            .await
+            .unwrap();
+        let said = std::fs::read_to_string(&rejects).unwrap();
+        assert!(
+            said.starts_with("Q1002\tits text holds the null character")
+                && said.lines().count() == 1,
+            "{way}: {said}"
+        );
+    }
+    let held = "SELECT entity_id FROM view.entity_source ORDER BY 1";
+    assert_eq!(
+        rows(&database, held).await,
+        ["LBQ1001", "LBQ1003", "LBQ1004"]
+    );
+    for file in [dump, xml, rejects] {
+        std::fs::remove_file(file).unwrap();
+    }
 }
 
 /// A fresh instance with a dump loaded.

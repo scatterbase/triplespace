@@ -6,7 +6,7 @@ use indexmap::IndexMap;
 use serde::de::Error as _;
 use serde::{Deserialize, Serialize};
 
-use crate::id::EntityId;
+use crate::id::{EntityId, IdForm};
 use crate::json::Wire;
 use crate::statement::Statement;
 use crate::value::DataType;
@@ -272,7 +272,12 @@ impl<'de> Deserialize<'de> for ParsedEntity {
             }
             w.claims = std::mem::take(&mut w.statements);
         }
-        if entity_type == EntityType::Property && w.datatype.is_none() {
+        // A property minted elsewhere has its data type from the graph that holds it
+        // (0002 §7): what a wiki alone says of one, `mhc:P31` among them, has none.
+        if entity_type == EntityType::Property
+            && w.datatype.is_none()
+            && w.id.shape() == IdForm::Local
+        {
             return Err(D::Error::custom("a property has a datatype"));
         }
         if entity_type != EntityType::Property && w.datatype.is_some() {
@@ -455,6 +460,7 @@ mod tests {
         let bad = [
             json!({"type": "item", "id": "Q1", "labels": {"en": {"language": "de", "value": "x"}}}),
             json!({"type": "property", "id": "P1"}),
+            json!({"type": "item", "id": "mhc:Q1", "datatype": "string"}),
             json!({"type": "item", "id": "Q1", "datatype": "string"}),
             json!({"type": "domain", "id": "domain:x.org", "sitelinks": {"enwiki": {"site": "enwiki", "title": "X"}}}),
             json!({"type": "item", "id": "Q1", "sitelinks": {"enwiki": {"site": "dewiki", "title": "X"}}}),
@@ -466,6 +472,14 @@ mod tests {
                 serde_json::from_value::<ParsedEntity>(b.clone()).is_err(),
                 "{b}"
             );
+        }
+        // What a wiki alone says of another's property has no data type (0002 §7).
+        for id in ["WDP31", "mhc:P31"] {
+            let partial = json!({"type": "property", "id": id});
+            let read: Entity = serde_json::from_value(partial).unwrap();
+            assert_eq!(read.datatype, None, "{id}");
+            let again = serde_json::to_value(&read).unwrap();
+            assert_eq!(serde_json::from_value::<Entity>(again).unwrap(), read);
         }
     }
 

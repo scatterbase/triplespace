@@ -24,7 +24,7 @@ use super::*;
 
 /// What is erased: a page, a file, a thread or a redirect by its page ID, or an entity.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum What {
+pub(super) enum What {
     Page(u64),
     Entity(String),
 }
@@ -61,7 +61,7 @@ struct Row {
     set: Option<u64>,
 }
 
-const ALL: [&str; 4] = ["content", "text", "comment", "attestation"];
+pub(super) const ALL: [&str; 4] = ["content", "text", "comment", "attestation"];
 const ALL_OF_AN_ENTITY: [&str; 3] = ["content", "comment", "attestation"];
 
 impl Row {
@@ -264,7 +264,7 @@ impl Row {
 impl What {
     /// Whether the chain refuses a reader with no account, which the lists must agree with
     /// (09 §9.2).
-    async fn refused(&self, db: &tokio_postgres::Client) -> bool {
+    pub(super) async fn refused(&self, db: &tokio_postgres::Client) -> bool {
         let at = scatter_actors::Timestamp(triplespace_api_action::edit::now_micros());
         let none = triplespace_accounts::identity::Auth::None;
         let who = triplespace_accounts::identity::resolve(db, TENANT, none)
@@ -284,7 +284,7 @@ impl What {
 }
 
 /// Blocks an account with its name hidden, or blocks it again without.
-async fn hide_name(alice: &mut Client, token: &str, name: &str, hide: bool) {
+pub(super) async fn hide_name(alice: &mut Client, token: &str, name: &str, hide: bool) {
     let r = alice
         .api_post(&format!(
             "action=block&user={name}&reblock=1&expiry=infinite{}&token={}",
@@ -316,7 +316,7 @@ async fn tenant_acl(database: &str, restrictions: Option<&Value>) {
     .expect("the ACL");
 }
 
-async fn a_page(alice: &mut Client, token: &str, title: &str) -> u64 {
+pub(super) async fn a_page(alice: &mut Client, token: &str, title: &str) -> u64 {
     for text in ["First.", "Second."] {
         save(alice, token, title, &format!("{title}: {text}")).await;
     }
@@ -324,7 +324,7 @@ async fn a_page(alice: &mut Client, token: &str, title: &str) -> u64 {
 }
 
 /// A thread on a target, and its talk page.
-async fn a_thread_on(alice: &mut Client, token: &str, target: Value) -> (u64, u64) {
+pub(super) async fn a_thread_on(alice: &mut Client, token: &str, target: Value) -> (u64, u64) {
     let r = alice
         .rest(
             "POST",
@@ -343,7 +343,7 @@ async fn a_thread_on(alice: &mut Client, token: &str, target: Value) -> (u64, u6
 }
 
 /// [`erasing`], on a server with no rate limits.
-async fn unhurried(name: &str) -> (String, App, Client, String, Client) {
+pub(super) async fn unhurried(name: &str) -> (String, App, Client, String, Client) {
     let (database, _, mut alice, token, mut anon) = erasing(name).await;
     let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
     let app = unlimited(&database, farm);
@@ -352,7 +352,7 @@ async fn unhurried(name: &str) -> (String, App, Client, String, Client) {
     (database, app, alice, token, anon)
 }
 
-async fn a_board_group(app: &App, alice: &mut Client, token: &str) {
+pub(super) async fn a_board_group(app: &App, alice: &mut Client, token: &str) {
     let r = alice
         .rest(
             "PUT",
@@ -632,7 +632,7 @@ async fn read_by(c: &mut Client, at: (u64, u64)) -> bool {
 }
 
 /// Sets a target's `read` to the group, or takes its ACL away.
-async fn board_only(alice: &mut Client, token: &str, target: &str, on: bool) {
+pub(super) async fn board_only(alice: &mut Client, token: &str, target: &str, on: bool) {
     let path = format!("/acl/{target}");
     let r = if on {
         let body = json!({"restrictions": {"read": {"group": "board"}}, "token": token});
@@ -1170,7 +1170,8 @@ async fn an_item_taken_down_answers_to_its_source_still() {
 #[tokio::test(flavor = "multi_thread")]
 #[allow(clippy::too_many_lines)]
 async fn an_older_erasure_is_hidden_by_what_the_log_still_tells() {
-    const MIGRATION: &str = "0107_gone";
+    // The second gives the table the column that it has now (0126 A85).
+    const MIGRATIONS: [&str; 2] = ["0107_gone", "0112_talk_untitled"];
     if admin_config().is_none() {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
         return;
@@ -1305,16 +1306,15 @@ async fn an_older_erasure_is_hidden_by_what_the_log_still_tells() {
         .unwrap();
     assert_eq!(untold, 2, "an erasure's event and a hiding's");
     for _ in 0..2 {
-        db.execute("DELETE FROM ops.migration WHERE name = $1", &[&MIGRATION])
-            .await
-            .unwrap();
+        let ran = "DELETE FROM ops.migration WHERE name = ANY($1)";
+        db.execute(ran, &[&MIGRATIONS.as_slice()]).await.unwrap();
         let mut client = direct(&database).await;
         let applied = triplespace_db::migrator()
             .apply(&mut client)
             .await
             .expect("the migration");
-        let ours = ("triplespace-db".to_string(), MIGRATION.to_string());
-        assert_eq!(applied.applied, [ours]);
+        let ours = MIGRATIONS.map(|m| ("triplespace-db".to_string(), m.to_string()));
+        assert_eq!(applied.applied, ours);
         common::alike(&written, &common::views(&database, TENANT).await);
     }
     check(&mut alice, &mut anon).await;

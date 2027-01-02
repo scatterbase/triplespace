@@ -12,11 +12,13 @@ use scatter_log::Lost;
 use scatter_log::header::CONFIG_PARTITION;
 use scatter_log_postgres::PgLog;
 use scatter_projection::PassedOver;
+use triplespace_db::migrate::Beside;
 use triplespace_db::rebuild::Mark;
 use triplespace_rdf::bundle::PartitionRow;
 
 use crate::common::{
-    NO_INSTANCE, ahead_of_clock, connect_to_log, instance_in, store, store_in_any_state,
+    NO_INSTANCE, ahead_of_clock, connect_to_log, instance_in, say_waiting, store,
+    store_in_any_state,
 };
 use crate::loss::{Accepted, Loss, meaning, passed_over};
 
@@ -166,13 +168,18 @@ pub struct Database {
 
 /// Applies every migration the database has not applied, in build order (0033 §4), and
 /// prints each; a database an older binary created gains the tables a newer one reads.
-/// Then creates any role the server lacks and gives every grant, so that a database
+/// Then creates any role the server lacks and gives every grant it lacks, so that a database
 /// restored from a dump onto another server is whole (0013 §4; 08 §6.7). Last, a keyed type
 /// registered since the instance was created gets its surrogate counter (0110 A8).
+///
+/// The server and the provisioner are stopped first. Where one runs on, this waits for what
+/// it has open a moment at a time, says so, and gives up after a minute rather than stop the
+/// server (0013 A142). With nothing to do it stops nobody.
 pub async fn migrate(args: Database) -> Result<()> {
     let mut client = connect_to_log(&args.database).await?;
+    let watch = connect_to_log(&args.database).await?;
     let applied = triplespace_db::migrator()
-        .apply(&mut client)
+        .apply_beside(&mut client, &mut Beside::new(&watch, &mut say_waiting))
         .await
         .context("migrate")?;
     for (c, name) in &applied.applied {
@@ -183,15 +190,28 @@ pub async fn migrate(args: Database) -> Result<()> {
         applied.applied.len(),
         applied.skipped.len()
     );
+    if !applied.applied.is_empty() {
+        // A note, so what fails here does not fail a migration that is done.
+        if let Ok(others @ 1..) = triplespace_db::migrate::others(&client, &watch).await {
+            println!(
+                "note: something else is connected ({others}), which may be a server or a \
+                 worker. One of an older release that runs on does again in its own way what \
+                 was put right here: stop it, and run `triplespace rebuild`"
+            );
+        }
+    }
     // 0013 §4: the roles are the server's, so a restored database may lack them.
     if let Some(grants) = &applied.grants {
         if !grants.created_roles.is_empty() {
             println!("created roles {}", grants.created_roles.join(", "));
         }
-        println!(
-            "grants given on the schemas and {} log partitions",
-            grants.partitions
-        );
+        if grants.policies {
+            println!("gave log.record the row-level security it lacked");
+        }
+        match grants.given.len() {
+            0 => println!("no grant was missing"),
+            n => println!("{n} grants put right"),
+        }
     }
     // A keyed type registered since the instance was created has no surrogate counter yet
     // (0110 A8).
@@ -208,6 +228,14 @@ pub async fn migrate(args: Database) -> Result<()> {
         let standing = crate::signer::Standing::of(&client).await?;
         if standing != crate::signer::Standing::Here {
             println!("note: {standing}");
+        }
+        // What erased tenants have left in `private` (0111 A8). The migrations are applied,
+        // so a failure here is said and is none of theirs: an update is rolled back where
+        // this command fails (`docs/guides/updating-automatically.md`).
+        match crate::lifecycle::forget_erased(&client).await {
+            Ok(0) => {}
+            Ok(gone) => println!("{}", crate::lifecycle::forgotten(gone)),
+            Err(e) => println!("note: {}", crate::lifecycle::left(&e)),
         }
     }
     if crate::logins::pending(&client).await? {

@@ -21,10 +21,10 @@ use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::sites::{Site, SiteRegistry};
 use scatter_wikibase_resolve::{Contribution, same_page};
 use serde_json::{Map, Value, json};
-use triplespace_projections::common::Partitions as _;
+use triplespace_projections::common::{MAX_KEY, Partitions as _};
 use triplespace_projections::link_hosts::{HostMode, LinkRules, RefusedBy, host_of, host_of_key};
 use triplespace_projections::own_pages::{Own, place_one, resolve};
-use triplespace_projections::sitelinks::{Holder, MAX_KEY, holders};
+use triplespace_projections::sitelinks::{Holder, holders};
 
 use super::write::{
     Subject, check_badges, existing, new_subject, save_with, subject_from_id_or_new,

@@ -28,14 +28,13 @@ use scatter_wikibase_fusion::inverse::{
     KIND, Projected, ROLE_INFERRED_FROM, ROLE_INFERRED_FROM_STATEMENT, ROLE_INVERSE_PROPERTY,
     Rules, declared_inverses, project,
 };
-use scatter_wikibase_ids::TriplespaceId as _;
 use scatter_wikibase_model::entity::{Entity, EntityType};
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::value::DataType;
 use scatter_wikibase_model::{Form, Statement};
 
 use crate::backend::PgCx;
-use crate::common::Partitions;
+use crate::common::{Partitions, indexable};
 use crate::entities::EntityProjection;
 
 /// The graph name a target's projected statements contribute under.
@@ -294,7 +293,8 @@ fn statement_json(target: &EntityId, statement: &Statement) -> String {
 
 /// Replaces the rows `source` is the source of on `tenant` with `projected`, and returns
 /// the targets whose rows were added, removed or changed. A row whose statement is
-/// unchanged is left as it is, so composing a source again queues nothing.
+/// unchanged is left as it is, so composing a source again queues nothing. A statement whose
+/// target the index cannot hold beside its ID projects nothing (03 §4.3): no entity has it.
 ///
 /// # Errors
 ///
@@ -306,11 +306,15 @@ pub async fn write(
     projected: &[Projected],
     source_version: i64,
 ) -> Result<Vec<String>, String> {
-    let targets: Vec<&str> = projected.iter().map(|p| p.target.as_str()).collect();
-    let ids: Vec<&str> = projected
+    fn id(p: &Projected) -> &str {
+        p.statement.id.as_ref().map_or("", |i| i.canonical_str())
+    }
+    let projected: Vec<&Projected> = projected
         .iter()
-        .map(|p| p.statement.id.as_ref().map_or("", |i| i.canonical_str()))
+        .filter(|p| indexable(&[p.target.as_str(), id(p)]))
         .collect();
+    let targets: Vec<&str> = projected.iter().map(|p| p.target.as_str()).collect();
+    let ids: Vec<&str> = projected.iter().map(|p| id(p)).collect();
     let source_statements: Vec<&str> = projected
         .iter()
         .map(|p| p.source_statement.canonical_str())
@@ -619,7 +623,8 @@ pub async fn in_use<C: PgClient>(client: &C, tenant: &str) -> Result<bool, Strin
 }
 
 /// The statements projected onto a keyed entity no graph holds (04 §3.3; 06 §7.2): what a
-/// reader adds to the empty entity it serves for a valid key.
+/// reader adds to the empty entity it serves for a valid key. A source's entity that
+/// nothing holds may have some too, and is of the type its source declares (05 §6.2).
 ///
 /// # Errors
 ///
@@ -629,8 +634,12 @@ pub async fn onto_absent_keyed<C: PgClient>(
     tenant: &str,
     target: &EntityId,
 ) -> Result<Option<Entity>, String> {
-    let entity_type = target.keyed_parts().map_or("domain", |(t, _)| t);
-    onto(client, tenant, target, entity_type).await
+    let rows = rows_onto(client, tenant, target).await?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let entity_type = crate::entity_sources::type_or_implied(client, tenant, target).await?;
+    holder(target, entity_type.name(), rows)
 }
 
 /// The key, in the entity projection's queue, of the work that is not an entity's
@@ -892,7 +901,8 @@ pub async fn reconcile(order: &EntityProjection, cx: &PgCx, tenant: &str) -> Res
         .await
         .map_err(|e| sql(&e))?;
     let rules = rules(cx, order, tenant, &role).await?;
-    let pairs = rules.pairs();
+    let mut pairs = rules.pairs();
+    pairs.retain(|(a, b)| indexable(&[a.as_str(), b.as_str()]));
     let properties: Vec<&str> = pairs.iter().map(|(a, _)| a.as_str()).collect();
     let others: Vec<&str> = pairs.iter().map(|(_, b)| b.as_str()).collect();
     // The rows replaced, the properties whose rows changed, and the entities whose

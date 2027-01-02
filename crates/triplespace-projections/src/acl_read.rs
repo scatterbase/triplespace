@@ -43,6 +43,7 @@ use scatter_actors::acl::SetMember;
 use scatter_actors::evaluate::Effective;
 use scatter_actors::{Acl, ReadKind, Target as AclTarget, Timestamp};
 use scatter_log_postgres::PgClient;
+use scatter_wikibase_model::entity::EntityType;
 use serde_json::Value;
 
 use crate::common::Partitions;
@@ -330,8 +331,9 @@ pub fn public() -> Effective {
 /// board is served at no address and named in no list, as the deleted page is not. It is
 /// the form a page's deletion takes for what the page is home to, beside the row's own
 /// `deleted`, and like it is the same for every viewer: the deletion group reads a
-/// deleted page where deleted pages are read, not in a list. True of every page that is
-/// not a thread, and only the `Thread` namespace (214) is looked up. A literal, so that a
+/// deleted page where deleted pages are read, not in a list. A home that has no row, its
+/// subject's title having gone with an erasure, says it in `view.gone` (0126 A85). True of
+/// every page that is not a thread, and only the `Thread` namespace (214) is looked up. A literal, so that a
 /// statement written as one can hold it: `concat!("… AND ", home_stands!("p"))`.
 #[macro_export]
 macro_rules! home_stands {
@@ -340,13 +342,17 @@ macro_rules! home_stands {
             "(",
             $alias,
             ".ns <> 214 OR NOT EXISTS (SELECT 1 FROM view.thread home_t ",
-            "JOIN view.page home_p ON home_p.tenant = home_t.tenant ",
+            "LEFT JOIN view.page home_p ON home_p.tenant = home_t.tenant ",
             "AND home_p.page_id = home_t.talk_page_id ",
+            "LEFT JOIN view.gone home_g ON home_p.page_id IS NULL ",
+            "AND home_g.tenant = home_t.tenant AND home_g.kind = 2 ",
+            "AND home_g.id = home_t.talk_page_id::text ",
             "WHERE home_t.tenant = ",
             $alias,
             ".tenant AND home_t.page_id = ",
             $alias,
-            ".page_id AND home_p.page_id <> home_t.page_id AND home_p.deleted))"
+            ".page_id AND home_t.talk_page_id <> home_t.page_id ",
+            "AND coalesce(home_p.deleted, home_g.deleted)))"
         )
     };
 }
@@ -611,9 +617,7 @@ impl Hidden {
         self.tenant
             || self.entities.contains(id)
             || held.graphs().any(|g| self.graphs.contains(g))
-            || held
-                .namespace(id)
-                .is_some_and(|ns| self.namespaces.contains(&ns))
+            || self.namespaces.contains(&held.namespace(id))
     }
 
     /// What leaves an entity out, as [`Self::page_kind`] says of a page.
@@ -628,9 +632,8 @@ impl Hidden {
             held.graphs()
                 .map(|g| (self.graphs.contains(g), r.graphs.contains(g))),
         );
-        if let Some(ns) = held.namespace(id) {
-            dimensions.push((self.namespaces.contains(&ns), r.namespaces.contains(&ns)));
-        }
+        let ns = held.namespace(id);
+        dimensions.push((self.namespaces.contains(&ns), r.namespaces.contains(&ns)));
         kind_of(&dimensions)
     }
 
@@ -653,8 +656,8 @@ impl Hidden {
         self.graphs.iter().cloned().collect()
     }
 
-    /// The hidden entity namespaces, for an `= ANY($n)` parameter over `view.entity.type`:
-    /// the types whose namespace is hidden.
+    /// The hidden entity namespaces, for the array parameter of [`row_of_type`] and
+    /// [`of_type`]: the types whose namespace is hidden.
     #[must_use]
     pub fn entity_types(&self) -> Vec<String> {
         ENTITY_NAMESPACES
@@ -677,39 +680,54 @@ pub const ENTITY_NAMESPACES: &[(&str, i32)] = &[
     ("remote", 314),
 ];
 
-/// The namespace of an entity type (`item`, `property`, …), where it has one.
+/// The namespace of an entity type (`item`, `property`, …), where it has one. A form or a
+/// sense, which a source's own entity may be (05 §6.2), is its lexeme's.
 #[must_use]
 pub fn type_namespace(entity_type: &str) -> Option<i32> {
+    let entity_type = match entity_type {
+        "form" | "sense" => "lexeme",
+        other => other,
+    };
     ENTITY_NAMESPACES
         .iter()
         .find(|(t, _)| *t == entity_type)
         .map(|(_, ns)| *ns)
 }
 
-/// The namespace of an entity nothing holds, by its ID: a keyed type's by its prefix, a
-/// property's by `P`, a lexeme's by `L`, an item's otherwise. An entity that is held
-/// answers with its type instead ([`Held::namespace`]), which a provider's or a source's
-/// declaration gave it and the ID's letters do not always spell (`lb:Q5` is an item of
-/// the source `lb`, not a keyed entity of a type `lb`).
+/// The namespace of an entity by its ID alone: a keyed type's by its prefix, a property's
+/// by `P`, a lexeme's by `L`, an item's otherwise. Every ID has one, so that no entity is
+/// outside every restriction for want of a type (09 §4.4). An entity that is held, or whose
+/// source is declared, answers with its type instead ([`Held::namespace`]), which the ID's
+/// letters do not always spell.
 ///
 /// The type letter is the one before the number, not the first the ID has: a foreign ID
 /// opens with its provider's code, which may itself hold a `Q`, a `P` or an `L`
 /// (`LBQ5` is Librarybase's item 5, not a lexeme), and a restricted Item namespace
-/// covers it (09 §4.4).
+/// covers it. A colon whose prefix is no keyed type's is an entity source's ID, `mhc:Q1`,
+/// and the letter is the one of the source's own ID after it (05 §6.2), whether or not
+/// anything declares the source.
 #[must_use]
-pub fn entity_namespace(id: &str) -> Option<i32> {
-    if let Some((kind, _)) = id.split_once(':') {
-        return type_namespace(kind);
-    }
+pub fn entity_namespace(id: &str) -> i32 {
+    let own = match id.split_once(':') {
+        Some((kind, _)) if EntityType::parse(kind).is_keyed() => {
+            return type_namespace(kind).unwrap_or(ITEM);
+        }
+        Some((_, upstream)) => upstream,
+        None => id,
+    };
     // A form or a sense (`L5-F1`) is its lexeme's.
-    let whole = id.split_once('-').map_or(id, |(entity, _)| entity);
+    let whole = own.split_once('-').map_or(own, |(entity, _)| entity);
     let letters = whole.trim_end_matches(|c: char| c.is_ascii_digit());
-    Some(match letters.chars().next_back() {
+    match letters.chars().next_back() {
         Some('P') => 122,
         Some('L') => 146,
-        _ => 120,
-    })
+        _ => ITEM,
+    }
 }
+
+/// The Item namespace, which an entity is in whose type has none of its own, as it is
+/// titled (`Item:`).
+const ITEM: i32 = 120;
 
 /// How an entity is held (09 §9.2; 0118 §3): its type, and every graph whose record
 /// contributes to the view that is served, which for a member of a cluster are every
@@ -748,8 +766,9 @@ impl Held {
     }
 
     /// How an entity is held, from `view.entity` and `view.entity_source`: its own graphs
-    /// and those of every other member of its cluster. Nothing for an ID no graph holds,
-    /// whose namespace is then read from the ID ([`entity_namespace`]).
+    /// and those of every other member of its cluster. For an ID no graph holds, no graph,
+    /// and the type its source declares where it is a source's; any other's namespace is
+    /// read from the ID ([`entity_namespace`]).
     ///
     /// # Errors
     ///
@@ -849,19 +868,38 @@ impl Held {
         self
     }
 
+    /// The type, where it is known: its row's, or what else is known of it ([`Former`]).
+    #[must_use]
+    pub fn entity_type(&self) -> Option<&str> {
+        self.entity_type.as_deref()
+    }
+
     /// The graphs.
     pub fn graphs(&self) -> impl Iterator<Item = &str> {
         self.graphs.iter().map(String::as_str)
     }
 
-    /// The entity's namespace: its type's, or for an ID nothing holds the one its ID
-    /// spells.
+    /// The entity's namespace: its type's, or the one its ID spells where its type is not
+    /// known or has no namespace of its own ([`entity_namespace`]).
     #[must_use]
-    pub fn namespace(&self, id: &str) -> Option<i32> {
-        match &self.entity_type {
-            Some(t) => type_namespace(t),
-            None => entity_namespace(id),
-        }
+    pub fn namespace(&self, id: &str) -> i32 {
+        self.entity_type
+            .as_deref()
+            .and_then(type_namespace)
+            .unwrap_or_else(|| entity_namespace(id))
+    }
+
+    /// Where the entity's talk page stands, and its title there (14 §1.3): the talk
+    /// namespace of [`Self::namespace`], so that the two are never of different types, and
+    /// the ID, or a keyed type's key, which is how its own page is titled
+    /// (`Domain talk:wikipedia.org`).
+    #[must_use]
+    pub fn talk<'a>(&self, id: &'a str) -> Option<(i32, &'a str)> {
+        let title = match id.split_once(':') {
+            Some((kind, key)) if EntityType::parse(kind).is_keyed() => key,
+            _ => id,
+        };
+        scatter_titles::talk_number(self.namespace(id)).map(|ns| (ns, title))
     }
 }
 
@@ -869,7 +907,7 @@ impl Held {
 /// graph the erasure took it from, a mirror or a source after a takedown (01 §5.4).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Former {
-    /// The type its `erase` record names.
+    /// The type its `erase` record names, or the one its source declares ([`former_type`]).
     pub entity_type: Option<String>,
     /// The graphs it was taken from.
     pub graphs: Vec<String>,
@@ -906,8 +944,7 @@ impl Former {
     }
 
     /// The entity's type, of which `stored` is what its row says: the type it was where
-    /// that is none the registry has. What is left of a source's item that was taken down
-    /// reads as of a type named like the source.
+    /// that is none that has a namespace.
     fn or_type(&self, stored: Option<String>) -> Option<String> {
         match stored {
             Some(t) if type_namespace(&t).is_some() => Some(t),
@@ -916,15 +953,20 @@ impl Former {
     }
 }
 
-/// The SQL of [`Former::entity_type`], a scalar, for the ID and tenant expressions.
+/// The SQL of [`Former::entity_type`], a scalar, for the ID and tenant expressions: what is
+/// known of an entity's type beside its row. The type its `erase` record names, or the one
+/// the tenant declares for a source's ID ([`crate::entity_sources::declared_type`]), which
+/// an entity erased before its record said a type has still, and one nothing holds.
 #[must_use]
 pub fn former_type(id: &str, tenant: &str) -> String {
     format!(
-        "SELECT g.entity_type FROM view.gone g
-         WHERE g.tenant IN ({tenant}, '') AND g.kind = {} AND g.id = {id}
-           AND g.entity_type IS NOT NULL
-         ORDER BY g.tenant DESC LIMIT 1",
-        crate::common::target_kind::ENTITY
+        "SELECT coalesce((SELECT g.entity_type FROM view.gone g
+                          WHERE g.tenant IN ({tenant}, '') AND g.kind = {} AND g.id = {id}
+                            AND g.entity_type IS NOT NULL
+                          ORDER BY g.tenant DESC LIMIT 1),
+                         ({}))",
+        crate::common::target_kind::ENTITY,
+        crate::entity_sources::declared_type(id, tenant)
     )
 }
 
@@ -961,29 +1003,75 @@ pub fn held_in(id: &str, tenant: &str, graphs: &str) -> String {
 }
 
 /// The SQL that is true of an entity, by an ID expression on a tenant expression, that is
-/// of one of the types of the array parameter `types` ([`Hidden::entity_types`]): by its
-/// row, by what it was ([`Former`]), and for an ID nothing holds by its letters, as
-/// [`Held::namespace`] has it.
+/// in the namespace of one of the types of the array parameter `types`
+/// ([`Hidden::entity_types`]), whatever of it is left: by its row, by what else is known of
+/// its type ([`former_type`]) and by its ID, as [`Held::namespace`] has it.
 #[must_use]
 pub fn of_type(id: &str, tenant: &str, types: &str) -> String {
+    let row = format!(
+        "(SELECT {} FROM view.entity x WHERE x.tenant IN ({tenant}, '') AND x.id = {id}
+          ORDER BY x.tenant DESC LIMIT 1)",
+        with_namespace("x.type")
+    );
+    format!("({} = ANY({types}))", placed_type(&row, id, tenant))
+}
+
+/// [`of_type`] for a list of rows of `view.entity` under `alias`, which has each row's type
+/// at hand. The tenant is `$1`, and nothing is asked where `types` is empty.
+#[must_use]
+pub fn row_of_type(alias: &str, types: &str) -> String {
     format!(
-        "(EXISTS (SELECT 1 FROM view.entity x WHERE x.tenant IN ({tenant}, '')
-                  AND x.id = {id} AND x.type = ANY({types}))
-          OR ({former}) = ANY({types})
-          OR (({former}) IS NULL AND {spelled} = ANY({types})
-              AND NOT EXISTS (SELECT 1 FROM view.entity x
-                              WHERE x.tenant IN ({tenant}, '') AND x.id = {id})))",
-        former = former_type(id, tenant),
-        spelled = spelled_type(id)
+        "(cardinality({types}::text[]) > 0 AND {} = ANY({types}))",
+        placed_type(
+            &with_namespace(&format!("{alias}.type")),
+            &format!("{alias}.id"),
+            "$1"
+        )
+    )
+}
+
+/// The SQL of the type whose namespace an entity is in, never null: `row`, the type of its
+/// row where that has a namespace, or else what [`former_type`] has of it, or what its ID
+/// spells.
+fn placed_type(row: &str, id: &str, tenant: &str) -> String {
+    format!(
+        "coalesce({row},
+                  (SELECT {} FROM (SELECT ({})) AS former_t(v)),
+                  {})",
+        with_namespace("former_t.v"),
+        former_type(id, tenant),
+        spelled_type(id)
+    )
+}
+
+/// The SQL of a type expression as the type whose namespace it is in, null for a type with
+/// none ([`type_namespace`]).
+fn with_namespace(entity_type: &str) -> String {
+    let types: Vec<String> = ENTITY_NAMESPACES
+        .iter()
+        .map(|(t, _)| format!("'{t}'"))
+        .collect();
+    format!(
+        "CASE WHEN {entity_type} IN ({}) THEN {entity_type}
+              WHEN {entity_type} IN ('form', 'sense') THEN 'lexeme' END",
+        types.join(", ")
     )
 }
 
 /// The SQL of [`entity_namespace`], as the entity type whose namespace it is.
 fn spelled_type(id: &str) -> String {
+    let keyed: Vec<String> = ENTITY_NAMESPACES
+        .iter()
+        .filter(|(t, _)| EntityType::parse(t).is_keyed())
+        .map(|(t, _)| format!("'{t}'"))
+        .collect();
     format!(
-        "CASE WHEN {id} LIKE '%:%' THEN split_part({id}, ':', 1)
-              ELSE CASE substring(split_part({id}, '-', 1) FROM '([^0-9])[0-9]*$')
-                     WHEN 'P' THEN 'property' WHEN 'L' THEN 'lexeme' ELSE 'item' END END"
+        "CASE WHEN split_part({id}, ':', 1) IN ({}) AND {id} LIKE '%:%'
+              THEN split_part({id}, ':', 1)
+              ELSE CASE substring(split_part(substr({id}, strpos({id}, ':') + 1), '-', 1)
+                                  FROM '([^0-9])[0-9]*$')
+                     WHEN 'P' THEN 'property' WHEN 'L' THEN 'lexeme' ELSE 'item' END END",
+        keyed.join(", ")
     )
 }
 
@@ -1119,19 +1207,26 @@ async fn index<C: Partitions>(
             }
         }
     }
+    for p in talk_pages(client, tenant, &talk_of).await? {
+        note(&mut pages, p, ReadKind::Confidential);
+    }
     // A page that is gone is hidden by what hides the pages it was under, whose talk page
     // it was or whose page it was ([`gone_chain`]).
     let refusing: Vec<i64> = ids_of(pages.keys());
     for (page, stood) in gone::under(client, tenant, &refusing, &ids_of(&talk_of), &actors).await? {
-        let by_user = if stood.is_thread() {
-            ReadKind::Moderation
-        } else {
-            ReadKind::Confidential
-        };
         // A talk page that is gone encloses its subpages still, with its subject's
         // restriction too, as one that stands does ([`talk_pages`]). What else hides it
         // hides them without it.
         let by_subject = !stood.subjects.is_disjoint(&talk_of);
+        let by_user = actors
+            .iter()
+            .any(|a| stood.actors.contains(a))
+            .then_some(stood.is_thread());
+        // A user's page that is gone may be home to threads still, and goes with those that
+        // stand ([`users_pages`]): what was begun there is removed, as on theirs.
+        if by_user == Some(false) {
+            user_pages.insert(page);
+        }
         if by_subject {
             note(&mut pages, page, ReadKind::Confidential);
         }
@@ -1141,18 +1236,10 @@ async fn index<C: Partitions>(
             .chain(&stood.home)
             .filter_map(|p| pages.get(p).copied())
             .chain(by_subject.then_some(ReadKind::Confidential))
-            .chain(
-                actors
-                    .iter()
-                    .any(|a| stood.actors.contains(a))
-                    .then_some(by_user),
-            );
+            .chain((by_user == Some(true)).then_some(ReadKind::Moderation));
         for kind in kinds.collect::<Vec<_>>() {
             note(&mut gone, page, kind);
         }
-    }
-    for p in talk_pages(client, tenant, &talk_of).await? {
-        note(&mut pages, p, ReadKind::Confidential);
     }
     users_pages(client, tenant, &actors, &mut user_pages).await?;
     let everything = kind_of(&[
@@ -1254,7 +1341,7 @@ async fn index<C: Partitions>(
 /// from the same ACLs and set members under the one epoch. And it **redacts**: the groups
 /// whose restrictions the viewer passes are what a feed row's hidden parts are tested
 /// against ([`crate::feed`]), and [`Self::hidden_names`] the names it may not see.
-// implements 0118 §3 (A19)
+// implements 0118 §3 (A38)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Viewer {
     /// The tenant read.
@@ -1548,7 +1635,8 @@ async fn talk_pages<C: PgClient>(
 /// (migration 0020): `Root/` up to the character after `/`, one index scan per root,
 /// rather than a prefix test against every page. A root that is gone has no title, and
 /// encloses the pages that were its subpages then ([`Stood::encloses`]), each until it is
-/// moved ([`gone::moved_since`]).
+/// moved ([`gone::moved_since`]); a talk page of which it is not known where it stood, each
+/// subpage of its namespaces ([`gone::unplaced`]).
 pub(crate) async fn subpages<C: PgClient>(
     client: &C,
     tenant: &str,
@@ -1572,8 +1660,15 @@ pub(crate) async fn subpages<C: PgClient>(
                  SELECT g.id::bigint, p.page_id FROM view.gone g
                  JOIN view.page p ON p.tenant = g.tenant AND p.page_id = ANY(g.encloses)
                  WHERE g.tenant = $1 AND g.kind = $5 AND g.id = ANY($2::bigint[]::text[])
-                   AND NOT {}",
-                gone::moved_since("p.page_id")
+                   AND NOT {}
+                 UNION
+                 SELECT g.id::bigint, p.page_id FROM view.gone g
+                 JOIN view.page p ON p.tenant = g.tenant AND {}
+                 WHERE g.tenant = $1 AND g.kind = $5 AND g.id = ANY($2::bigint[]::text[])
+                   AND {}",
+                gone::moved_since("p.page_id"),
+                gone::under_unplaced("p", "g"),
+                gone::unplaced("g")
             ),
             &[
                 &tenant,
@@ -1726,7 +1821,7 @@ fn subpage_namespaces() -> Vec<i32> {
 /// Whether `/` makes subpages in `ns`: a registry namespace that has them, or a tenant's
 /// own subject namespace, which always does (10 §1.3 rule 4), so that no read of the
 /// tenant's names is needed on this path.
-fn has_subpages(ns: i32) -> bool {
+pub(crate) fn has_subpages(ns: i32) -> bool {
     match scatter_titles::Namespaces::embedded().get(ns) {
         Some(n) => n.subpages,
         None => scatter_titles::is_tenant_number(ns) && ns % 2 == 0,
@@ -1734,7 +1829,7 @@ fn has_subpages(ns: i32) -> bool {
 }
 
 /// The titles of a subpage's ancestors, nearest first: `A/B/C` → `A/B`, `A`.
-fn ancestor_titles(title: &str) -> Vec<String> {
+pub(crate) fn ancestor_titles(title: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut t = title;
     while let Some((head, _)) = t.rsplit_once('/') {
@@ -1923,7 +2018,8 @@ async fn enclosing<C: Partitions>(
     title: &str,
     leg: Leg,
 ) -> Result<Vec<Acl>, String> {
-    let parents = ancestors(client, tenant, page, ns, title).await?;
+    let mut parents = ancestors(client, tenant, page, ns, title).await?;
+    parents.extend(gone::unplaced_over(client, tenant, ns, title).await?);
     let mut members: Vec<u64> = page.into_iter().collect();
     members.extend(&parents);
     let sets = sets_of(client, tenant, &members).await?;
@@ -1938,15 +2034,23 @@ async fn enclosing<C: Partitions>(
             _ => Some(a),
         })
         .collect();
-    for (talk, subject) in subjects {
-        for acl in current(client, tenant, &[AclTarget::Page(subject)]).await? {
-            let taken = as_talk(acl);
-            chain.extend(if Some(talk) == page {
-                taken
-            } else {
-                taken.and_then(as_enclosing)
-            });
-        }
+    // Asked for all at once: there may be many talk pages of unknown place.
+    let of: BTreeSet<u64> = subjects.iter().map(|(_, subject)| *subject).collect();
+    let of: Vec<AclTarget> = of.into_iter().map(AclTarget::Page).collect();
+    for taken in current(client, tenant, &of)
+        .await?
+        .into_iter()
+        .filter_map(as_talk)
+    {
+        // What bears on the page itself is more than what does as on one above it.
+        let own = subjects.iter().any(|(talk, subject)| {
+            Some(*talk) == page && AclTarget::Page(*subject) == taken.target
+        });
+        chain.extend(if own {
+            Some(taken)
+        } else {
+            as_enclosing(taken)
+        });
     }
     chain.extend(users_acls(client, tenant, ns, title, leg).await?);
     Ok(chain)
@@ -2071,7 +2175,8 @@ async fn gone_chain<C: Partitions>(
     members.extend(stood.home.iter().chain(&stood.pages));
     let sets = sets_of(client, tenant, &members).await?;
     let named = subjects_of(client, tenant, &[page]).await?;
-    let subjects: BTreeSet<u64> = named.into_iter().map(|(_, s)| s).collect();
+    let mut subjects = stood.subjects.clone();
+    subjects.extend(named.into_iter().map(|(_, s)| s));
     let actors = stood
         .actors
         .iter()
@@ -2198,9 +2303,7 @@ pub async fn entity_chain<C: Partitions>(
     held: &Held,
 ) -> Result<Vec<Acl>, String> {
     let mut targets = vec![AclTarget::Entity(id.to_string())];
-    if let Some(ns) = held.namespace(id) {
-        targets.push(AclTarget::Namespace(i64::from(ns)));
-    }
+    targets.push(AclTarget::Namespace(i64::from(held.namespace(id))));
     targets.extend(held.graphs().map(|g| AclTarget::Graph(g.to_string())));
     targets.extend(
         entity_sets_of(client, tenant, id)
@@ -2436,12 +2539,8 @@ pub async fn entity_scope<C: Partitions>(
     id: &str,
 ) -> Result<Vec<AclTarget>, String> {
     // The namespace of the entity's type as it is held, as its chain reads it.
-    let mut out: Vec<AclTarget> = Held::read(client, tenant, id)
-        .await?
-        .namespace(id)
-        .map(|ns| AclTarget::Namespace(i64::from(ns)))
-        .into_iter()
-        .collect();
+    let held = Held::read(client, tenant, id).await?;
+    let mut out = vec![AclTarget::Namespace(i64::from(held.namespace(id)))];
     out.extend(
         entity_sets_of(client, tenant, id)
             .await?
@@ -2798,10 +2897,19 @@ mod tests {
             ("PQQ1", 120),
             ("QPL2", 146),
             ("domain:example.org", 210),
+            ("remote:github.com:x", 314),
+            // An entity source's ID, by the source's own ID after its name (05 §6.2).
+            ("lb:Q5", 120),
+            ("lb:P3", 122),
+            ("my-wiki:L7-F1", 146),
+            // A source may be named as a type is, which is not what its entities are.
+            ("property:Q5", 120),
+            // Nothing declares this one and its letters say nothing: an item, as its title
+            // says, so that a restriction on Item is not escaped.
+            ("nonesuch:x", 120),
         ] {
-            assert_eq!(entity_namespace(id), Some(ns), "{id}");
+            assert_eq!(entity_namespace(id), ns, "{id}");
         }
-        assert_eq!(entity_namespace("nonesuch:x"), None);
         // The number `home_stands!` spells is the Thread namespace's.
         assert!(HOME_STANDS.contains(&format!(".ns <> {NS_THREAD_I64} ")));
         let mut h = Hidden::default();
@@ -2822,13 +2930,25 @@ mod tests {
             entity_type: Some("item".into()),
             graphs: BTreeSet::from(["local".to_string(), "source/lb".to_string()]),
         };
-        // A source's item: by its letters it is of no namespace at all.
-        assert_eq!(entity_namespace("lb:Q5"), None);
-        assert_eq!(held.namespace("lb:Q5"), Some(120));
+        // A source that declares its `P` to be an item: its type decides, not its letters.
+        assert_eq!(held.namespace("lb:P5"), 120);
+        assert_eq!(Held::default().namespace("lb:P5"), 122);
+        // A type with no namespace of its own, or that no one knows, is read from the ID.
+        for unplaced in ["lb", "mediainfo"] {
+            let held = Held {
+                entity_type: Some(unplaced.into()),
+                graphs: BTreeSet::new(),
+            };
+            assert_eq!(held.namespace("lb:Q5"), 120, "{unplaced}");
+            assert_eq!(held.namespace("WDL5-F1"), 146, "{unplaced}");
+        }
+        // A lexeme's part is where its lexeme is, whatever letter the source gives lexemes.
+        assert_eq!(type_namespace("form"), type_namespace("lexeme"));
         let mut h = Hidden::default();
         h.namespaces.insert(120);
-        assert!(h.entity("lb:Q5", &held));
-        assert!(!h.entity("lb:Q5", &Held::default()));
+        assert!(h.entity("lb:P5", &held));
+        assert!(h.entity("lb:Q5", &Held::default()));
+        assert!(!h.entity("lb:P5", &Held::default()));
         // A restriction on either graph hides it, where the first alone had been read.
         let mut h = Hidden::default();
         h.graphs.insert("source/lb".into());

@@ -10,7 +10,7 @@ use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::cbor::Value;
 use scatter_log::header::Header;
 use scatter_log::record::Record;
-use scatter_log::store::{Appended, Draft};
+use scatter_log::store::{Appended, Draft, check_appendable};
 use scatter_projection::memory::WorkQueue;
 use scatter_projection::{Backend, ProjectionError, QueueLag, Queued, Work};
 use scatter_providers::Registry;
@@ -569,6 +569,7 @@ impl IngestStore for MemoryIngest {
             .get(&partition)
             .cloned()
             .ok_or_else(|| store(format!("no partition {partition:#x}")))?;
+        check_appendable(&draft.payload_type, draft.key.as_deref(), &draft.body)?;
         let offset = p.records.len() as u64;
         let record = draft.dated(at).seal(partition, offset);
         let leaf = record.leaf();

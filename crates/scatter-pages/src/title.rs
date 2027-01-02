@@ -31,7 +31,8 @@ impl std::fmt::Display for TitleError {
     }
 }
 
-/// Checks a title within its namespace.
+/// Checks a title within its namespace. U+FFFD, which stands for a character that could not be
+/// kept (18 §1.9), is in no title, as in MediaWiki.
 pub fn check_title(_ns: i32, title: &str) -> Result<(), TitleError> {
     if title.is_empty() {
         return Err(TitleError::Empty);
@@ -39,10 +40,13 @@ pub fn check_title(_ns: i32, title: &str) -> Result<(), TitleError> {
     if title.len() > MAX_TITLE_BYTES {
         return Err(TitleError::TooLong);
     }
-    if let Some(c) = title
-        .chars()
-        .find(|&c| matches!(c, '#' | '<' | '>' | '[' | ']' | '|' | '{' | '}') || c.is_control())
-    {
+    let illegal = |c: &char| {
+        matches!(
+            c,
+            '#' | '<' | '>' | '[' | ']' | '|' | '{' | '}' | '\u{FFFD}'
+        ) || c.is_control()
+    };
+    if let Some(c) = title.chars().find(illegal) {
         return Err(TitleError::IllegalCharacter(c));
     }
     let b = title.as_bytes();
@@ -73,6 +77,10 @@ mod tests {
         assert_eq!(
             check_title(4, "a#b"),
             Err(TitleError::IllegalCharacter('#'))
+        );
+        assert_eq!(
+            check_title(4, "a\u{FFFD}b"),
+            Err(TitleError::IllegalCharacter('\u{FFFD}'))
         );
         assert_eq!(
             check_title(4, "a%20b"),

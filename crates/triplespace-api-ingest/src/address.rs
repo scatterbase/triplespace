@@ -101,18 +101,19 @@ pub struct Use {
 struct Recorded {
     last: Use,
     host: Host,
-    /// Whether the tenant's last record says that it is erased.
-    erased: bool,
+    /// When the tenant was erased, where its last record says that it is: microseconds since
+    /// the epoch.
+    erased: Option<u64>,
     /// The offset of the deletion request that an erased tenant's last record names, which
     /// its `tenant/erase` record has for its target.
     deletion: Option<u64>,
 }
 
 /// The uses the `tenant:` records of the instance `config` tell of, oldest first: `records`
-/// is each record's slug and content, in the order of the log.
-fn recorded(records: impl IntoIterator<Item = (String, serde_json::Value)>) -> Vec<Recorded> {
+/// is each record's slug, its content and when it was appended, in the order of the log.
+fn recorded(records: impl IntoIterator<Item = (String, serde_json::Value, u64)>) -> Vec<Recorded> {
     let mut uses: Vec<Recorded> = Vec::new();
-    for (slug, config) in records {
+    for (slug, config, at) in records {
         let Some(t) = TenantEntry::from_config(slug, &config) else {
             continue;
         };
@@ -137,14 +138,12 @@ fn recorded(records: impl IntoIterator<Item = (String, serde_json::Value)>) -> V
                     erased: None,
                 },
                 host,
-                erased: false,
+                erased: None,
                 deletion: None,
             });
         }
-        let erased = t.status == "erased";
-        let deletion = erased
-            .then(|| config.get("request").and_then(serde_json::Value::as_u64))
-            .flatten();
+        let erased = (t.status == "erased").then_some(at);
+        let deletion = erased.and(config.get("request").and_then(serde_json::Value::as_u64));
         for u in uses.iter_mut().filter(|u| u.last.issuer == t.issuer) {
             u.erased = erased;
             u.deletion = deletion;
@@ -168,7 +167,7 @@ async fn uses<C: GenericClient>(client: &C) -> Result<Vec<Recorded>, String> {
             .as_deref()
             .and_then(|k| k.strip_prefix("tenant:"));
         if let (Some(slug), Some(content)) = (slug, json_of(record)?) {
-            records.push((slug.to_owned(), content));
+            records.push((slug.to_owned(), content, record.header().appended_at));
         }
     }
     Ok(recorded(records))
@@ -187,7 +186,23 @@ pub async fn holder<C: GenericClient>(client: &C, slug: &str) -> Result<Option<U
         .into_iter()
         .rev()
         .find(|u| u.last.slug == slug);
-    Ok(latest.filter(|u| !u.erased).map(|u| u.last))
+    Ok(latest.filter(|u| u.erased.is_none()).map(|u| u.last))
+}
+
+/// The uses of the tenants that were erased at `since` or later, in microseconds since the
+/// epoch, one for each host a tenant had; which record ended each is not looked up. No tenant
+/// that lives has one of their issuer codes (08 §1.2), and another may have one of their slugs.
+///
+/// # Errors
+///
+/// The database's, or an undecodable record.
+pub async fn erased<C: GenericClient>(client: &C, since: u64) -> Result<Vec<Use>, String> {
+    Ok(uses(client)
+        .await?
+        .into_iter()
+        .filter(|u| u.erased.is_some_and(|at| at >= since))
+        .map(|u| u.last)
+        .collect())
 }
 
 /// What an address a new tenant asks for was used by before: the latest tenant with the
@@ -443,6 +458,11 @@ async fn ended<C: GenericClient>(client: &C, found: &Recorded) -> Result<Use, St
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// [`super::recorded`] of records that were all appended at one time.
+    fn recorded(records: impl IntoIterator<Item = (String, serde_json::Value)>) -> Vec<Recorded> {
+        super::recorded(records.into_iter().map(|(slug, config)| (slug, config, 1)))
+    }
 
     fn record(slug: &str, base: &str, issuer: &str) -> (String, serde_json::Value) {
         (slug.into(), json!({"base": base, "issuer": issuer}))

@@ -24,7 +24,9 @@ use crate::cbor::{self, Value};
 use crate::durable;
 use crate::hash::Hash;
 use crate::record::Record;
-use crate::store::{Appended, Draft, Head, LogStore, Slot, StoreError, check_restorable};
+use crate::store::{
+    Appended, Draft, Head, LogStore, Slot, StoreError, check_appendable, check_restorable,
+};
 use crate::tree::{Frontier, Segments};
 
 /// The file format version written to `partition.cbor`.
@@ -451,6 +453,7 @@ impl LogStore for SegmentStore {
         let newest = self.partitions.values().map(|p| p.newest).max();
         let at = draft.appended_at.max(newest.unwrap_or(0));
         let p = self.partition_mut(partition)?;
+        check_appendable(&draft.payload_type, draft.key.as_deref(), &draft.body)?;
         let offset = p.frontier.size();
         let record = draft.dated(at).seal(partition, offset);
         let leaf = record.leaf();

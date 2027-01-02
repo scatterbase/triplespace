@@ -407,7 +407,7 @@ CREATE ROLE ts_provision_login LOGIN PASSWORD '…' IN ROLE ts_provision;
 ```
 
 Then run it with the instance key, the auth base, and the accounts service's login, which it
-uses to bind a new owner to a login:
+uses to bind a new owner to a login and to delete the private data of a wiki it erases:
 
 ```sh
 cat > provision.env <<'END'
@@ -419,6 +419,10 @@ END
 chmod 600 provision.env
 TRIPLESPACE_ENV_FILE=provision.env triplespace provision
 ```
+
+Without the accounts service's login three things wait, and the provisioner says so each time it
+looks: erasing a wiki, a new wiki on a slug that another had, and a request whose owner signs in
+with a login they already have. Everything else goes on.
 
 It waits for requests and carries out each one as soon as it is filed. `triplespace provision
 --once` carries out whatever is pending and exits, for a deployment that would rather run it
@@ -486,8 +490,10 @@ wikis, with the button on the wiki's row:
   `meta=siteinfo`. **Unfreeze** undoes it.
 - **Delete** freezes the wiki and erases it after a grace period, 90 days unless the instance
   says otherwise. The row shows the date. **Cancel deletion** makes the wiki active again any
-  time before then. Once erased, its data is gone from the database; remove its DNS record and
-  proxy entry yourself. Its slug and host stay used (below). To change the grace period:
+  time before then. Once erased, its data is gone from the database. A request that was still under
+  way then may write a little more: what it writes of an account is deleted at the provisioner's
+  next look, and the rest, such as a queued job, when the address is used again. Remove its DNS
+  record and proxy entry yourself. Its slug and host stay used (below). To change the grace period:
 
   ```sh
   triplespace settings set --instance tenants.delete_grace_days 30

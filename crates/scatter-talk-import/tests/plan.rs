@@ -137,6 +137,9 @@ fn subjects_lose_markup_and_forbidden_characters() {
     );
     let plans = run("== {{subst:void}} ==\nQ [[User:A|A]] 12:00, 5 June 2025 (UTC)");
     assert_eq!(plans[0].subject, "Untitled section");
+    // U+FFFD is in no title.
+    let plans = run("== So\u{fffd}up ==\nQ [[User:A|A]] 12:00, 5 June 2025 (UTC)");
+    assert_eq!(plans[0].subject, "Soup");
     assert_eq!(
         section_hash("h-A-20250605120000"),
         section_hash("h-A-20250605120000")

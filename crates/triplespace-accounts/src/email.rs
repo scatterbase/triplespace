@@ -535,6 +535,10 @@ pub async fn add<C: GenericClient>(
     max_addresses: i64,
 ) -> Result<(Address, Added), EmailError> {
     let (address, key) = parse(text)?;
+    // It stands for a character that could not be kept (18 §1.9): nobody gave that address.
+    if address.contains(char::REPLACEMENT_CHARACTER) {
+        return Err(EmailError::Invalid);
+    }
     let existing = client
         .query_opt(
             &format!(
@@ -887,6 +891,7 @@ mod tests {
             ".alice@example.org",
             "a..b@example.org",
             "\"quoted\"@example.org",
+            "a\u{1}b@example.org",
         ] {
             assert_eq!(parse(bad), Err(EmailError::Invalid), "{bad:?}");
         }

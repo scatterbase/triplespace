@@ -526,6 +526,17 @@ fn shape_problems() {
             entity_type: "item".into()
         })
     );
+    // The type of a source's entity is what its tenant declares (05 §6.2), which is not known
+    // here: neither its letters nor its source's name contradicts an entity that says it.
+    for source in ["mhc:Q1", "mhc:P1"] {
+        let held = op(json!({"op": "add", "id": source,
+                             "entity": item_entity(source, &json!({}))}));
+        let p = problems(&held, "local", None);
+        assert!(
+            !p.iter().any(|p| matches!(p, Problem::TypeMismatch { .. })),
+            "{source}: {p:?}"
+        );
+    }
     let unminted =
         op(json!({"op": "create", "ref": "$w1", "entity": item_entity("Q1", &json!({}))}));
     assert!(problems(&unminted, "local", None).contains(&Problem::WireShape));

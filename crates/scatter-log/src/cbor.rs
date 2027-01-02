@@ -205,6 +205,35 @@ impl Value {
         }
     }
 
+    /// The same value with U+FFFD for each U+0000 in its text, a map's keys included, and
+    /// in their canonical order again: how a log's text is read by everything that serves it
+    /// (01 §3.5). Of two keys that become one, the first is kept.
+    #[must_use]
+    pub fn without_null(self) -> Self {
+        match self {
+            Self::Text(t) if t.contains(NULL) => Self::Text(t.replace(NULL, "\u{fffd}")),
+            Self::Array(a) => Self::Array(a.into_iter().map(Self::without_null).collect()),
+            Self::Map(pairs) => {
+                let rekeyed = pairs
+                    .iter()
+                    .any(|(k, _)| k.as_text().is_some_and(|k| k.contains(NULL)));
+                let pairs: Vec<(Self, Self)> = pairs
+                    .into_iter()
+                    .map(|(k, v)| (k.without_null(), v.without_null()))
+                    .collect();
+                if !rekeyed {
+                    return Self::Map(pairs);
+                }
+                let Self::Map(mut pairs) = Self::map(pairs) else {
+                    unreachable!("a map is a map")
+                };
+                pairs.dedup_by(|(later, _), (first, _)| later == first);
+                Self::Map(pairs)
+            }
+            other => other,
+        }
+    }
+
     /// To JSON, structurally; fails on what JSON cannot carry.
     pub fn to_json(&self) -> Result<serde_json::Value, CborError> {
         Ok(match self {
@@ -279,6 +308,51 @@ impl fmt::Display for Value {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------
+// The null character
+// ---------------------------------------------------------------------------------------
+
+/// U+0000, which no new record's text holds (01 §3.5).
+pub const NULL: char = '\0';
+
+/// Whether a text string in canonical bytes, a map's key included, holds U+0000 (01 §3.5).
+/// Every append asks, so nothing is decoded: the heads are stepped through, and only the
+/// bytes of text are looked at. Bytes that are not canonical answer as far as they read.
+#[must_use]
+pub fn holds_null(bytes: &[u8]) -> bool {
+    let mut rest = bytes;
+    while let Some((&first, after)) = rest.split_first() {
+        // The head's argument: in the first byte, or in the 1, 2, 4 or 8 bytes after it.
+        let (arg, width) = match first & 0x1f {
+            small @ 0..=23 => (u64::from(small), 0),
+            n @ 24..=27 => {
+                let width = 1usize << (n - 24);
+                let Some(arg) = after.get(..width) else {
+                    return false;
+                };
+                let arg = arg.iter().fold(0, |n, b| n << 8 | u64::from(*b));
+                (arg, width)
+            }
+            _ => return false,
+        };
+        rest = &after[width..];
+        let major = first >> 5;
+        if major == 2 || major == 3 {
+            let Some((string, next)) = usize::try_from(arg)
+                .ok()
+                .and_then(|n| rest.split_at_checked(n))
+            else {
+                return false;
+            };
+            if major == 3 && string.contains(&0) {
+                return true;
+            }
+            rest = next;
+        }
+    }
+    false
 }
 
 // ---------------------------------------------------------------------------------------
@@ -617,6 +691,22 @@ mod tests {
             "labels": {"en": {"language": "en", "value": "é\u{0}"}}, "": {}
         });
         assert_eq!(Value::from_json_owned(j.clone()), Value::from_json(&j));
+    }
+
+    #[test]
+    fn a_null_character_is_read_as_the_replacement_character() {
+        let j = serde_json::json!({
+            "b": 1, "a\0": {"\0": ["x\0\0y", "\u{1}", 0]}, "a\u{fffd}": "second"
+        });
+        let read = Value::from_json(&j).without_null();
+        // One key of the two that are the same now, the first in the order of the bytes.
+        assert_eq!(
+            read,
+            Value::from_json(&serde_json::json!({
+                "b": 1, "a\u{fffd}": {"\u{fffd}": ["x\u{fffd}\u{fffd}y", "\u{1}", 0]}
+            }))
+        );
+        assert_eq!(decode(&encode(&read).unwrap()).unwrap(), read);
     }
 
     #[test]

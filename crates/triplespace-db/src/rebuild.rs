@@ -32,10 +32,11 @@
 //! other takes it over, since what a restore that stopped has left is half an instance,
 //! which no rebuild completes.
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use tokio_postgres::error::SqlState;
-use tokio_postgres::{Client, GenericClient, SimpleQueryMessage};
+use tokio_postgres::{Client, GenericClient, Row, SimpleQueryMessage};
 
 /// The advisory lock every unit of work shares and a rebuild takes alone: `rebuilds` as a
 /// number. It is held to the end of the transaction that took it.
@@ -217,10 +218,12 @@ pub(crate) fn begin_or_raise() -> String {
     )
 }
 
-/// How long a rebuild waits for the units of work that are open before it.
+/// How long something that needs a lock waits for what others have open: a rebuild for the
+/// units of work that are open before it, and a migration for its tables ([`crate::migrate`]).
 #[derive(Debug, Clone, Copy)]
 pub struct Patience {
-    /// After this, and each time it has passed again, it says what it waits for.
+    /// After this, and each time it has passed again, it leaves the lock's queue, and a
+    /// rebuild says what it waits for.
     pub each: Duration,
     /// After this it gives up.
     pub whole: Duration,
@@ -317,8 +320,8 @@ async fn holders<C: GenericClient>(client: &C) -> Result<String, tokio_postgres:
     let rows = client
         .query(
             "SELECT a.pid, coalesce(nullif(a.application_name, ''), a.usename::text, ''),
-                    coalesce(extract(epoch FROM clock_timestamp() - a.xact_start), 0)::bigint,
-                    coalesce(a.state, ''), left(regexp_replace(a.query, '\\s+', ' ', 'g'), 60)
+                    extract(epoch FROM clock_timestamp() - a.xact_start)::bigint,
+                    a.state, left(regexp_replace(a.query, '\\s+', ' ', 'g'), 60)
              FROM pg_locks l JOIN pg_stat_activity a USING (pid)
              WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
                AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
@@ -331,15 +334,28 @@ async fn holders<C: GenericClient>(client: &C) -> Result<String, tokio_postgres:
         // Ended since, and another given its turn before this was.
         return Ok("units of work that came between".into());
     }
-    Ok(rows
-        .iter()
-        .map(|r| {
-            let (pid, name, seconds): (i32, String, i64) = (r.get(0), r.get(1), r.get(2));
-            let (state, query): (String, String) = (r.get(3), r.get(4));
-            format!("process {pid} ({name}), open for {seconds} s, {state}: `{query}`")
-        })
-        .collect::<Vec<_>>()
-        .join("; "))
+    Ok(clauses(&rows))
+}
+
+/// A clause for each connection: its process, what it calls itself, how many seconds its
+/// transaction has been open, its state and what it does, in that order in `rows`. A role
+/// that is no superuser's and has not `pg_read_all_stats` sees the first two of another
+/// role's connection, and no more.
+pub(crate) fn clauses(rows: &[Row]) -> String {
+    let clause = |r: &Row| {
+        let (pid, name) = (r.get::<_, i32>(0), r.get::<_, String>(1));
+        let mut said = format!("process {pid} ({name})");
+        if let Some(seconds) = r.get::<_, Option<i64>>(2) {
+            let _ = write!(said, ", open for {seconds} s");
+        }
+        if let (Some(state), Some(query)) =
+            (r.get::<_, Option<String>>(3), r.get::<_, Option<String>>(4))
+        {
+            let _ = write!(said, ", {state}: `{query}`");
+        }
+        said
+    };
+    rows.iter().map(clause).collect::<Vec<_>>().join("; ")
 }
 
 /// Sets the mark, in the transaction that empties the views, in place of one an earlier

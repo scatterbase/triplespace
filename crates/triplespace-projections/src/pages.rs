@@ -38,7 +38,7 @@ use scatter_wikitext::{Config, ConfigSource, Namespace, Title};
 use triplespace_cache_control::Subject;
 
 use crate::backend::PgCx;
-use crate::common::{content, partition_info, time_of, to_jsonb};
+use crate::common::{MAX_KEY, content, indexable, partition_info, time_of, to_jsonb};
 use scatter_log_postgres::PgClient;
 
 fn sql(e: &tokio_postgres::Error) -> String {
@@ -1453,13 +1453,16 @@ async fn index_text(
         )
         .await
         .map_err(|e| sql(&e))?;
+    // A title that no index can hold is no page's: the text names nothing by it (03 §4.3).
+    let named = |t: &&Title| indexable(&[&t.text]);
+    let redirect = ex.redirect.as_ref().filter(named);
     cx.execute(
         "UPDATE view.page SET is_redirect = $3 WHERE tenant = $1 AND page_id = $2",
-        &[&tenant, &page_id, &ex.redirect.is_some()],
+        &[&tenant, &page_id, &redirect.is_some()],
     )
     .await
     .map_err(|e| sql(&e))?;
-    match &ex.redirect {
+    match redirect {
         Some(t) => {
             let target_ns = t.interwiki.is_none().then_some(t.namespace);
             rows += cx
@@ -1490,7 +1493,8 @@ async fn index_text(
         .links
         .iter()
         .map(|l| &l.target)
-        .chain(ex.redirect.as_ref());
+        .chain(redirect)
+        .filter(named);
     for t in targets {
         if t.interwiki.is_some() || t.text.is_empty() {
             continue;
@@ -1559,11 +1563,13 @@ async fn index_categories(
     }
     let mut seen = BTreeSet::new();
     for c in categories {
-        if !seen.insert(c.name.clone()) {
+        if !indexable(&[&c.name]) || !seen.insert(c.name.clone()) {
             continue;
         }
         touched.insert(crate::reports::category_key(&c.name));
-        let sortkey = c.sort_key.clone().unwrap_or_else(|| title.to_string());
+        // A long key sorts by the start of it, which the index can hold (03 §4.3).
+        let sortkey = c.sort_key.as_deref().unwrap_or(title);
+        let sortkey = &sortkey[..sortkey.floor_char_boundary(MAX_KEY - c.name.len())];
         rows += cx
             .execute(
                 "INSERT INTO view.page_category (tenant, page_id, category, sortkey, from_render)
@@ -1753,19 +1759,31 @@ pub(crate) async fn set_talk_latest(
     .map_err(|e| sql(&e))
 }
 
-/// Deletes a talk page's row when its last thread went, unless its title is reserved.
+/// Deletes a talk page's row when its last thread went, or the page it is about, unless its
+/// title is reserved, and says how many it deleted; a redirect to it no longer resolves.
 ///
 /// # Errors
 ///
 /// The database's.
 pub(crate) async fn drop_talk(cx: &PgCx, tenant: &str, talk: i64) -> Result<u64, String> {
-    cx.execute(
-        "DELETE FROM view.page WHERE tenant = $1 AND page_id = $2
-           AND content_model = 'triplespace-talk' AND NOT reserved",
-        &[&tenant, &talk],
-    )
-    .await
-    .map_err(|e| sql(&e))
+    let dropped = cx
+        .execute(
+            "DELETE FROM view.page WHERE tenant = $1 AND page_id = $2
+               AND content_model = 'triplespace-talk' AND NOT reserved",
+            &[&tenant, &talk],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    if dropped > 0 {
+        cx.execute(
+            "UPDATE view.redirect SET target_page_id = NULL
+              WHERE tenant = $1 AND target_page_id = $2",
+            &[&tenant, &talk],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    }
+    Ok(dropped)
 }
 
 /// Writes a thread's page, or writes it again when its record is applied again.

@@ -21,7 +21,7 @@ use scatter_wikibase_shape::formatter;
 use serde_json::{Map, Value, json};
 
 use crate::api::Ctx;
-use crate::entity_json::{canonical_in, is_source_id, title_of, value_iris};
+use crate::entity_json::{canonical_in, title_of, value_iris};
 use crate::http_cache::Subject;
 use crate::languages::{TERM_LANGUAGES, TEXT_LANGUAGES, language_name};
 use crate::modules::entities::{check_form, entity_json_tagged, parse_id, too_many};
@@ -110,20 +110,15 @@ async fn named(ctx: &Ctx, text: &str) -> Result<EntityId, ApiError> {
     Ok(canonical_in(id, registry))
 }
 
-/// The `entity-type` of an ID, where its form says one: a source's (`mhc:Q1`) is that of the
-/// ID after the source's name.
+/// The `entity-type` of an ID, where its form says one or its source declares it (05 §6.2).
 async fn type_of(ctx: &Ctx, id: &EntityId) -> Result<Option<String>, ApiError> {
-    let own = if is_source_id(id, ctx.registry().await?) {
-        id.as_str()
-            .split_once(':')
-            .and_then(|(_, rest)| EntityId::parse(rest).ok())
-    } else {
-        None
-    };
-    Ok(own
+    let declared = triplespace_projections::entity_sources::type_of(ctx.db(), &ctx.tenant.slug, id)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(declared
         .as_ref()
-        .unwrap_or(id)
-        .implied_entity_type()
+        .map(scatter_wikibase_model::entity::EntityType::name)
+        .or_else(|| id.implied_entity_type())
         .map(str::to_string))
 }
 
@@ -288,7 +283,7 @@ fn no_datatype() -> ApiError {
 fn options(ctx: &Ctx) -> Option<Map<String, Value>> {
     match ctx.params.get("options") {
         None => Some(Map::new()),
-        Some(text) => match serde_json::from_str(text) {
+        Some(text) => match ctx.params.json("options", text) {
             Ok(Value::Object(m)) => Some(m),
             // PHP writes an empty map as an empty list.
             Ok(Value::Array(a)) if a.is_empty() => Some(Map::new()),
@@ -464,14 +459,15 @@ fn url_problem(url: &str) -> Option<Problem> {
         rest.strip_prefix("//")
             .is_some_and(|r| !r.is_empty() && !r.starts_with(['/', '?', '#']))
     };
-    let odd = |c: char| c.is_whitespace() || c.is_control() || "[]<>\"{}|\\^`".contains(c);
+    // U+FFFD stands for a control character that was sent (18 §1.9).
+    let odd = |c: char| c.is_whitespace() || c.is_control() || "[]<>\"{}|\\^`\u{fffd}".contains(c);
     (!named || rest.contains(odd)).then(|| Problem::new("wikibase-validator-bad-url", url))
 }
 
 /// What is wrong with a file's name as a value, if anything. Whether Commons has the file is
 /// not asked: it would send what the caller is typing to another site.
 fn file_problem(name: &str) -> Option<Problem> {
-    if name.contains(|c: char| "/\\:#<>[]|{}".contains(c) || c.is_control()) {
+    if name.contains(|c: char| "/\\:#<>[]|{}\u{fffd}".contains(c) || c.is_control()) {
         return Some(Problem::new("wikibase-validator-illegal-file-chars", name));
     }
     let extension = name.rsplit_once('.').is_some_and(|(_, e)| !e.is_empty());
@@ -892,7 +888,9 @@ fn illegal() -> ApiError {
 /// The data value a request gives.
 fn datavalue(ctx: &Ctx) -> Result<DataValue, ApiError> {
     let bad = |why: &str| ApiError::says("baddatavalue", "wikibase-api-baddatavalue", &[&why]);
-    let given: Value = serde_json::from_str(ctx.params.required("datavalue")?)
+    let given: Value = ctx
+        .params
+        .json("datavalue", ctx.params.required("datavalue")?)
         .map_err(|_| bad("Failed to decode datavalue"))?;
     if !given.is_object() {
         return Err(bad("Failed to decode datavalue"));
@@ -1034,5 +1032,11 @@ mod tests {
             assert_eq!(html(not_one), escape_html(not_one));
         }
         assert_eq!(url_problem("mailto:").map(|p| p.code()), Some("bad-url"));
+        for c in ['\u{1}', '\u{fffd}'] {
+            let found = url_problem(&format!("https://a.example/{c}")).map(|p| p.code());
+            assert_eq!(found, Some("bad-url"));
+            let found = file_problem(&format!("A{c}.png")).map(|p| p.code());
+            assert_eq!(found, Some("illegal-file-chars"));
+        }
     }
 }

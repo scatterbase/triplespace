@@ -83,6 +83,8 @@ pub struct Prepare {
     attestation: Value,
     now: u64,
     provider_number: u64,
+    /// The provider's code, which each ID of its mirror begins with.
+    code: String,
     graph: String,
     warm: Option<Warm>,
 }
@@ -144,6 +146,13 @@ impl Prepare {
 
     /// The record a sync item becomes in an empty partition. Touches no store.
     pub fn item(&self, item: SyncItem) -> Result<Prepared, IngestError> {
+        if let Some(id) = item.with_null() {
+            let id = id.as_str();
+            return Ok(Prepared::Rejected {
+                upstream_id: id.strip_prefix(&self.code).unwrap_or(id).to_string(),
+                reason: crate::null::REASON.to_string(),
+            });
+        }
         match item {
             SyncItem::State {
                 entity,
@@ -357,6 +366,7 @@ where
         attestation: job.record_attestation().to_value(),
         now,
         provider_number: u64::from(provider.number),
+        code: provider.code.clone(),
         graph: graph_name.clone(),
         warm: None,
     };

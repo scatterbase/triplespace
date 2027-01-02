@@ -223,6 +223,25 @@ fn part(acl: Option<&scatter_actors::Acl>, name: &str, who: &Effective, at: Time
     }
 }
 
+/// Whether the viewer may not see a page, or the place where one stood that is gone: a talk
+/// page has no title any more once the page it is about was erased (0126 A85). `None` where
+/// neither is known.
+async fn page_absent<C: triplespace_projections::common::Partitions>(
+    client: &C,
+    tenant: &str,
+    page: u64,
+    title: Option<&(i32, String)>,
+    hidden: &Hidden,
+) -> Result<Option<bool>, String> {
+    if let Some((ns, _)) = title {
+        return Ok(Some(hidden.page(*ns, page)));
+    }
+    let stood = triplespace_projections::gone::page_of(client, tenant, page).await?;
+    Ok(stood.map(|s| {
+        hidden.pages.contains(&page) || s.namespaces.iter().any(|ns| hidden.page(*ns, page))
+    }))
+}
+
 /// A page's namespace and title.
 async fn page_title<C: PgClient>(
     client: &C,
@@ -257,15 +276,15 @@ async fn attachments_json<C: triplespace_projections::common::Partitions>(
     for (k, a) in thread.attachments().enumerate() {
         let talk = page_title(client, tenant, a.talk).await;
         if k > 0 && !hidden.is_empty() {
-            let absent = match (&talk, a.talk, &a.target) {
-                (Some((ns, _)), Some(id), _) => hidden.page(*ns, id),
-                (_, _, Target::Page(id)) => match page_title(client, tenant, Some(*id)).await {
-                    Some((ns, _)) => hidden.page(ns, *id),
-                    None => false,
-                },
-                _ => false,
+            let mut absent = match a.talk {
+                Some(id) => page_absent(client, tenant, id, talk.as_ref(), hidden).await?,
+                None => None,
             };
-            if absent {
+            if let (None, Target::Page(id)) = (absent, &a.target) {
+                let title = page_title(client, tenant, Some(*id)).await;
+                absent = page_absent(client, tenant, *id, title.as_ref(), hidden).await?;
+            }
+            if absent == Some(true) {
                 left_out = true;
                 continue;
             }

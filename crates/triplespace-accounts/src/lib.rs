@@ -83,6 +83,9 @@ pub enum AccountsError {
     /// The query failed.
     #[error("accounts: {0}")]
     Sql(#[from] tokio_postgres::Error),
+    /// A record of the log could not be read.
+    #[error("accounts: {0}")]
+    Log(String),
     /// The hash could not be computed or parsed.
     #[error("password hash: {0}")]
     Hash(String),

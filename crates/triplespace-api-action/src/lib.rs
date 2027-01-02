@@ -58,6 +58,7 @@ pub mod purge_keep;
 pub mod rate;
 pub mod rebuilding;
 pub mod reports;
+mod request_text;
 pub mod response;
 pub mod rest_actor;
 pub mod served;
@@ -226,6 +227,7 @@ pub fn router_with(app: App, extra: Router<App>) -> Router {
         )
         .merge(listed)
         .merge(extra)
+        .layer(axum::middleware::from_fn(request_text::layer))
         .layer(axum::middleware::map_response(
             http_cache::private_unless_said,
         ))

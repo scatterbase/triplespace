@@ -45,8 +45,45 @@ fn delta_graph(name: &str) -> Option<&'static str> {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RevisionStateProjection;
 
-/// Reads a graph's current state for a key: the stored row, or an empty state.
+/// Gives the state of a source's entity the type the tenant declares for it (05 §6.2). The
+/// fold is the model's, which knows no declaration, and a state folded before the source's
+/// entities had a type of their own says the source's name; so the type is settled where a
+/// state is read, and no stored state is rewritten for it. One indexed read for an ID with a
+/// colon, and none for any other.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn typed<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    mut state: LocalState,
+) -> Result<LocalState, String> {
+    if let Some(entity) = &mut state.entity
+        && let Some(declared) = crate::entity_sources::type_of(client, tenant, &entity.id).await?
+    {
+        entity.entity_type = declared;
+    }
+    Ok(state)
+}
+
+/// Reads a graph's current state for a key, where it has a stored row.
 pub async fn graph_state<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    entity_id: &str,
+    graph: &str,
+) -> Result<Option<(LocalState, u64, i64)>, String> {
+    match stored_graph_state(client, tenant, entity_id, graph).await? {
+        Some((state, offset, version)) => {
+            Ok(Some((typed(client, tenant, state).await?, offset, version)))
+        }
+        None => Ok(None),
+    }
+}
+
+/// [`graph_state`] as it is stored: what the next record is folded onto.
+async fn stored_graph_state<C: PgClient>(
     client: &C,
     tenant: &str,
     entity_id: &str,
@@ -83,15 +120,13 @@ pub async fn revision_state<C: PgClient>(
         )
         .await
         .map_err(|e| sql(&e))?;
-    row.map(|r| {
-        let bytes: Vec<u8> = r.get(0);
-        Ok((
-            decode(&bytes)?,
-            scatter_log_postgres::ids::partition_from_db(r.get(1)),
-            u64::try_from(r.get::<_, i64>(2)).unwrap_or(0),
-        ))
-    })
-    .transpose()
+    let Some(r) = row else { return Ok(None) };
+    let bytes: Vec<u8> = r.get(0);
+    Ok(Some((
+        typed(client, tenant, decode(&bytes)?).await?,
+        scatter_log_postgres::ids::partition_from_db(r.get(1)),
+        u64::try_from(r.get::<_, i64>(2)).unwrap_or(0),
+    )))
 }
 
 /// Reads the local-graph state after the record at an offset.
@@ -102,7 +137,7 @@ pub async fn state_at_record<C: PgClient>(
 ) -> Result<Option<(LocalState, u64)>, String> {
     let row = client
         .query_opt(
-            "SELECT state, revid FROM view.entity_revision
+            "SELECT state, revid, tenant FROM view.entity_revision
              WHERE partition = $1 AND \"offset\" = $2 AND state IS NOT NULL",
             &[
                 &scatter_log_postgres::ids::partition_to_db(partition),
@@ -111,14 +146,12 @@ pub async fn state_at_record<C: PgClient>(
         )
         .await
         .map_err(|e| sql(&e))?;
-    row.map(|r| {
-        let bytes: Vec<u8> = r.get(0);
-        Ok((
-            decode(&bytes)?,
-            u64::try_from(r.get::<_, i64>(1)).unwrap_or(0),
-        ))
-    })
-    .transpose()
+    let Some(r) = row else { return Ok(None) };
+    let bytes: Vec<u8> = r.get(0);
+    Ok(Some((
+        typed(client, r.get(2), decode(&bytes)?).await?,
+        u64::try_from(r.get::<_, i64>(1)).unwrap_or(0),
+    )))
 }
 
 /// The stored form.
@@ -127,10 +160,17 @@ pub fn encode(state: &LocalState) -> Vec<u8> {
     state.to_storage_json().to_string().into_bytes()
 }
 
-/// From the stored form.
+/// From the stored form. A state written before the log refused U+0000 may hold one, escaped,
+/// where a rebuild, which reads it from the records, now writes U+FFFD: it is read as that
+/// (01 §3.5), so a state says the same whichever wrote it.
 pub fn decode(bytes: &[u8]) -> Result<LocalState, String> {
-    let v: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|e| format!("stored state: {e}"))?;
+    let bad = |e: &dyn std::fmt::Display| format!("stored state: {e}");
+    let text = std::str::from_utf8(bytes).map_err(|e| bad(&e))?;
+    let mut v: serde_json::Value = serde_json::from_str(text).map_err(|e| bad(&e))?;
+    if text.contains("\\u0000") {
+        let read = scatter_log::cbor::Value::from_json_owned(v).without_null();
+        v = read.to_json().map_err(|e| bad(&e))?;
+    }
     LocalState::from_storage_json(&v)
 }
 
@@ -149,7 +189,7 @@ async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
     };
     let entity_id = id.as_str().to_string();
     let (mut state, version) =
-        if let Some((s, _, v)) = graph_state(cx, &info.tenant, &entity_id, graph).await? {
+        if let Some((s, _, v)) = stored_graph_state(cx, &info.tenant, &entity_id, graph).await? {
             (s, v)
         } else {
             // No row yet: either the key's first local record, or a database that

@@ -82,6 +82,56 @@ pub enum SyncItem {
     },
 }
 
+impl SyncItem {
+    /// The entity an item is about, where its text holds a null character: nothing is
+    /// written of it, and it is rejected instead ([`crate::null`]). What is here of the
+    /// entity stays, also after a `snapshot`, which the item was in.
+    pub(crate) fn with_null(&self) -> Option<&EntityId> {
+        let (id, null) = match self {
+            Self::State {
+                entity,
+                upstream,
+                upstream_id,
+                upstream_aliases,
+            } => (
+                &entity.id,
+                crate::null::holds(&(entity, upstream, upstream_id, upstream_aliases)),
+            ),
+            Self::Deleted { id, upstream }
+            | Self::Redirected {
+                from: id, upstream, ..
+            } => (id, crate::null::holds(upstream)),
+            Self::Rejected { .. } => return None,
+        };
+        null.then_some(id)
+    }
+
+    /// What upstream calls the entity of an item the job rejects, and why: the adapter's word,
+    /// or that its text holds a null character. For a caller that reports each reject as the
+    /// items go in, since the job's record keeps only the first of them.
+    #[must_use]
+    pub fn refused(&self, registry: &Registry) -> Option<(String, String)> {
+        if let Self::Rejected {
+            upstream_id,
+            reason,
+        } = self
+        {
+            return Some((upstream_id.clone(), reason.clone()));
+        }
+        let id = self.with_null()?;
+        let upstream_id = upstream_of(registry, id).unwrap_or_else(|| id.to_string());
+        Some((upstream_id, crate::null::REASON.to_string()))
+    }
+}
+
+/// The provider's own form of a foreign ID (`XDQ9` → `Q9`).
+fn upstream_of(registry: &Registry, id: &EntityId) -> Option<String> {
+    (id.form() != IdForm::Local)
+        .then(|| registry.parse_foreign_id(id.as_str()).ok())
+        .flatten()
+        .map(|f| f.upstream_id())
+}
+
 /// What a sync produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncOutcome {
@@ -797,12 +847,7 @@ async fn sync_job<S: IngestStore, H: BeforeCommit<S> + Send>(
     ));
     let graph_name = graph.name();
     // The provider's own form of a foreign ID (`XDQ9` → `Q9`), and back.
-    let upstream_of = |id: &EntityId| -> Option<String> {
-        (id.form() != IdForm::Local)
-            .then(|| registry.parse_foreign_id(id.as_str()).ok())
-            .flatten()
-            .map(|f| f.upstream_id())
-    };
+    let upstream_of = |id: &EntityId| upstream_of(registry, id);
     let foreign_of = |upstream: &str| -> Option<EntityId> {
         registry
             .from_upstream(provider, upstream)
@@ -928,6 +973,22 @@ async fn sync_job<S: IngestStore, H: BeforeCommit<S> + Send>(
         } else {
             unit
         };
+        // On every core, as the states are decided: every string of an entity is looked at.
+        let unit: Vec<SyncItem> = par_map(unit, |item| {
+            let about = item.with_null().cloned();
+            (item, about)
+        })
+        .into_iter()
+        .map(|(item, about)| {
+            let Some(id) = about else { return item };
+            let upstream_id = upstream_of(&id).unwrap_or_else(|| id.as_str().to_string());
+            seen.insert(id);
+            SyncItem::Rejected {
+                upstream_id,
+                reason: crate::null::REASON.to_string(),
+            }
+        })
+        .collect();
         // Before the unit's first append, which dates all of it: an entity that a key makes
         // new here may be one that somebody else is numbering meanwhile (03 §9.10).
         let stated: Vec<&EntityId> = unit

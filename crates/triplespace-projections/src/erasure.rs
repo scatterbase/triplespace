@@ -1205,7 +1205,8 @@ mod run {
 
     /// A page's tables: a page erased whole loses its row, its redirect, its search
     /// text, its links and categories and its stored texts, as a rebuild leaves a page
-    /// none of whose records it applies (0006 A39).
+    /// none of whose records it applies (0006 A39); and its talk page the title it had from
+    /// the page (0126 A85).
     pub(super) async fn pages(
         cx: &PgCx,
         e: &Erasure<'_>,
@@ -1213,6 +1214,12 @@ mod run {
     ) -> Result<(), String> {
         if let Some(Gone::Page(page)) = e.gone {
             let reported = crate::pages::clear(cx, e.tenant, page).await?;
+            changed.reported.extend(reported);
+            // Its talk page's title was the page's, and the threads there show it.
+            let (shown, reported) = crate::threads::clear_talk_of(cx, e.tenant, page).await?;
+            for page in shown {
+                changed.subject(Subject::Page(page));
+            }
             changed.reported.extend(reported);
         }
         Ok(())

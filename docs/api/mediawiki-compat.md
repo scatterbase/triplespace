@@ -83,6 +83,7 @@ These rules apply to every Action API module. Module-specific parameters are in 
 - **Limits are enforced differently by parameter type (observed):**
   - Too many values in a multi-value parameter is an **error**, `toomanyvalues`, with `parameter`, `limit`, `lowlimit` and `highlimit` fields.
   - A `limit`-type value above its maximum is **clamped** with a warning.
+- **Text:** a value is made valid, NFC-normalized Unicode as it is read. U+FFFD replaces a C0 control character other than tab, line feed and carriage return, and U+FFFE and U+FFFF. A parameter that was changed gets a warning with the code `badutf8` (message `apiwarn-badutf8`), under the module. Wikibase's `StringNormalizer` does the same to the strings inside the JSON of `data`, `claim`, `value` and the like. **Triplespace** replaces the same characters in both, with the warning for both, and leaves out NFC: it stores text in the form it was sent ([18](../architecture/18-api.md) §1.9).
 
 ### 2.4 Errors and warnings
 

@@ -40,8 +40,9 @@ use scatter_log::registry::{
 use scatter_log::store::Appended;
 use scatter_log::tree::Segments;
 use scatter_log_postgres::{PartitionInfo, log, sequences};
-use scatter_projection::Backend as _;
+use scatter_projection::{Backend as _, Pipeline};
 use tokio_postgres::Client;
+use triplespace_api_ingest::PgIngest;
 use triplespace_api_ingest::address::{Earlier, same_host};
 use triplespace_api_ingest::instance_act::{check_key, hold_key, key_chain};
 use triplespace_projections::Farm;
@@ -619,7 +620,15 @@ pub async fn transaction<T>(
 ///
 /// The store's or a projection's.
 pub async fn project(database: &str, farm: &Farm, client: Client, first: &[u64]) -> Result<()> {
-    let (store, pipeline) = store(database, farm)?;
+    project_over(store(database, farm)?, client, first).await
+}
+
+/// [`project`] through a store and its pipeline.
+pub(crate) async fn project_over(
+    (store, pipeline): (PgIngest, Pipeline<PgIngest>),
+    client: Client,
+    first: &[u64],
+) -> Result<()> {
     let log_store = scatter_log_postgres::PgLog::new(client);
     let mut order: Vec<u64> = first.to_vec();
     order.extend(

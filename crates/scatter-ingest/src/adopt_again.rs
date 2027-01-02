@@ -1016,7 +1016,7 @@ pub(crate) fn differs(
     {
         let here = body
             .content()
-            .value()
+            .exact()
             .map_err(|e| e.to_string())?
             .ok_or_else(|| IngestError::Store("a present part has a value".into()))?
             .to_json()
@@ -1041,7 +1041,7 @@ pub(crate) fn differs(
             && body.part(TEXT).and_then(Part::bytes) != dumps.as_deref();
     }
     if history && !is_withheld("comment") && !body.comment().is_erased() {
-        let here = body.comment().value().map_err(|e| e.to_string())?;
+        let here = body.comment().exact().map_err(|e| e.to_string())?;
         let here = here.as_ref().and_then(Value::as_text).unwrap_or_default();
         out.comment = (told || !here.is_empty()) && here != comment.unwrap_or_default();
     }

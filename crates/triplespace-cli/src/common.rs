@@ -11,7 +11,7 @@ use scatter_log::durable::create_private;
 use scatter_log::store::Draft;
 use scatter_projection::Pipeline;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
-use tokio_postgres::{Client, Config, NoTls};
+use tokio_postgres::{Client, NoTls};
 use triplespace_api_ingest::{PgIngest, composition};
 use triplespace_db::pool::{tls, wants_tls};
 use triplespace_projections::tenants::TenantEntry;
@@ -390,7 +390,7 @@ pub async fn wait_until_whole(who: &str, database: &str, why: &anyhow::Error) ->
 ///
 /// A URL that does not parse, or the server's.
 pub async fn connect_to_log(database: &str) -> Result<Client> {
-    let config: Config = database.parse().context("database URL")?;
+    let config = triplespace_db::pool::config(database).context("database URL")?;
     if wants_tls(&config) {
         let (client, connection) = config
             .connect(tls().context("TLS")?)
@@ -403,6 +403,11 @@ pub async fn connect_to_log(database: &str) -> Result<Client> {
         drive(connection);
         Ok(client)
     }
+}
+
+/// Says what a run of the migrator waits for ([`triplespace_db::migrate::Beside`]).
+pub(crate) fn say_waiting(waits: &str) {
+    eprintln!("waiting for {waits}");
 }
 
 /// Runs a connection's I/O on its own task, reporting how it ended.
@@ -425,7 +430,7 @@ where
 ///
 /// As [`connect`], or the database's.
 pub async fn listen(database: &str, channel: &str) -> Result<(Client, UnboundedReceiver<String>)> {
-    let config: Config = database.parse().context("database URL")?;
+    let config = triplespace_db::pool::config(database).context("database URL")?;
     let (heard, payloads) = unbounded_channel();
     let client = if wants_tls(&config) {
         let (client, connection) = config
@@ -521,11 +526,25 @@ pub fn store_in_any_state(database: &str, farm: &Farm) -> Result<(PgIngest, Pipe
     over(PgBackend::new(pool).in_any_state(), farm)
 }
 
-fn over(backend: PgBackend, farm: &Farm) -> Result<(PgIngest, Pipeline<PgIngest>)> {
-    let store = PgIngest::new(backend);
+/// [`store`] without addressing, which writes `private`: for a login that may not. What is
+/// written through it is addressed by the server, behind it as behind every write.
+pub(crate) fn store_unaddressed(
+    database: &str,
+    farm: &Farm,
+) -> Result<(PgIngest, Pipeline<PgIngest>)> {
+    let pool = triplespace_db::pool::pool(database, 8).context("pool")?;
+    unaddressed(PgBackend::new(pool), farm)
+}
+
+fn unaddressed(backend: PgBackend, farm: &Farm) -> Result<(PgIngest, Pipeline<PgIngest>)> {
     let pipeline = milestone_pipeline(IssuerRegistry::default_registry().clone(), farm.clone())
-        .and_then(triplespace_notify::with_addressing)
         .context("pipeline")?;
+    Ok((PgIngest::new(backend), pipeline))
+}
+
+fn over(backend: PgBackend, farm: &Farm) -> Result<(PgIngest, Pipeline<PgIngest>)> {
+    let (store, pipeline) = unaddressed(backend, farm)?;
+    let pipeline = triplespace_notify::with_addressing(pipeline).context("pipeline")?;
     Ok((store, pipeline))
 }
 

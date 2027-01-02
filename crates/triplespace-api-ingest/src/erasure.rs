@@ -1224,9 +1224,13 @@ pub async fn erase_subject(
     // Where it stands, before it is gone: what was hidden there stays hidden (0126 A83).
     let stood = if indices.contains(&CONTENT) {
         match subject {
-            Subject::Page(page) => Stood::of_page(&*cx, tenant, *page)
-                .await
-                .map(Vec::from_iter),
+            // Its talk page's title goes with it, and the threads there stay (0126 A85).
+            Subject::Page(page) => match Stood::of_page(&*cx, tenant, *page).await {
+                Ok(stood) => Stood::of_talk(&*cx, tenant, *page)
+                    .await
+                    .map(|talk| stood.into_iter().chain(talk).collect()),
+                Err(e) => Err(e),
+            },
             Subject::Entity(id) => Stood::of_entity(&*cx, tenant, id.as_str())
                 .await
                 .map(|s| vec![s]),

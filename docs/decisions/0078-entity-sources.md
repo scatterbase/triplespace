@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-08
-- **Updated:** 2026-12-29 (A12)
+- **Updated:** 2027-01-01 (A13)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [0026](0026-sitelinks.md), [0043](0043-lua-modules.md), [0044](0044-tenant-relative-ids.md), [0048](0048-notation.md), [0052](0052-page-repositories-and-title-inheritance.md), [0056](0056-security-model.md), [0065](0065-mediainfo-captions-and-commons.md), [0071](0071-derived-statements-from-mirrored-pages.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -208,3 +208,27 @@ Replaced text: 01 §2.5 ("Numbers from 2^12 to 2^13 − 1 are never allocated in
 - **Source:** Direct: Claude, while building the fixes of the 2026-12-29 review of 0126, 2026-12-29; unconfirmed
 - **Change:** extends §4
 - **Summary:** A source's jobs are still the only writers of an entity's state in `source/{name}`. A holder of the tenant's `ts-erase` may take down an item of the source, which writes two records there: an `erase` of every record under the item's ID, and a `hold` on the ID, which the source's loads, its follower and its fetches skip until it is released. The decision and what it reaches are 0126 A64. Chapter text: 05 §6.4.
+
+### A13. An entity of a source has the type its source declares
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while building the type of a source's entity, 2027-01-01; unconfirmed
+- **Change:** extends §2
+- **Summary:** An entity of an entity source has the type its source declares, however it came to be, so that its page is where §2 says and a restriction on that namespace hides it. An item that was edited on the wiki and not mirrored had the source's name for its type: `mhc:Q1` was an `mhc`, in no namespace, and everyone could read it, its history and its erasure while Item was restricted. The calls made:
+  - **(1) The declaration is read where the local graph's state is read**, and no stored state or record is rewritten. The fold of a state is in a crate that knows no tenant, and states folded before this read right at once. To keep the type in the state would need every stored state folded again.
+  - **(2) A mirror's or a source graph's own record still says the type before the declaration does.**
+  - **(3) In a pure crate the type is a guess** from the letters of the source's own ID (`mhc:P31` a property), and a change set that states the entity is not refused for a type its letters do not say, since the declaration is not known there.
+  - **(4) A property that no mirror holds has no data type**: the model reads one without it where the ID is not the wiki's own.
+  - **(5) The talk page of any entity stands beside the entity**, whatever its type: one answer gives both namespaces. That of a `mediainfo`, a custom type or a keyed entity had no row, so no list had it and no restriction on a talk namespace reached its threads. A keyed entity's is titled by its key, and the four keyed talk namespaces take the normalizer and the case of their subjects in the registry, so that the title finds it. Where a page of such a title had been protected from being created, the protection ends, since the page is there now: a talk page that is to stay closed is restricted or protected by its own ID.
+  - **(6) An entity that was deleted stays deleted when its row is made again.** One whose mirror was taken down and that was then edited lost the flag, and a search found its label.
+  - **(7) `remote:` keys did not have the fault**: their type is their prefix. A restriction on the source's own namespace stays refused, since it holds no page.
+
+  What an upgrade does:
+  - **(8) Migration `0112_talk_untitled` gives each such talk page its row**, and takes back the exports kept and the cached answers; not the update stream, which carries no discussion.
+  - **(9) Migration `0113_source_types` queues every entity of a source that has a local record to be composed again**, a mirrored or linked one too, whose row was right while its inverse statements and its triples were made without the type. What the worker had given up on a tenant that has a source is tried again, whatever it was, since a statement about a source's property was refused and the refusal stands on all that was in its batch. Until the worker has composed an entity again, a restriction reaches it by the declaration.
+  - **(10) On a tenant that has a source and a restriction on Item, Property or Lexeme it takes back** the exports kept, the cached answers and the update stream, which begins again. A dump on disk that was written while the restriction stood is not reached, as no migration before this one reached one: it goes when newer dumps push it out (`dumps.keep`), or an operator deletes its directory.
+  - **(11) An older server or worker that runs on takes the work of (9) and does it the old way**, and only a rebuild then puts it right. `triplespace migrate` says so where it finds another connection that may be one (03 §1.4).
+
+  Chapter text: 03 §1.4; 05 §6.2; 09 §9.2; 10 §3.7; 14 §1.3.
+
+Replaced text: none.

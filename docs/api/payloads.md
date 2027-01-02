@@ -27,6 +27,7 @@ checked by `vectors/check.py` and by `scatter-log`'s tests.
 Conventions this document uses throughout:
 
 - **Optional fields are absent, never `null`**, except where a shape says `or null`.
+- **No text holds U+0000** (0006 A85): no store appends a record with one.
 - **Times** are integers, microseconds since the Unix epoch, UTC (header field 3's unit).
   Upstream times a provider gave as strings are kept as the provider's string.
 - **IDs** are the prefixed forms of 0017 §1 (`Q5`, `WDQ42`, `domain:example.org`),
@@ -437,11 +438,12 @@ The content, and the basis beside it:
 | `authority` | `basis` | A reference, as text: a ticket, a notice, an upstream log ID, or for an instance act the authority record `{partition}:{offset}`. It should hold no personal data |
 | `stood` | `basis` | Where each thing stood that this erased whole, below; absent when it erased none |
 
-**`stood`** (09 §6.6; 0126 A83) is a list, with an entry for each page, thread or entity the
-record took whole, so that what hid it still hides its records:
+**`stood`** (09 §6.6; 0126 A83, A85) is a list, with an entry for each page, thread or entity
+the record took whole, so that what hid it still hides its records, and one for the talk page
+of such a page, which loses its title with it while the threads there stay:
 
 ```json
-{"reason": "legal", "authority": "ticket:4412", "stood": [{"kind": "page", "id": 12, "namespaces": [4]}]}
+{"reason": "legal", "authority": "ticket:4412", "stood": [{"kind": "page", "id": 12, "namespaces": [4]}, {"kind": "page", "id": 13, "namespaces": [5], "subjects": [12]}]}
 {"kind": "page", "id": 31, "namespaces": [5, 214], "home": 30, "pages": [9], "subjects": [8], "actors": ["local:1"]}
 {"kind": "entity", "id": "lb:Q5", "type": "item"}
 ```
@@ -455,10 +457,12 @@ record took whole, so that what hid it still hides its records:
 | `pages` | The pages it was a subpage of; for a thread, those its home was |
 | `subjects` | The pages whose talk page it was, or was under |
 | `actors` | The keys of the users whose page it was, or whose talk page it was on |
-| `encloses` | The pages that were its subpages. A restriction on its ID still encloses each, until a `move` of that page at a later offset than this record's |
+| `encloses` | The pages that were its subpages. A restriction on its ID still encloses each, until a `move` of that page at a later offset than this record's. Of a talk page, those below it that have no title too |
 
 A field that would be empty is left out. An `erase` record written before this has no `stood`,
-and neither has a copy its basis was withheld from: a reader takes it as not said.
+and neither has a copy its basis was withheld from: a reader takes it as not said. One with an
+entry for a page and none for the talk page that other records show it had is from before
+0126 A85, and its talk page is taken for where 09 §6.6 puts it.
 
 **The form before** (0006 A80). An `erase` record written before the basis had a part has
 the three standard ones, with `reason` and `authority` in the content beside `targets` and

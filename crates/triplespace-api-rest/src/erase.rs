@@ -56,6 +56,7 @@ use triplespace_api_action::tenant;
 use triplespace_api_ingest::erasure::{
     Asked, EraseError, Erased, Subject, erase, erase_mirror, erase_subject, release_mirror,
 };
+use triplespace_projections::common::indexable;
 use triplespace_projections::erasure::{Erase, Targets};
 
 use crate::entity_route::{self, error, internal};
@@ -551,14 +552,19 @@ async fn operator(
     })
 }
 
+/// The ID a route names. One that no index can hold is no mirrored entity's, and could not be
+/// held (03 §4.3).
 fn entity_id(text: &str) -> Result<EntityId, Response> {
-    EntityId::parse(text).map_err(|_| {
-        error(
-            StatusCode::BAD_REQUEST,
-            "invalid-entity-id",
-            format!("`{text}` is not an entity ID"),
-        )
-    })
+    EntityId::parse(text)
+        .ok()
+        .filter(|id| indexable(&[id.as_str()]))
+        .ok_or_else(|| {
+            error(
+                StatusCode::BAD_REQUEST,
+                "invalid-entity-id",
+                format!("`{text}` is not an entity ID"),
+            )
+        })
 }
 
 /// `POST /entity/{id}/mirror/erase`: the takedown of a mirrored entity (01 §5.4; 0006

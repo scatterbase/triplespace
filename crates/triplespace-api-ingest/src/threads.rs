@@ -29,8 +29,9 @@ use scatter_ingest::{
 use scatter_log::cbor::Value;
 use scatter_projection::Pipeline;
 use scatter_threads::{
-    Check, Invalid, Limits, MARKDOWN, Minted, NS_THREAD, PAYLOAD_THREAD, Pages, Statuses, Target,
-    Thread, ThreadOp, WIKITEXT, Writer, mint_title, normalize_subject, strip_trailing_signature,
+    Check, Invalid, Limits, MARKDOWN, Minted, NS_THREAD, PAYLOAD_THREAD, Pages, Statuses,
+    SubjectError, Target, Thread, ThreadOp, WIKITEXT, Writer, mint_title, normalize_subject,
+    strip_trailing_signature,
 };
 use triplespace_projections::PgCx;
 use triplespace_projections::acl_read::{page_chain, removed, thread_chain};
@@ -323,6 +324,18 @@ async fn load(
     Thread::replay(&folded).map_err(ThreadError::Invalid)
 }
 
+/// A subject as somebody gives it. U+FFFD, which stands for a character that could not be kept,
+/// is in no new title (18 §1.9). The fold takes one that a record of before has.
+fn new_subject(name: &str) -> Result<String, ThreadError> {
+    let refused = |e| ThreadError::Invalid(Invalid::Subject(e));
+    if name.contains(char::REPLACEMENT_CHARACTER) {
+        return Err(refused(SubjectError::Forbidden(
+            char::REPLACEMENT_CHARACTER,
+        )));
+    }
+    normalize_subject(name).map_err(refused)
+}
+
 /// Mints what the record needs: the page ID and title of a new thread, a renamed thread's
 /// title, and the talk page of the target a record names.
 async fn mint(
@@ -340,8 +353,7 @@ async fn mint(
             name, target, also, ..
         } => {
             page_id = Some(store.next_id(cx, tenant, &Sequence::Page).await?);
-            let subject =
-                normalize_subject(name).map_err(|e| ThreadError::Invalid(Invalid::Subject(e)))?;
+            let subject = new_subject(name)?;
             let date = w.date.clone().unwrap_or_else(|| utc_date(now));
             minted.title = Some(title(cx, tenant, &date, &subject, None).await?);
             minted.talk = Some(talk_or_mint(store, cx, tenant, target).await?);
@@ -351,8 +363,7 @@ async fn mint(
             }
         }
         ThreadOp::Rename { name } => {
-            let subject =
-                normalize_subject(name).map_err(|e| ThreadError::Invalid(Invalid::Subject(e)))?;
+            let subject = new_subject(name)?;
             let date = thread
                 .and_then(|t| t.title.as_deref())
                 .and_then(|t| t.split_once('/'))

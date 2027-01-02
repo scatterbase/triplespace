@@ -361,9 +361,11 @@ pub fn plain_text(heading: &str) -> String {
     out
 }
 
-/// A thread subject from any text: normalized, shortened to fit, or "Untitled section".
+/// A thread subject from any text: normalized, shortened to fit, or "Untitled section". U+FFFD
+/// is in no title (18 §1.9), and goes as a control character does.
 fn subject(text: &str) -> String {
-    let mut s: String = text.chars().filter(|c| !c.is_control()).collect();
+    let dropped = |c: char| c.is_control() || c == char::REPLACEMENT_CHARACTER;
+    let mut s: String = text.chars().filter(|c| !dropped(*c)).collect();
     loop {
         match normalize_subject(&s) {
             Ok(n) => return n,

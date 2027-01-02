@@ -384,9 +384,10 @@ pub(crate) async fn denied<C: PgClient>(
                 "SELECT s.entity_id, s.url_key
                    FROM view.sitelink s
                    JOIN view.entity e ON e.tenant = $1 AND e.id = s.entity_id AND NOT e.deleted
-                    AND NOT (e.id = ANY($4)) AND NOT (e.type = ANY($5))
+                    AND NOT (e.id = ANY($4)) AND NOT {}
                   WHERE s.tenant = $1 AND s.graph = 'local' AND {}
                   ORDER BY s.url_key, s.entity_id OFFSET $2 LIMIT $3",
+                crate::acl_read::row_of_type("e", "$5"),
                 refused_sql("s.host", 6)
             ),
             &[
