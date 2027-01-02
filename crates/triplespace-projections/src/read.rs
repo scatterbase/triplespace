@@ -24,7 +24,8 @@ pub type Version = (String, i64, i32, i64);
 /// shared view's, which between them decide what [`current`] reads (03 §9.3). An ID with
 /// neither is not in the map. Every recomposition moves `resolved_version`, a member's
 /// included when another member of its cluster changes (04 §4.4), and hiding or erasing
-/// moves `generation` (0014 §5).
+/// moves `generation` (0014 §5). An ID the tenant's own redirect retired is not in the map
+/// either: the shared view may still hold it, but on the tenant it is an alias (04 §4.1).
 ///
 /// # Errors
 ///
@@ -41,7 +42,10 @@ pub async fn versions<C: scatter_log_postgres::PgClient>(
     let rows = client
         .query(
             "SELECT id, tenant, resolved_version, generation, xmin::text::bigint FROM view.entity
-             WHERE id = ANY($2) AND (tenant = $1 OR tenant = '') ORDER BY id, tenant",
+             WHERE id = ANY($2) AND (tenant = $1 OR tenant = '')
+               AND NOT EXISTS (SELECT 1 FROM view.retired r
+                                WHERE r.tenant = $1 AND r.entity_id = id AND r.target IS NOT NULL)
+             ORDER BY id, tenant",
             &[&tenant, &ids],
         )
         .await
@@ -237,6 +241,61 @@ pub async fn mapped_alias<C: Partitions>(
         EntityId::parse(&format!("{keyed_type}:{key}")).map_err(|e| e.to_string())
     })
     .transpose()
+}
+
+/// The most redirects [`alias`] follows from one ID.
+const MOST_REDIRECTS: usize = 8;
+
+/// The entity an ID stands for where it is an alias (04 §4.1, §4.12): the IDs it leads
+/// through, each retired in its turn, and the entity at the end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alias {
+    /// The IDs between, in order: none for a redirect straight to the entity. An answer that
+    /// follows the alias changes when one of them comes to stand for something else.
+    pub through: Vec<EntityId>,
+    /// The entity it stands for.
+    pub target: EntityId,
+}
+
+/// What `id` is an alias of on `tenant`: an ID a redirect retired, upstream's in a mirror or
+/// one in the tenant's local graph, through a chain of them, and a key-mapped provider's own
+/// item ID ([`mapped_alias`]). `None` for an ID that is no alias, and for one whose redirects
+/// lead back to it.
+///
+/// An ID a graph still holds on the tenant stands for itself: ask this of an ID that
+/// [`current`] finds nothing for.
+///
+/// # Errors
+///
+/// The database's.
+// 0004 §1 (A30)
+pub async fn alias<C: Partitions>(
+    client: &C,
+    registry: &scatter_providers::Registry,
+    tenant: &str,
+    id: &EntityId,
+) -> Result<Option<Alias>, String> {
+    let mut path: Vec<EntityId> = vec![id.clone()];
+    while path.len() <= MOST_REDIRECTS {
+        let at = &path[path.len() - 1];
+        let next = match mapped_alias(client, registry, tenant, at).await? {
+            Some(keyed) => Some(keyed),
+            None => crate::identity::retired_to(client, tenant, &[at.as_str().to_string()])
+                .await?
+                .into_values()
+                .find_map(|to| EntityId::parse(&to).ok()),
+        };
+        let Some(next) = next else {
+            // The end of the way: `id` itself where it leads nowhere.
+            let mut through = path.split_off(1);
+            return Ok(through.pop().map(|target| Alias { through, target }));
+        };
+        if path.contains(&next) {
+            return Ok(None);
+        }
+        path.push(next);
+    }
+    Ok(None)
 }
 
 /// Reads an entity's current state on a tenant: `None` when no graph holds it. A link to a

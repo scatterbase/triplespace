@@ -138,7 +138,7 @@ async fn item(ctx: &Ctx, id: &str) -> Result<Option<Value>, ApiError> {
     let Ok(entity_id) = super::entities::parse_id(id) else {
         return Ok(None);
     };
-    let entity = super::entities::entity_json(ctx, &entity_id, id).await?;
+    let entity = super::entities::entity_json_itself(ctx, &entity_id).await?;
     Ok(entity.get("missing").is_none().then_some(entity))
 }
 

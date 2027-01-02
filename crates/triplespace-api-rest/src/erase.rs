@@ -59,7 +59,7 @@ use triplespace_api_ingest::erasure::{
 use triplespace_projections::common::indexable;
 use triplespace_projections::erasure::{Erase, Targets};
 
-use crate::entity_route::{self, error, internal};
+use crate::entity_route::{self, Merged, error, internal};
 use crate::settings::check_token;
 
 /// The permission an erasure needs (09 §2.2).
@@ -347,7 +347,9 @@ pub async fn entity(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text).await {
+    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text, Merged::Itself)
+        .await
+    {
         Ok(r) => r,
         Err(r) => return r,
     };

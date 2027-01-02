@@ -300,13 +300,13 @@ sources = "[0071](../decisions/0071-derived-statements-from-mirrored-pages.md) �
 
 [[route]]
 routes = ["GET /entity/{id}/history"]
-purpose = "The entity's history as activity rows, read from `view.entity_history` ([16](16-logs-feeds-and-notifications.md) §3.2): every record in any source partition and every upstream log event keyed to any member of its cluster, in one keyset query. Filters: `source`, `kind`, and a time range"
-sources = "[0012](../decisions/0012-api-requirements.md) §5"
+purpose = "The entity's history as activity rows, read from `view.entity_history` ([16](16-logs-feeds-and-notifications.md) §3.2): every record in any source partition and every upstream log event keyed to any member of its cluster, in one keyset query. Filters: `source`, `kind`, and a time range. An entity merged into another has its own, up to the redirect"
+sources = "[0012](../decisions/0012-api-requirements.md) §5; [0004](../decisions/0004-identity-clusters-and-equivalence.md) A30"
 
 [[route]]
 routes = ["GET /entity/{id}/page"]
-purpose = "**The page bundle**: the entity JSON, the provenance response and the identity-line facts (minter, cluster members and canonical ID, sync state, retention and history policies, the `origin` chip's data) in one response, so an entity page reaches first byte within the four-call budget of [19](19-site-ui.md) §5.1. Cached as the entity is, by its `resolved_version`. The body is `{id, entity, provenance}`: the entity as `wbgetentities` serves it with every part and language, and the provenance response, which carries the identity-line facts; `datatypes` beside them, the data type of each property a snak names without saying its own; `visibility` for a restricted entity, as `ts-visibility` reports it; `badges`, the `class` badges of the entity, of each property its statements use and of each item they name as a value (at most 100 of these, properties first), as `ts-badges` reports them ([06](06-statements-and-properties.md) §6.2); and `redirects: {from, to}` where the ID given is a key-mapped provider's own item ID. It answers as `/provenance` does for an entity that is absent or not the caller's to read"
-sources = "[0012](../decisions/0012-api-requirements.md) A70, A92; [0114](../decisions/0114-badges.md) A1, A2"
+purpose = "**The page bundle**: the entity JSON, the provenance response and the identity-line facts (minter, cluster members and canonical ID, sync state, retention and history policies, the `origin` chip's data) in one response, so an entity page reaches first byte within the four-call budget of [19](19-site-ui.md) §5.1. Cached as the entity is, by its `resolved_version`. The body is `{id, entity, provenance}`: the entity as `wbgetentities` serves it with every part and language, and the provenance response, which carries the identity-line facts; `datatypes` beside them, the data type of each property a snak names without saying its own; `visibility` for a restricted entity, as `ts-visibility` reports it; `badges`, the `class` badges of the entity, of each property its statements use and of each item they name as a value (at most 100 of these, properties first), as `ts-badges` reports them ([06](06-statements-and-properties.md) §6.2); and `redirects: {from, to}` where the ID given is an alias of the entity: one merged into it, or a key-mapped provider's own item ID ([04](04-entities-and-identifiers.md) §4.12). It answers as `/provenance` does for an entity that is absent or not the caller's to read"
+sources = "[0012](../decisions/0012-api-requirements.md) A70, A92; [0114](../decisions/0114-badges.md) A1, A2; [0004](../decisions/0004-identity-clusters-and-equivalence.md) A30"
 
 [[route]]
 routes = ["GET /entity/{id}/proposals"]
@@ -320,8 +320,8 @@ sources = "[0012](../decisions/0012-api-requirements.md) §5; [0031](../decision
 
 [[route]]
 routes = ["POST /entity/{id}/erase"]
-purpose = "Erases every change set of the entity in the tenant's `local` partition, with `ts-erase`: with no `parts`, all of each, so that the entity is gone ([01](01-log-and-records.md) §5.3); with `parts` naming only `comment` and `attestation`, those. `reason`, `authority` and `comment` as for one revision; an entity the caller may not read is absent"
-sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A39"
+purpose = "Erases every change set of the entity in the tenant's `local` partition, with `ts-erase`: with no `parts`, all of each, so that the entity is gone ([01](01-log-and-records.md) §5.3); with `parts` naming only `comment` and `attestation`, those. `reason`, `authority` and `comment` as for one revision; an entity the caller may not read is absent. Of an entity merged into another, its own change sets and nothing of the other"
+sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A39; [0004](../decisions/0004-identity-clusters-and-equivalence.md) A30"
 
 [[route]]
 routes = ["POST /entity/{id}/mirror/erase", "POST /entity/{id}/mirror/release"]
@@ -330,8 +330,8 @@ sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A66; [0126](..
 
 [[route]]
 routes = ["GET /entity/{id}/referrers"]
-purpose = "Entities referring to this one, with their roles, paged, from `view.entity_ref` ([17](17-federation-and-publication.md) §5.3)"
-sources = "[0012](../decisions/0012-api-requirements.md) §5, A100"
+purpose = "Entities referring to this one, with their roles, paged, from `view.entity_ref` ([17](17-federation-and-publication.md) §5.3). Of an entity merged into another, those that still name it"
+sources = "[0012](../decisions/0012-api-requirements.md) §5, A100; [0004](../decisions/0004-identity-clusters-and-equivalence.md) A30"
 
 [[route]]
 routes = ["GET /entity/{id}/schemas"]

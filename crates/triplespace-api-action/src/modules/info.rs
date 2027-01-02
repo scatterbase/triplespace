@@ -48,6 +48,12 @@ async fn info_of(ctx: &Ctx, site: &Site, page: &PageAsk) -> Result<Map<String, V
                 m.insert("new".into(), if v2 { json!(true) } else { json!("") });
             }
         }
+        (None, Some(_)) if page.merged.is_some() => {
+            if let Some((_, revid)) = &page.merged {
+                m.insert("lastrevid".into(), json!(revid));
+            }
+            m.insert("redirect".into(), if v2 { json!(true) } else { json!("") });
+        }
         (None, Some(id)) => {
             let row = triplespace_projections::queries::entities::revision_and_size(
                 ctx.db(),
@@ -273,6 +279,7 @@ pub async fn info(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiEr
                 Some(id) => {
                     let ask = PageAsk {
                         id: None,
+                        merged: None,
                         doc: None,
                         page_id: id,
                         ns,

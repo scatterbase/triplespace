@@ -42,7 +42,7 @@ use triplespace_api_action::modules::entities::parse_id;
 use triplespace_api_action::{App, entity_json};
 use triplespace_projections::read;
 
-use crate::entity_route::{self, internal};
+use crate::entity_route::{self, Merged, internal};
 use crate::provenance;
 use scatter_wikibase_ids::TriplespaceId as _;
 
@@ -110,6 +110,26 @@ fn body(
     out
 }
 
+/// The data type of each property a snak of the entity names without saying it.
+async fn datatypes_of<C: triplespace_projections::common::Partitions>(
+    app: &App,
+    reader: &C,
+    tenant: &str,
+    entity: &Value,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut datatypes = BTreeMap::new();
+    for p in untyped_properties(entity) {
+        let Ok(property) = EntityId::parse(&p) else {
+            continue;
+        };
+        let current = read::current(reader, app.order(), tenant, &property).await?;
+        if let Some(d) = current.and_then(|c| c.resolved.entity.datatype) {
+            datatypes.insert(p, d.id().to_string());
+        }
+    }
+    Ok(datatypes)
+}
+
 /// The handler: with [`crate::labels`], the two routes of the four-call budget
 /// (0012 §5, A70).
 pub async fn handle(
@@ -126,7 +146,9 @@ pub async fn handle(
     };
     // The one answer every entity route gives for an entity that is absent, restricted or
     // deleted for this viewer (`entity_route::resolve`; 09 §5.3).
-    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text).await {
+    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text, Merged::Target)
+        .await
+    {
         Ok(r) => r,
         // A caller with no credential is told the same of an absent entity as anyone
         // else with none: that answer is public, tagged with the entity so that creating
@@ -161,7 +183,7 @@ pub async fn handle(
         .await
         .unwrap_or_else(|_| app.registry());
     // A keyed ID no graph holds is an empty entity, as `wbgetentities` serves it (0009 §4).
-    let mut tags = vec![http_cache::Subject::Entity(r.id.as_str().to_owned())];
+    let mut tags = r.subjects();
     let entity = match served_entity(&client, &r, current.as_ref(), registry, q.get("prefer")).await
     {
         Ok((entity, value_tags)) => {
@@ -172,22 +194,11 @@ pub async fn handle(
     };
     // The data type of each property a snak names without saying it, from the
     // property's current state.
-    let mut datatypes = BTreeMap::new();
     let reader = app.l0().reader(&client);
-    for p in untyped_properties(&entity) {
-        let Ok(property) = EntityId::parse(&p) else {
-            continue;
-        };
-        match read::current(&reader, app.order(), &r.tenant.slug, &property).await {
-            Ok(Some(c)) => {
-                if let Some(d) = &c.resolved.entity.datatype {
-                    datatypes.insert(p, d.id().to_string());
-                }
-            }
-            Ok(None) => {}
-            Err(e) => return internal(&e),
-        }
-    }
+    let datatypes = match datatypes_of(&app, &reader, &r.tenant.slug, &entity).await {
+        Ok(d) => d,
+        Err(e) => return internal(&e),
+    };
     // The visibility of a restricted local or keyed entity, for the Restricted pill
     // (19 §1.3), as `wbgetentities` reports it in `ts-visibility`.
     let visibility = if r.id.form() == IdForm::Foreign {

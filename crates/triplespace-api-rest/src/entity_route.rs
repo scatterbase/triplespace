@@ -12,6 +12,7 @@ use serde_json::json;
 use triplespace_api_action::App;
 use triplespace_api_action::auth::{Caller, bearer};
 use triplespace_api_action::forwarded::Origin;
+use triplespace_api_action::http_cache::Subject;
 use triplespace_api_action::modules::entities::parse_id;
 use triplespace_api_action::tenant::{self, Tenant};
 use triplespace_projections::read;
@@ -47,6 +48,16 @@ pub(crate) fn internal(e: &dyn std::fmt::Display) -> Response {
     error(StatusCode::INTERNAL_SERVER_ERROR, "internal", text)
 }
 
+/// What a route about an ID that was merged into another is about (04 §4.1; 0004 A30).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Merged {
+    /// The entity the ID stands for: a route that answers with an entity as it is now.
+    Target,
+    /// The ID itself: a route about its own records, its history and their erasure, or about
+    /// what names it. What the entity it was merged into holds is never taken for its own.
+    Itself,
+}
+
 /// The request, resolved.
 pub(crate) struct Resolved {
     /// The tenant.
@@ -57,19 +68,35 @@ pub(crate) struct Resolved {
     pub credentialed: bool,
     /// What the caller may do and read, for what the route withholds by viewer.
     pub effective: scatter_actors::evaluate::Effective,
-    /// The entity the ID given stands for, where it is a key-mapped provider's own item
-    /// ID and the entity is the keyed one it was written under (05 §4.1): the ID asked,
-    /// canonical.
+    /// The ID asked, canonical, where it is an alias of the entity: one merged into it
+    /// (04 §4.1), or a key-mapped provider's own item ID (05 §4.1).
     pub alias_of: Option<EntityId>,
+    /// The IDs the alias leads through to the entity, which an answer changes with.
+    pub through: Vec<EntityId>,
 }
 
-/// Resolves an entity route on a connection, or answers for it.
+impl Resolved {
+    /// The cache tags of an answer about the entity: its own and, where it was asked for by
+    /// an alias, those of every ID that leads to it.
+    pub(crate) fn subjects(&self) -> Vec<Subject> {
+        [&self.id]
+            .into_iter()
+            .chain(&self.alias_of)
+            .chain(&self.through)
+            .map(|i| Subject::Entity(i.as_str().to_owned()))
+            .collect()
+    }
+}
+
+/// Resolves an entity route on a connection, or answers for it. An ID merged into another
+/// stands for what `merged` says.
 pub(crate) async fn resolve(
     app: &App,
     client: &tokio_postgres::Client,
     origin: &Origin,
     headers: &HeaderMap,
     id_text: &str,
+    merged: Merged,
 ) -> Result<Resolved, Response> {
     let tenant = match tenant::resolve(app, client, origin, headers).await {
         Ok(Some(t)) => t,
@@ -106,19 +133,48 @@ pub(crate) async fn resolve(
             format!("\"{}\" names no registered provider", id.as_str()),
         ));
     }
+    let reader = app.l0().reader(client);
     // A key-mapped provider's own item ID resolves to the keyed entity (05 §4.1).
-    let (id, alias_of) =
-        match read::mapped_alias(&app.l0().reader(client), registry, &tenant.slug, &id)
-            .await
-            .map_err(|e| internal(&e))?
-        {
-            Some(target) => (target, Some(id)),
-            None => (id, None),
-        };
-    let current = read::current(&app.l0().reader(client), app.order(), &tenant.slug, &id)
+    let (mut id, mut alias_of) = match read::mapped_alias(&reader, registry, &tenant.slug, &id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        Some(target) => (target, Some(id)),
+        None => (id, None),
+    };
+    let mut current = read::current(&reader, app.order(), &tenant.slug, &id)
         .await
         .map_err(|e| internal(&e))?;
-    let held = current.is_some();
+    // An ID nothing is held for that was merged into another (04 §4.1).
+    let mut through = Vec::new();
+    let mut retired = false;
+    if current.is_none()
+        && let Some(alias) = read::alias(&reader, registry, &tenant.slug, &id)
+            .await
+            .map_err(|e| internal(&e))?
+    {
+        // Its own ACLs stand, whatever it was merged into, and so do those of each ID that an
+        // answer about the target is reached through.
+        let way: &[EntityId] = match merged {
+            Merged::Itself => &[],
+            Merged::Target => &alias.through,
+        };
+        if !alias_readable(&reader, &caller, &tenant.slug, &id, way).await? {
+            return Err(absent(&id));
+        }
+        match merged {
+            Merged::Itself => retired = true,
+            Merged::Target => {
+                through = alias.through;
+                alias_of = alias_of.or(Some(id));
+                id = alias.target;
+                current = read::current(&reader, app.order(), &tenant.slug, &id)
+                    .await
+                    .map_err(|e| internal(&e))?;
+            }
+        }
+    }
+    let held = current.is_some() || retired;
     // An entity under a restriction the caller does not satisfy is absent, and a deleted
     // one is to those outside its group (09 §5.3, §6.2); a private tenant's are absent for
     // everyone outside it (09 §4.7).
@@ -129,19 +185,8 @@ pub(crate) async fn resolve(
         .as_ref()
         .map(triplespace_projections::acl_read::Held::of)
         .unwrap_or_default();
-    let chain = triplespace_projections::acl_read::entity_chain(
-        &app.l0().reader(client),
-        &tenant.slug,
-        id.as_str(),
-        &holding,
-    )
-    .await
-    .map_err(|e| internal(&e))?;
-    let readable = scatter_actors::read_decision(
-        &caller.effective,
-        &chain,
-        scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
-    ) == scatter_actors::ReadDecision::Readable;
+    // A merged ID's own were asked above.
+    let readable = retired || readable(&reader, &caller, &tenant.slug, &id, &holding).await?;
     // A keyed ID no graph holds is still an entity (0009 §4); a source's is not.
     let keyed = id.form() == IdForm::Keyed
         && !triplespace_api_action::entity_json::is_source_id(&id, registry);
@@ -153,11 +198,9 @@ pub(crate) async fn resolve(
             .map_err(|e| internal(&e))?;
     }
     if !readable || (!held && !keyed) {
-        return Err(error(
-            StatusCode::NOT_FOUND,
-            "entity-not-found",
-            format!("no entity {}", id.as_str()),
-        ));
+        // Of an alias, the ID asked: an entity it leads to that the caller may not read is
+        // not named to them.
+        return Err(absent(alias_of.as_ref().unwrap_or(&id)));
     }
     let credentialed = caller.has_session() || bearer(headers).is_some();
     Ok(Resolved {
@@ -166,5 +209,53 @@ pub(crate) async fn resolve(
         credentialed,
         effective: caller.effective,
         alias_of,
+        through,
     })
+}
+
+/// The answer for an entity that is not there, or not there for this caller.
+fn absent(id: &EntityId) -> Response {
+    error(
+        StatusCode::NOT_FOUND,
+        "entity-not-found",
+        format!("no entity {}", id.as_str()),
+    )
+}
+
+/// [`readable()`] of an ID merged into another and of each ID on its `way`, by what is its
+/// own.
+async fn alias_readable<C: triplespace_projections::common::Partitions>(
+    reader: &C,
+    caller: &Caller,
+    tenant: &str,
+    id: &EntityId,
+    way: &[EntityId],
+) -> Result<bool, Response> {
+    for at in [id].into_iter().chain(way) {
+        let own = triplespace_projections::acl_read::Held::read(reader, tenant, at.as_str())
+            .await
+            .map_err(|e| internal(&e))?;
+        if !readable(reader, caller, tenant, at, &own).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether the caller may read `id`, held as `held` says (09 §9.2).
+async fn readable<C: triplespace_projections::common::Partitions>(
+    reader: &C,
+    caller: &Caller,
+    tenant: &str,
+    id: &EntityId,
+    held: &triplespace_projections::acl_read::Held,
+) -> Result<bool, Response> {
+    let chain = triplespace_projections::acl_read::entity_chain(reader, tenant, id.as_str(), held)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(scatter_actors::read_decision(
+        &caller.effective,
+        &chain,
+        scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
+    ) == scatter_actors::ReadDecision::Readable)
 }

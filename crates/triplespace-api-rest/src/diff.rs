@@ -54,7 +54,7 @@ use triplespace_projections::feed::iso8601;
 use triplespace_projections::queries::{self, activity::Facts as RowFacts};
 use triplespace_projections::revisions::{self, LocalRevision};
 
-use crate::entity_route::{self, error, internal};
+use crate::entity_route::{self, Merged, error, internal};
 
 /// The visibility bits of 0023 §5 that these routes act on, as `view.activity` holds them.
 const CONTENT_HIDDEN: i16 = 1;
@@ -432,7 +432,9 @@ pub async fn change(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text).await {
+    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text, Merged::Itself)
+        .await
+    {
         Ok(r) => r,
         Err(r) => return r,
     };
@@ -484,7 +486,9 @@ pub async fn compare(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text).await {
+    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text, Merged::Itself)
+        .await
+    {
         Ok(r) => r,
         Err(r) => return r,
     };

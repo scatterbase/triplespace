@@ -102,6 +102,24 @@ pub async fn local_revisions<C: Partitions>(
     Ok(out)
 }
 
+/// The header of the subject's newest local change set, which has its page's ID and its
+/// latest revision's: what is left of an entity `view.entity` has no row of, such as one
+/// merged into another (04 §4.1). `None` when the local graph has nothing of it.
+///
+/// # Errors
+///
+/// The database's, or a record that cannot be read.
+pub async fn newest<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    id: &EntityId,
+) -> Result<Option<Header>, String> {
+    Ok(local_revisions(client, tenant, id)
+        .await?
+        .pop()
+        .map(|r| r.header))
+}
+
 /// The operations of the subject's local records after `base`, in offset order: what a
 /// write on a stale base is patched around (0006 §8). `None` where that cannot be told,
 /// and the write must be refused: no record of the key is at `base` any more (a

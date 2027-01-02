@@ -45,7 +45,7 @@ use triplespace_projections::read;
 use triplespace_projections::sitelinks::{After, linked};
 
 use crate::acl::{context, status_of, write_body};
-use crate::entity_route::{self, error, internal};
+use crate::entity_route::{self, Merged, error, internal};
 
 /// The links a page holds when `limit` is not given.
 pub const DEFAULT_LIMIT: i64 = 50;
@@ -106,7 +106,8 @@ pub async fn get(
         Err(e) => return internal(&e),
     };
     let client: &tokio_postgres::Client = &pooled;
-    let r = match entity_route::resolve(&app, client, &origin, &headers, &id).await {
+    let r = match entity_route::resolve(&app, client, &origin, &headers, &id, Merged::Target).await
+    {
         Ok(r) => r,
         Err(r) => return r,
     };
@@ -142,7 +143,7 @@ pub async fn get(
         "application/json; charset=utf-8",
         json!({"id": r.id.as_str(), "sitelink": link_json(link, &rules.sites)}).to_string(),
         Keep::About.permitted(&method, r.credentialed, false, false),
-        &[Subject::Entity(r.id.as_str().to_owned())],
+        &r.subjects(),
     )
 }
 

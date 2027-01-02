@@ -330,7 +330,7 @@ The editor component itself is §5.5.
 
 ### 3.3 What a history covers
 
-*Sources: [0010](../decisions/0010-site-ui.md) §5, §5.1; [0039](../decisions/0039-files-and-media.md) §18; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §5.*
+*Sources: [0010](../decisions/0010-site-ui.md) §5, §5.1; [0039](../decisions/0039-files-and-media.md) §18; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §5; [0004](../decisions/0004-identity-clusters-and-equivalence.md) A30.*
 
 **One backing.** The history of an entity is read from `view.entity_history (tenant, canonical_id, time, partition, offset, kind, member)`, which composition writes ([03](03-storage-caches-and-search.md); [16](16-logs-feeds-and-notifications.md) §3.2): one row per record in any source partition keyed to the entity or a member of its cluster, and one per upstream log event keyed to a member, each with its kind and the member it is keyed to. The page is one keyset query over that index, bounded by the entity's own record count, served by `GET /entity/{id}/history` ([18](18-api.md) §3.2); nothing is merged from `log.record` or `view.activity` at request time, and upstream log events are not activity rows.
 
@@ -344,6 +344,8 @@ It covers records in every source partition:
 - local change sets;
 - mirror records;
 - log events such as retention changes, `convert`, redirects and `erase`.
+
+**An item merged into another keeps its history** ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A30). Its page goes to the other item's with a `302`, as a Domain's `Item:XDQ9` does, but `?action=history`, `?diff=` and `?oldid=` on its own title show what was done to it there. The revision that merged it is shown as a line saying which item the page is now a redirect to. Nothing on those pages is editable.
 
 A document page's history lists its records in the `pages` partition, from `view.activity`. A file page's interleaves uploads with text and statement revisions, each row labelled by kind ([0039](../decisions/0039-files-and-media.md) §18).
 

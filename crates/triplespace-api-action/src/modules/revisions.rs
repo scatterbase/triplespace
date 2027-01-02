@@ -288,6 +288,12 @@ pub(crate) async fn content_at(
     else {
         return Ok(None);
     };
+    // After a redirect the page is one, as Wikibase keeps it, whatever it was before.
+    if let Some(to) = &state.redirect_to {
+        return Ok(Some(
+            json!({"entity": id.as_str(), "redirect": to.as_str()}).to_string(),
+        ));
+    }
     let Some(mut entity) = state.entity else {
         return Ok(Some(String::new()));
     };

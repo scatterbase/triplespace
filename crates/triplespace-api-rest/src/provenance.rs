@@ -23,7 +23,7 @@ use scatter_wikibase_resolve::Correction;
 use serde_json::{Map, Value, json};
 use triplespace_api_action::App;
 
-use crate::entity_route;
+use crate::entity_route::{self, Merged};
 use scatter_wikibase_ids::TriplespaceId as _;
 use triplespace_api_action::entity_json::iso8601;
 use triplespace_api_action::forwarded::Origin;
@@ -381,10 +381,13 @@ pub async fn handle(
     // Does the entity exist for this viewer? The one answer every entity route gives
     // (`entity_route::resolve`): a restricted, deleted or private tenant's entity is not
     // found (09 §5.3).
-    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text).await {
+    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text, Merged::Target)
+        .await
+    {
         Ok(r) => r,
         Err(r) => return r,
     };
+    let tags = r.subjects();
     let (tenant, id, credentialed) = (r.tenant, r.id, r.credentialed);
     let body = match kept(&app, &client, &tenant, &id).await {
         Ok(body) => body.to_string(),
@@ -397,7 +400,7 @@ pub async fn handle(
         "application/json; charset=utf-8",
         body,
         class,
-        &[http_cache::Subject::Entity(id.as_str().to_owned())],
+        &tags,
     )
 }
 
