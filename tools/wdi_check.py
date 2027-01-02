@@ -333,6 +333,19 @@ def main():
         return f"{item.wd_item_id}" + (f" (floor {a.item_floor})" if a.item_floor else "")
     step("write: new item above the counter floor", new_item, skip=skip_w)
 
+    def merged():
+        def made(word):
+            item = engine(new_item=True, data=[])
+            item.set_label(f"wdi {word} {stamp}", lang="en")
+            item.write(lg, edit_summary="wdi_check: new item to merge")
+            return item.wd_item_id
+        source, target = made("merged"), made("merge target")
+        out = wdi_core.WDItemEngine.merge_items(source, target, lg, mediawiki_api_url=api_url)
+        if out.get("redirected") != 1 or out["to"]["id"] != target:
+            raise RuntimeError(f"{source} into {target}: {out}")
+        return f"{source} merged into {target}"
+    step("write: WDItemEngine.merge_items", merged, skip=skip_w)
+
     failures = sum(1 for _, ok in results if ok is False)
     passed = sum(1 for _, ok in results if ok is True)
     skipped = sum(1 for _, ok in results if ok is None)

@@ -636,6 +636,18 @@ sources = "[0012](../decisions/0012-api-requirements.md) §4, A106"
 
 [[module]]
 kind = "wikibase"
+modules = ["wbmergeitems"]
+changes = "What a merge is, by whose the two items are: §2.5. Between two items of one namespace, Wikibase's parameters, answer and errors: `not-item`, `cant-merge-self`, `cant-load-entity-content` for a redirect, and `failed-modify` for a conflict, whose `extradata` is Wikibase's sentence and whose `conflict` says what is in the way: `kind` (`description`, `sitelink` or `statement`) and `on`, the language, the site or the properties. Between two namespaces it writes a `same-as`, needs `ts-link` beside `item-merge`, answers `redirected: 0`, and warns where the link is held ([04](04-entities-and-identifiers.md) §4.11)"
+sources = "[0084](../decisions/0084-wikibase-writes-against-the-resolved-view.md) §2, A4"
+
+[[module]]
+kind = "wikibase"
+modules = ["wbcreateredirect"]
+changes = "As in Wikibase, for items, with `origin-not-empty` judged by what the tenant's own graph says of the source; and for a property, to another of the wiki's or a mirrored one ([04](04-entities-and-identifiers.md) §4.10), which needs `ts-linkproperty` in place of `item-redirect`, one data type on both, and no empty source. `target-is-incompatible` for any other pair, `target-is-redirect` for a target that is a redirect itself"
+sources = "[0004](../decisions/0004-identity-clusters-and-equivalence.md) §9, A32"
+
+[[module]]
+kind = "wikibase"
 modules = ["wbladdform", "wblremoveform", "wbleditformelements", "wbladdsense", "wblremovesense", "wbleditsenseelements", "wblmergelexemes"]
 changes = "WikibaseLexeme's modules, with its parameters and errors"
 sources = "[0066](../decisions/0066-lexemes.md) §8"

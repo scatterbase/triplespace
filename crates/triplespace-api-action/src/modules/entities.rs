@@ -435,10 +435,14 @@ async fn restricted(
 ) -> Result<serde_json::Map<String, Value>, ApiError> {
     let mut visibility = serde_json::Map::new();
     for (key, v) in entries {
-        if v.get("missing").is_some() || !v.get("id").is_some_and(|i| i == key) {
+        // An alias is as its target is, whose state it is answered with.
+        let Some(served) = v.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if v.get("missing").is_some() || (served != key && v.get("redirects").is_none()) {
             continue;
         }
-        let Ok(id) = parse_id(key) else { continue };
+        let Ok(id) = parse_id(served) else { continue };
         if id.form() == IdForm::Foreign {
             continue;
         }
@@ -527,9 +531,10 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             entity_json::filter(&mut v, &props, &languages);
             sites.apply(&mut v);
         }
-        // Keyed by the canonical ID, as Wikibase keys by the normalized one; a redirect
-        // by its target's, as Wikibase keys a redirected entity.
-        let key = if v.get("missing").is_some() {
+        // Keyed by the canonical ID, as Wikibase keys by the normalized one; a redirect by
+        // its own, as Wikibase keys what was asked for, which is how WikibaseIntegrator
+        // finds it. 0004 §1 (A33)
+        let key = if v.get("missing").is_some() || v.get("redirects").is_some() {
             given
         } else {
             v.get("id")
@@ -597,8 +602,10 @@ async fn class_badges(
     if found.is_empty() {
         return Ok(None);
     }
-    let key = served
-        .get("id")
+    // Under the key its entity is under.
+    let alias = served.pointer("/redirects/from");
+    let key = alias
+        .or_else(|| served.get("id"))
         .and_then(Value::as_str)
         .unwrap_or(id.as_str())
         .to_string();

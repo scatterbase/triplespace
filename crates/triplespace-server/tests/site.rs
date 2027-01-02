@@ -393,7 +393,7 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
     .await;
     let v: serde_json::Value = serde_json::from_str(&api.body).unwrap();
     assert_eq!(
-        v["entities"]["domain:wikipedia.org"]["redirects"],
+        v["entities"]["XDQ11"]["redirects"],
         serde_json::json!({"from": "XDQ11", "to": "domain:wikipedia.org"}),
         "{}",
         api.body

@@ -2120,6 +2120,42 @@ fn module_parameters(name: &str) -> Vec<Value> {
             Value::Object(if n == "badges" { multi(p, 50) } else { p })
         })
         .collect(),
+        "wbmergeitems" => {
+            let mut given: Vec<_> = [
+                ("fromid", json!("string")),
+                ("toid", json!("string")),
+                ("ignoreconflicts", json!(super::merge::CONFLICTS)),
+                ("summary", json!("string")),
+                ("tags", json!("tags")),
+                ("bot", json!("boolean")),
+                ("token", json!("string")),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (n, t))| parameter(i, n, t))
+            .collect();
+            for id in &mut given[..2] {
+                id.insert("required".into(), json!(true));
+            }
+            given[2] = multi(given[2].clone(), 50);
+            given.into_iter().map(Value::Object).collect()
+        }
+        "wbcreateredirect" => {
+            let mut given: Vec<_> = [
+                ("from", json!("string")),
+                ("to", json!("string")),
+                ("token", json!("string")),
+                ("bot", json!("boolean")),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (n, t))| parameter(i, n, t))
+            .collect();
+            for id in &mut given[..2] {
+                id.insert("required".into(), json!(true));
+            }
+            given.into_iter().map(Value::Object).collect()
+        }
         "wblinktitles" => [
             ("tosite", json!("string")),
             ("totitle", json!("string")),

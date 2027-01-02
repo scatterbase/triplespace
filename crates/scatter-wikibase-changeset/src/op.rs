@@ -133,7 +133,7 @@ pub struct SitelinkPatch {
 }
 
 /// A link between entities (0004 §9), as `same-as`, `different-from` and
-/// `equivalent-property` carry it, and as `remove` repeats it in `link`.
+/// `equivalent-property` carry it, or a local `redirect`, as `remove` repeats it in `link`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Link {
@@ -152,16 +152,24 @@ pub enum Link {
         /// Both members.
         ids: Vec<EntityId>,
     },
+    /// The first stands for the second: retracted, it stands for itself again.
+    Redirect {
+        /// The retired ID, the record's key.
+        from: EntityId,
+        /// What it stood for.
+        to: EntityId,
+    },
 }
 
 impl Link {
-    /// The members.
+    /// The members; none of a redirect, which joins no cluster.
     #[must_use]
     pub fn ids(&self) -> &[EntityId] {
         match self {
             Self::SameAs { ids }
             | Self::DifferentFrom { ids }
             | Self::EquivalentProperty { ids } => ids,
+            Self::Redirect { .. } => &[],
         }
     }
 
@@ -172,6 +180,7 @@ impl Link {
             Self::SameAs { .. } => "same-as",
             Self::DifferentFrom { .. } => "different-from",
             Self::EquivalentProperty { .. } => "equivalent-property",
+            Self::Redirect { .. } => "redirect",
         }
     }
 }
@@ -643,7 +652,7 @@ impl Operation {
             Self::SameAs { ids, .. }
             | Self::DifferentFrom { ids, .. }
             | Self::EquivalentProperty { ids, .. } => Some(ids),
-            Self::Remove { link: Some(l), .. } => Some(l.ids()),
+            Self::Remove { link: Some(l), .. } if !l.ids().is_empty() => Some(l.ids()),
             _ => None,
         }
     }

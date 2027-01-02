@@ -875,6 +875,10 @@ async fn left_under(cx: &PgCx, record: &Record) -> Result<Left, String> {
             }
             Operation::Adopt {
                 entity: Some(_), ..
+            }
+            | Operation::Remove {
+                link: Some(Link::Redirect { .. }),
+                ..
             } => {
                 alias = None;
                 continue;
@@ -991,10 +995,16 @@ async fn local_record(
                 Ok(Applied::rows(1))
             };
         }
-        // A whole state of an ID a redirect had retired: it stands for itself again.
+        // A whole state of an ID a redirect had retired, or the redirect taken back (04
+        // §4.10): it stands for itself again.
         Operation::Adopt {
             id,
             entity: Some(_),
+            ..
+        }
+        | Operation::Remove {
+            id: Some(id),
+            link: Some(Link::Redirect { .. }),
             ..
         } => {
             if !block.retired.remove(id.as_str()) {
@@ -1828,6 +1838,49 @@ pub async fn retired_to<C: PgClient>(
     ids: &[String],
 ) -> Result<BTreeMap<String, String>, String> {
     Ok(retired_among(client, tenant, ids).await?.0)
+}
+
+/// Whether the local records under an entity's key from an offset on leave its ID retired by
+/// a redirect, so that nothing said of it is served (04 §4.1). Asked of the log and not of
+/// `view.retired`, which is written after the unit of work that wrote the redirect.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn redirected_since<C: PgClient>(
+    client: &C,
+    partition: u64,
+    key: &str,
+    from: u64,
+) -> Result<bool, String> {
+    let records = scatter_log_postgres::log::read_by_key_from(client, partition, key, from)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut retired = false;
+    for (_, record) in &records {
+        if record.header().payload_type != PAYLOAD_CHANGESET {
+            continue;
+        }
+        match operation(record)?.as_deref() {
+            Some(
+                Operation::Redirect { upstream: None, .. }
+                | Operation::Adopt {
+                    redirect: Some(_), ..
+                },
+            ) => retired = true,
+            Some(
+                Operation::Adopt {
+                    entity: Some(_), ..
+                }
+                | Operation::Remove {
+                    link: Some(Link::Redirect { .. }),
+                    ..
+                },
+            ) => retired = false,
+            _ => {}
+        }
+    }
+    Ok(retired)
 }
 
 /// For each of `ids` that is a local property the tenant's own redirect retired, the property

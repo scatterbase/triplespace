@@ -375,14 +375,15 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
     let router = site(&database, &key_file).await;
     let mut anon = Browser::of(&router);
 
-    // `wbgetentities`: the target, keyed by its own ID, with `redirects` beside it, straight
-    // and through a chain.
+    // 0004 §1 (A33). `wbgetentities`: the target, keyed by the ID asked for, with `redirects`
+    // beside it, straight and through a chain.
     for from in ["Q2", "Q3"] {
         let v = anon.api(&format!("action=wbgetentities&ids={from}")).await;
-        let found = &v["entities"]["Q1"];
+        let found = &v["entities"][from];
+        assert_eq!(found["id"], "Q1", "{v}");
         assert_eq!(found["labels"]["en"]["value"], "Kept", "{v}");
         assert_eq!(found["redirects"], json!({"from": from, "to": "Q1"}), "{v}");
-        assert!(v["entities"].get(from).is_none(), "{v}");
+        assert!(v["entities"].get("Q1").is_none(), "{v}");
         // `redirects=no`: as a deleted entity is.
         let v = anon
             .api(&format!("action=wbgetentities&ids={from}&redirects=no"))
@@ -573,10 +574,12 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
     }
     let v = owner.api("action=wbgetentities&ids=Q5").await;
     assert_eq!(
-        v["entities"]["Q6"]["redirects"],
+        v["entities"]["Q5"]["redirects"],
         json!({"from": "Q5", "to": "Q6"}),
         "{v}"
     );
+    // The target's restriction is said of the entry that shows it.
+    assert!(v["ts-visibility"]["Q5"].is_object(), "{v}");
 
     // And one that is restricted itself is missing, though its target is public.
     let g = owner

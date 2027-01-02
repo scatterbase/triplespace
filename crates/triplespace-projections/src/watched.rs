@@ -8,7 +8,7 @@
 //!   does not exist yet. So the star on a subject and on its talk page toggle one row
 //!   ([`of_page`], [`of_title`]).
 //! - **What a watch set covers** is each target's *one target* set, expanded when it is
-//!   read: an entity and its talk page; a page and its talk page; an actor's user page and
+//!   read: an entity, what it was merged into, and their talk pages; a page and its talk page; an actor's user page and
 //!   user talk page; a title's page once there is one; and every thread attached, home or
 //!   listing, to any talk page or board among them, so a thread that moves, is listed or is
 //!   detached joins or leaves the set at once ([`expand`]).
@@ -219,6 +219,7 @@ pub async fn expand<C: PgClient>(
     targets: &[Target],
 ) -> Result<Expanded, String> {
     use std::collections::HashMap;
+    use std::collections::hash_map::Entry;
     let mut x = Expanded::default();
     // Page ID → watch index; actor key → index; entity page ID → index.
     let mut page_of: HashMap<i64, usize> = HashMap::new();
@@ -259,6 +260,24 @@ pub async fn expand<C: PgClient>(
             }
             _ => {}
         }
+    }
+    // What an entity was merged into is watched with it (16 §4.3): the watch keeps the ID it
+    // was made of, and is of that alone again when the merge is taken back.
+    let mut step = entity_ids.clone();
+    for _ in 0..crate::identity::MOST_REDIRECTS {
+        let next = crate::identity::retired_to(client, tenant, &step).await?;
+        step.clear();
+        for (from, to) in next {
+            let of = x.origin[&(target_kind::ENTITY, from)];
+            if let Entry::Vacant(new) = x.origin.entry((target_kind::ENTITY, to.clone())) {
+                new.insert(of);
+                step.push(to);
+            }
+        }
+        if step.is_empty() {
+            break;
+        }
+        entity_ids.extend(step.iter().cloned());
     }
     // An actor's user page and user talk page, by name.
     let actors: Vec<String> = actor_of.keys().cloned().collect();

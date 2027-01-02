@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-29 (A27)
+- **Updated:** 2027-01-02 (A28)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0011](0011-logs.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -294,3 +294,10 @@ Replaced text: 16 §4.4.
 - **Source:** Direct: Claude, while building the completion of 0126, 2026-12-29; unconfirmed
 - **Change:** amends §1
 - **Summary:** A feed asked for by its actor, as its target set (contributions) or as its actor filter (`rcuser`, `GET /activity?actor=`), leaves out a row whose record's user is hidden, and a feed that leaves an account's rows out (`rcexcludeuser`, `exclude_actor`, the reader's own exclusion) keeps such a row. §1 had contributions as the actor filter over the everything set with nothing said of a hidden user, and the filter compared the row's stored actor key, so `list=usercontribs` of an account listed, to everyone, a revision whose user `action=revisiondelete` had hidden: the row showed no actor, and the list it was in said whose it was. The hiding battery's test of a record's parts found it (0126 A46). Two calls of Claude's: the rule is the same for every viewer, the group the hiding leaves the user to included, because the feed's rows already withhold a hidden user from every viewer and a list that held the row for some would have to say so in a way the row does not; and the exclusion keeps the row, where leaving it out would say whose it is by its absence, as a hidden account's exclusion is run with nothing left out (0128 A13). The account itself no longer sees such a revision among its own contributions. `prop=revisions` with `rvuser` goes through the same filter and was found to list nothing before or after, since it passes the name where the filter takes a key; that is not changed here. Replaced text: 16 §4.1.
+
+### A28. A watch of an item covers what it was merged into
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building `wbmergeitems` and `wbcreateredirect` (James: "Start on wbcreateredirect and wbmergeitems next"), 2027-01-02; unconfirmed
+- **Change:** extends §3
+- **Summary:** A watch of an entity that a redirect retired covers the entity it stands for, found when the watchlist is read. 16 §4.3 said that a merge never loses a watch, and nothing expanded one. Wikibase copies the source's watchers to the target when it merges; that was built first and taken out, since a copy outlives a merge that is taken back and the chapter had chosen the read. The target is not shown as watched itself (`prop=info`, the star), because no watch is of it. Not built: the same for the notifications of a watch with `notify`, and the other members of a cluster. Chapter text: 16 §4.3.

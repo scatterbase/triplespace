@@ -66,11 +66,16 @@ fn wikibase(m: &Messages, auto: &str) -> Option<String> {
     if !m.has(&msg) {
         return None;
     }
-    // The first argument is a count; the second is the language or the site.
-    let mut it = args.split('|');
-    let count = it.next().unwrap_or_default().trim();
-    let first = it.next().unwrap_or_default().trim();
-    Some(m.with(&msg, &[first, count]))
+    // The first argument is a count; the second is the language or the site, and is empty
+    // where there is neither (`wbmergeitems-to:0||Q2`, `wbcreateredirect:0||Q1|Q2`): what
+    // the comment is about is then its last.
+    let args: Vec<&str> = args.split('|').map(str::trim).collect();
+    let count = args.first().copied().unwrap_or_default();
+    let about = match args.get(1).copied().unwrap_or_default() {
+        "" => args.iter().skip(1).last().copied().unwrap_or_default(),
+        named => named,
+    };
+    Some(m.with(&msg, &[about, count]))
 }
 
 /// The links of a run of text.
@@ -231,6 +236,21 @@ mod tests {
                 },
             ]
         );
+        // A merge and a redirect name an item where another names a language.
+        for (comment, words) in [
+            ("/* wbmergeitems-to:0||Q2 */", "Merged item into Q2"),
+            ("/* wbmergeitems-from:0||Q1 */", "Merged item from Q1"),
+            ("/* wbcreateredirect:0||Q1|Q2 */", "Redirected to Q2"),
+        ] {
+            assert_eq!(
+                parts(&m, comment, None),
+                vec![Part::Auto {
+                    text: words.into(),
+                    href: None,
+                    more: false,
+                }]
+            );
+        }
         // One it has no words for is shown as written.
         assert_eq!(
             parts(&m, "/* wbsomething-new:1| */", None),

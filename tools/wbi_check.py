@@ -369,6 +369,22 @@ def main():
         return f"{new.id} has enwiki:{title}, and is found by it"
     step("write: new item with a sitelink, found by site and title", sitelink, skip=skip_w)
 
+    def merged():
+        def made(word):
+            new = wbi.item.new()
+            new.labels.set(language="en", value=f"wbi {word} {stamp}")
+            return new.write(summary="wbi_check: new item to merge").id
+        source, target = made("merged"), made("merge target")
+        out = wbi_helpers.merge_items(from_id=source, to_id=target, login=state["login"])
+        if out.get("redirected") != 1 or out["to"]["id"] != target:
+            raise RuntimeError(f"{source} into {target}: {out}")
+        item = wbi.item.get(entity_id=source)
+        aliases = [alias.value for alias in item.aliases.get("en") or []]
+        if item.id != target or aliases != [f"wbi merged {stamp}"]:
+            raise RuntimeError(f"{source} is read as {item.id}, with the aliases {aliases}")
+        return f"{source} merged into {target}, and read as it"
+    step("write: wbi_helpers.merge_items", merged, skip=skip_w)
+
     step("write: new property above the counter floor",
          lambda: create_property("string", f"wbi property {stamp}")
          + (f" (floor {a.property_floor})" if a.property_floor else ""),

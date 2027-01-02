@@ -485,7 +485,7 @@ async fn a_retired_propertys_statements_are_its_targets_everywhere() {
         .api(&format!("action=wbgetentities&ids={old_id}"))
         .await;
     assert_eq!(
-        v["entities"]["WDP585"]["redirects"],
+        v["entities"]["P1"]["redirects"],
         json!({"from": old_id, "to": "WDP585"}),
         "{v}"
     );

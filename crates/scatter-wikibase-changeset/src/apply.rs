@@ -19,7 +19,7 @@ use scatter_wikibase_model::statement::{Rank, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::op::{Operation, Retention};
+use crate::op::{Link, Operation, Retention};
 
 /// A local correction of a statement another graph asserts (0002 §7): a rank, or a
 /// suppression. A later override on the same statement replaces the earlier one.
@@ -224,11 +224,15 @@ impl LocalState {
             sitelinks,
             references,
             qualifiers,
+            link,
             ..
         } = op
         else {
             return;
         };
+        if let Some(Link::Redirect { .. }) = link {
+            self.redirect_to = None;
+        }
         let Some(e) = self.entity.as_mut() else {
             return;
         };

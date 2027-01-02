@@ -128,7 +128,7 @@ impl Reading {
 }
 
 /// How the tenant reads sitelinks, asking Postgres: what a write goes by.
-async fn rules(ctx: &Ctx) -> Result<Arc<LinkRules>, ApiError> {
+pub(super) async fn rules(ctx: &Ctx) -> Result<Arc<LinkRules>, ApiError> {
     ctx.client
         .link_rules(&ctx.tenant.slug)
         .await

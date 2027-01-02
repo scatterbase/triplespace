@@ -17,6 +17,7 @@
 //! The revision the module reports is the last record's.
 
 use scatter_ingest::IngestError;
+use scatter_ingest::store::IngestStore as _;
 use scatter_ingest::write::{Attestation, Request, hold_numbers, write_operation};
 use scatter_projection::Backend as _;
 use scatter_wikibase_changeset::{Operation, Touches};
@@ -380,7 +381,7 @@ async fn patch_base(
 
 /// The refusal of an edit whose result would not be a valid entity, or of an ID in it that is
 /// no entity's.
-fn not_valid(problems: &[scatter_wikibase_changeset::Problem]) -> ApiError {
+pub(crate) fn not_valid(problems: &[scatter_wikibase_changeset::Problem]) -> ApiError {
     let named = problems
         .iter()
         .find_map(crate::modules::entities::not_an_entity);
@@ -456,6 +457,126 @@ async fn join(
     Ok(())
 }
 
+/// The request every record of an edit is written by: who makes it, under which tags.
+fn request_of(ctx: &Ctx, meta: &EditMeta) -> Result<Request, ApiError> {
+    let actor = ctx
+        .caller
+        .identity
+        .actor_key
+        .clone()
+        .ok_or_else(|| ApiError::permission_denied("edit"))?;
+    let mut attestation = Attestation::by(&actor);
+    attestation.tags.clone_from(&meta.tags);
+    if meta.bot && ctx.caller.effective.holds("bot") {
+        attestation.tags.push("bot".into());
+    }
+    Ok(Request::new(&ctx.tenant.slug, attestation, now_micros()))
+}
+
+/// What an edit of several entities writes to one of them.
+#[derive(Debug, Clone)]
+pub struct Part {
+    /// The operations, all of them the entity's.
+    pub ops: Vec<Operation>,
+    /// The comment of each of their records.
+    pub comment: Option<String>,
+}
+
+/// Whether each entity of `seen` is as it was read, asked under the lock on the tenant's
+/// local partition, which is then held until the unit of work is over: an entity written
+/// since is an `editconflict`.
+async fn still_as_seen(
+    ctx: &Ctx,
+    cx: &mut triplespace_projections::PgCx,
+    seen: &[&Current],
+) -> Result<(), ApiError> {
+    let store = ctx.app.store();
+    let partition = store
+        .partition(cx, &ctx.tenant.slug, "local")
+        .await
+        .map_err(ApiError::internal)?;
+    // A tenant that has written nothing of its own has nothing newer either.
+    let Some(partition) = partition else {
+        return Ok(());
+    };
+    store
+        .lock_partition(cx, partition)
+        .await
+        .map_err(ApiError::internal)?;
+    for current in seen {
+        let id = &current.resolved.entity.id;
+        let latest = store
+            .latest_for_key(cx, partition, id.as_str())
+            .await
+            .map_err(ApiError::internal)?
+            .map(|(offset, _)| offset);
+        if latest > current.local_offset {
+            return Err(
+                edit_conflict(current.lastrevid.unwrap_or(0), current.local_revid)
+                    .with("id", json!(id.as_str()))
+                    .with("latestoffset", json!(latest)),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Writes an edit of several entities, a merge, in one unit of work: each part's records in
+/// order, under the part's own comment. Every entity of `seen` must be as the edit read it,
+/// whether or not the edit writes to it. Answers the revision ID of each part's last record,
+/// `None` where it has none.
+pub async fn commit_parts(
+    ctx: &Ctx,
+    parts: &[Part],
+    meta: &EditMeta,
+    seen: &[&Current],
+) -> Result<Vec<Option<u64>>, ApiError> {
+    // 0084 §2 (A4)
+    let ops: Vec<Operation> = parts.iter().flat_map(|p| p.ops.clone()).collect();
+    let mut request = request_of(ctx, meta)?;
+    let signatures = crate::signing::for_records(ctx, ops.len()).await?;
+    let store = ctx.app.store();
+    let registry = ctx.registry().await?;
+    let mut cx = store.begin().await?;
+    let mut written_keys = Vec::new();
+    let mut revids = Vec::new();
+    let done = async {
+        join(ctx, &mut cx, &mut request, &ops).await?;
+        still_as_seen(ctx, &mut cx, seen).await?;
+        let mut signatures = signatures.into_iter();
+        for part in parts {
+            request.comment.clone_from(&part.comment);
+            let mut revid = None;
+            for op in &part.ops {
+                request.signature = signatures.next();
+                let pipeline = ctx.app.pipeline();
+                let written = write_operation(store, pipeline, &mut cx, &request, op, registry)
+                    .await
+                    .map_err(|e| match e {
+                        IngestError::Invalid(problems) => not_valid(&problems),
+                        e => {
+                            crate::signing::refusal(&e).unwrap_or_else(|| ApiError::failed_save(&e))
+                        }
+                    })?;
+                written_keys.extend(written.record.header().key.clone());
+                revid = written.record.header().revid;
+            }
+            revids.push(revid);
+        }
+        Ok::<_, ApiError>(())
+    };
+    if let Err(e) = Box::pin(done).await {
+        let _ = store.rollback(cx).await;
+        return Err(e);
+    }
+    store.commit(cx).await?;
+    ctx.app
+        .l0()
+        .forget_versions(&ctx.tenant.slug, &written_keys)
+        .await;
+    Ok(revids)
+}
+
 /// Writes the operations of one edit in one unit of work.
 pub async fn commit(
     ctx: &Ctx,
@@ -471,20 +592,9 @@ pub async fn commit(
             records: 0,
         });
     }
-    let actor = ctx
-        .caller
-        .identity
-        .actor_key
-        .clone()
-        .ok_or_else(|| ApiError::permission_denied("edit"))?;
-    let mut attestation = Attestation::by(&actor);
-    attestation.tags.clone_from(&meta.tags);
-    if meta.bot && ctx.caller.effective.holds("bot") {
-        attestation.tags.push("bot".into());
-    }
+    let mut request = request_of(ctx, meta)?;
     // One signature for each record, or none (07 §5.4).
     let signatures = crate::signing::for_records(ctx, ops.len()).await?;
-    let mut request = Request::new(&ctx.tenant.slug, attestation, now_micros());
     request.comment.clone_from(&meta.summary);
     request.base_offset = match (meta.baserevid, before) {
         // A base in a mirror's range (18 §1.3) is what an entity with no local history
@@ -521,12 +631,16 @@ pub async fn commit(
     let mut lastrevid = None;
     let mut records = 0;
     let mut written_keys = Vec::new();
+    // Where the edit's records are: the partition and the entity's key in it.
+    let mut at = None;
     for (n, op) in ops.iter().enumerate() {
         request.signature = signatures.get(n).cloned();
         match write_operation(store, pipeline, &mut cx, &request, op, registry).await {
             Ok(written) => {
-                lastrevid = written.record.header().revid;
-                written_keys.extend(written.record.header().key.clone());
+                let header = written.record.header();
+                lastrevid = header.revid;
+                at = header.key.clone().map(|key| (header.partition, key));
+                written_keys.extend(header.key.clone());
                 request.base_offset = Some(written.offset());
                 request.base_absent = false;
                 records += 1;
@@ -551,6 +665,26 @@ pub async fn commit(
                     crate::signing::refusal(&e).unwrap_or_else(|| ApiError::failed_save(&e))
                 );
             }
+        }
+    }
+    // A merge that was committed since the entity was read has made its ID stand for
+    // another: what this edit says would be said where nobody reads it. The appends above
+    // hold the log's lock, so no merge comes between this and the commit. 0084 §2 (A4)
+    if let (Some(before), Some((partition, key))) = (before, &at) {
+        let since = before.local_offset.map_or(0, |offset| offset + 1);
+        let merged =
+            triplespace_projections::identity::redirected_since(&cx, *partition, key, since).await;
+        let refusal = match merged {
+            Ok(false) => None,
+            Ok(true) => Some(edit_conflict(
+                meta.baserevid.unwrap_or(0),
+                before.local_revid,
+            )),
+            Err(e) => Some(ApiError::internal(e)),
+        };
+        if let Some(refusal) = refusal {
+            let _ = store.rollback(cx).await;
+            return Err(refusal);
         }
     }
     store.commit(cx).await?;

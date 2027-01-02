@@ -972,7 +972,21 @@ fn shape_remove(op: &Operation, cx: &Context<'_>, out: &mut Vec<Problem>) {
     {
         check_statement_subject(sid, op, out);
     }
-    if let Some(l) = link {
+    if let Some(Link::Redirect { from, to }) = link {
+        if let Some(id) = id
+            && id != from
+        {
+            out.push(Problem::IdMismatch {
+                id: id.clone(),
+                entity: from.clone(),
+            });
+        }
+        let before = out.len();
+        shape_redirect(from, to, None, cx, out);
+        // One that should not have been made is still taken back.
+        let made = out.split_off(before).into_iter();
+        out.extend(made.filter(|p| !matches!(p, Problem::PropertyTypes { .. })));
+    } else if let Some(l) = link {
         let property = matches!(l, Link::EquivalentProperty { .. });
         check_link(id.as_ref(), l.ids(), property, cx, out);
     }

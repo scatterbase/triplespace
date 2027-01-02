@@ -487,6 +487,28 @@ def main():
         return f"dewiki:{de} joined enwiki:{en} on {by_de[0]}"
     step("write: wblinktitles, a page joining another's item", link_titles, skip=skip_w)
 
+    def merged():
+        def made(word):
+            item = pywikibot.ItemPage(repo)
+            item.editLabels({"en": f"pwb {word} {stamp}"}, summary="pwb_check: new item to merge")
+            return item
+        source, target = made("merged"), made("merge target")
+        source.mergeInto(target, summary="pwb_check: merge")
+        fresh = pywikibot.ItemPage(repo, source.id)
+        if not fresh.isRedirectPage() or fresh.getRedirectTarget().id != target.id:
+            raise RuntimeError(f"{source.id} is no redirect to {target.id}")
+        aliases = pywikibot.ItemPage(repo, target.id).get(force=True)["aliases"].get("en", [])
+        if f"pwb merged {stamp}" not in aliases:
+            raise RuntimeError(f"{target.id} has the aliases {aliases}")
+        # An item that says nothing is made a redirect without a merge.
+        empty = repo.simple_request(action="wbeditentity", new="item", data="{}", bot=True,
+                                    token=repo.tokens["csrf"]).submit()["entity"]["id"]
+        pywikibot.ItemPage(repo, empty).set_redirect_target(target, force=True)
+        if pywikibot.ItemPage(repo, empty).getRedirectTarget().id != target.id:
+            raise RuntimeError(f"{empty} is no redirect to {target.id}")
+        return f"{source.id} merged into {target.id}, and {empty} redirected to it"
+    step("write: mergeInto and set_redirect_target", merged, skip=skip_w)
+
     # --- feeds (0020 section 5): the edits above are recent changes and contributions ----
     def recent_changes():
         # Pywikibot validates every parameter against paraminfo before sending it.
