@@ -563,6 +563,60 @@ async fn a_rebuild_that_empties_nothing_leaves_the_instance_served() {
     save(&mut alice, &token, "Project:Stays", "Written after.").await;
 }
 
+/// Answers as every handler does where it finds no tenant, the mark gone by then.
+async fn ends_meanwhile(
+    axum::extract::State(app): axum::extract::State<App>,
+    headers: header::HeaderMap,
+) -> StatusCode {
+    use triplespace_api_action::{forwarded::Origin, lease, tenant};
+    let client = lease::get(app.pool()).await.unwrap();
+    let found = tenant::resolve(&app, &**client, &Origin::default(), &headers)
+        .await
+        .unwrap();
+    client
+        .execute("DELETE FROM ops.rebuild", &[])
+        .await
+        .unwrap();
+    found.map_or(StatusCode::MISDIRECTED_REQUEST, |_| StatusCode::OK)
+}
+
+/// 03 §6.1; 18 §1.2; 0013 A133: a request that found no tenant because of a rebuild is told so
+/// though the rebuild has ended by the time it answers. Before, the mark was looked at again
+/// then, and was gone, so the host was said to be no tenant's; the site made a 502 of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_a_rebuild_turned_away_is_told_so_once_it_has_ended() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, ..) = moderated("rebuildends").await;
+    let router = router_with(
+        app,
+        Router::new().route("/ends", axum::routing::get(ends_meanwhile)),
+    );
+    mark_with(&database, "").await;
+    let a = ask(&router, None, "GET", "/ends").await;
+    assert!(!marked(&database).await);
+    assert_eq!(a.status, StatusCode::SERVICE_UNAVAILABLE, "{}", a.body);
+    assert_eq!(a.headers[header::RETRY_AFTER], "30");
+    assert_eq!(a.headers[header::CACHE_CONTROL], "private, no-store");
+    let a = ask(&router, None, "GET", "/ends").await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+
+    // A host that is no tenant's is still told that, with no rebuild about.
+    let r = router
+        .oneshot(
+            Request::builder()
+                .uri("/ends")
+                .header(header::HOST, "nobody.example")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::MISDIRECTED_REQUEST);
+}
+
 /// The mark of a rebuild, set as one sets it: with what `sql` does to the views, in one
 /// transaction.
 async fn mark_with(database: &str, sql: &str) {

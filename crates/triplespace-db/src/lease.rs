@@ -193,7 +193,7 @@ struct Scope {
     /// Held while a connection is taken for a lease, so that two of the request's
     /// futures asking at once share one connection rather than each waiting for one.
     taking: tokio::sync::Mutex<()>,
-    /// A unit of work was refused because of a rebuild.
+    /// A unit of work, or the tenant, was refused because of a rebuild.
     refused: AtomicBool,
     /// A unit of work committed.
     committed: AtomicBool,
@@ -220,7 +220,8 @@ pub async fn scoped<F: Future>(work: F) -> F::Output {
     SCOPE.scope(Arc::default(), work).await
 }
 
-/// Notes that a unit of work was refused because of a rebuild; nothing outside [`scoped`].
+/// Notes that a unit of work was refused because of a rebuild, or that the request found no
+/// tenant because of one; nothing outside [`scoped`].
 pub fn note_refused() {
     let _ = SCOPE.try_with(|scope| scope.refused.store(true, Ordering::Relaxed));
 }
@@ -230,8 +231,8 @@ pub fn note_committed() {
     let _ = SCOPE.try_with(|scope| scope.committed.store(true, Ordering::Relaxed));
 }
 
-/// Whether this request was refused a unit of work because of a rebuild and has committed
-/// none: it did nothing, and may be sent again once the rebuild has ended.
+/// Whether this request was refused a unit of work or its tenant because of a rebuild and has
+/// committed nothing: it did nothing, and may be sent again once the rebuild has ended.
 #[must_use]
 pub fn refused() -> bool {
     SCOPE

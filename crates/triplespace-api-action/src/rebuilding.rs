@@ -4,9 +4,11 @@
 //!
 //! The lookup of a request's tenant finds none while the mark stands ([`crate::tenant`]),
 //! so nothing is read from the views, and each handler answers 421 as it does for a host
-//! that is no wiki's. [`layer`] looks at the mark where an answer is 421 and only there, so
-//! a request that is served pays nothing for it, and says 503 in its place: the host is
-//! right, and the wiki will be back.
+//! that is no wiki's. The lookup notes why it found none ([`crate::lease::note_refused`]),
+//! since the rebuild may end before the answer comes by here, and [`layer`] says 503 in its
+//! place: the host is right, and the wiki will be back. It looks at the mark itself where an
+//! answer is 421 and nothing was looked up, and only there, so a request that is served pays
+//! nothing for it.
 //!
 //! A request that found its tenant before the views were emptied is refused its unit of work
 //! once a rebuild waits to empty them, and its handler makes of that what it makes of any
