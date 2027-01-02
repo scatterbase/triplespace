@@ -329,6 +329,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A16](0119-the-shared-cache-in-valkey.md#a16-a-read-restriction-reaches-the-suggestion-lists-by-the-l0-epoch-and-their-tag) | 2026-12-29 | A read restriction reaches the suggestion lists, by the L0 epoch and their tag |
 | [0119 A17](0119-the-shared-cache-in-valkey.md#a17-an-erasure-moves-the-epoch-in-a-suggestion-lists-key) | 2026-12-29 | An erasure moves the epoch in a suggestion list's key |
 | [0119 A18](0119-the-shared-cache-in-valkey.md#a18-the-cache-epoch-moves-to-the-clock-at-every-rebuild) | 2027-01-01 | The cache epoch moves to the clock at every rebuild |
+| [0119 A19](0119-the-shared-cache-in-valkey.md#a19-a-files-page-tag-deletes-its-fi-keys-and-the-key-names-the-newest-version) | 2027-01-02 | A file's page tag deletes its `fi:` keys, and the key names the newest version |
 | [0122 A3](0122-credential-registries.md#a3-a-random-name-is-drawn-when-the-account-is-made) | 2026-12-17 | A random name is drawn when the account is made |
 | [0122 A12](0122-credential-registries.md#a12-what-the-server-checks-before-it-serves-a-stored-credential) | 2026-12-18 | What the server checks before it serves a stored credential |
 | [0122 A20](0122-credential-registries.md#a20-an-award-is-a-create-under-its-requests-id-and-the-documents-the-registry-builds) | 2026-12-18 | An award is a create under its request's ID, and the documents the registry builds |

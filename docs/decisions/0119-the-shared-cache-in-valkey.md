@@ -1,8 +1,8 @@
 # 0119. The shared cache in Valkey
 
-- **Status:** Accepted
+- **Status:** Accepted with proposed amendment (A19)
 - **Date:** 2026-12-13
-- **Updated:** 2027-01-01 (A18)
+- **Updated:** 2027-01-02 (A19)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -245,3 +245,12 @@ Replaced text: 03 §9.6.
 - **Summary:** Every rebuild, a restore's among them, moves the cache epoch to the time in microseconds, or to one past the last where the clock is behind that. A5 started it from the clock and a rebuild added one. A backup carries the epoch, so the original, rebuilt after the backup, and the restored instance both came to the same next number, and a Valkey that had served the first could answer the second from its entries. One rule for every rebuild was chosen over one for a restore alone, since a copy of the database can be rebuilt without a restore. The epoch is compared for equality only, so nothing that reads it changes. Chapter text: 03 §9.4.
 
 Replaced text: 03 §9.4.
+
+### A19. A file's page tag deletes its `fi:` keys, and the key names the newest version
+
+- **Date:** 2027-01-02
+- **Source:** Direct: James, 2027-01-02, on SCA-712: the page's tag deletes the keys, the key gains a version, and it stays unwritten until a measurement shows it is worth having; that the version is the offset of the newest upload's record is Claude's, while building it, 2027-01-02; unconfirmed
+- **Change:** amends §4, §6 (A5)
+- **Summary:** L1's consumer of the purge queue maps `page:{id}` to a file's `fi:` keys, and `file:` and `blob:` to nothing. A5 left open how a `blob:` tag would find the keys, which name no hash. It need not: hiding or erasing a version queues its page's tag with its own three (0039 A28), and deleting or restricting the page queues the page's alone, so that `file:` would have missed those two. Both tags stay for the proxy. The key loses the tenant, which the layout already writes before every key, and gains `{offset}`, the record of the file's newest version: uploading a version or reverting to one moves no generation, so the key as 0039 §20 had it would have gone on answering with the version before. Nothing writes the key yet, since what it would save has not been measured. Whoever writes it also decides what becomes of the uploaders' names, which a rename or an `actor` restriction changes and neither segment follows; `d:` keeps the actor's key and works out the name on every read. A takedown and an expunge, neither built, have to report each version they reach as a file version, in every tenant, for the page's tag to follow. Built in `triplespace-cache` (`key::purge_patterns_of`), with its unit test. Chapter text: 03 §9.6, §12.1.
+
+Replaced text: 03 §9.6; 03 §12.1.

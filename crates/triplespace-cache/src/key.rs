@@ -421,8 +421,6 @@ enum Deleter {
     /// The record's tag, its partition and offset being the first two; and the tag of
     /// the entity the key names after them (0119 A14).
     Record,
-    /// The file's tag, its tenant and page being the first two.
-    File,
     /// The tenant's `suggest:` tag, which deletes every key of the family on the tenant.
     Suggest,
     /// No tag: the reason, for the reader.
@@ -484,10 +482,10 @@ impl Family {
             | Self::Css
             | Self::Thread
             | Self::ThreadListing
+            | Self::File
             | Self::Scope
             | Self::Sprint => Deleter::Page,
             Self::Diff => Deleter::Record,
-            Self::File => Deleter::File,
             Self::Suggestions => Deleter::Suggest,
             Self::Upstream | Self::ForeignPage | Self::ForeignFile => {
                 Deleter::None("upstream content, which nothing here erases or hides")
@@ -547,9 +545,10 @@ pub fn matches(pattern: &str, key: &str) -> bool {
 ///   its changes, which name it after the record: the diff of a change holds the state
 ///   before it as well, so a record's own tag does not reach every entry that holds what
 ///   the record said (0119 A14);
-/// - a page's, every key that begins with the page's ID;
+/// - a page's, every key that begins with the page's ID, a file's `fi:` keys among them:
+///   hiding or erasing a version of a file queues its page's tag, as deleting or
+///   restricting the page does (0119 A19);
 /// - a record's, its `d:` keys;
-/// - a file's, its `fi:` keys;
 /// - `suggest:{tenant}`, the tenant's `sug:` keys, which name no entity or page. An erasure
 ///   that reaches one queues it, and so does a restriction on one, so that what it took or
 ///   hid leaves memory: the L0 epoch in the keys, which either moved, has made them
@@ -557,8 +556,9 @@ pub fn matches(pattern: &str, key: &str) -> bool {
 ///
 /// A tenant's, a namespace's, a graph's or a set's tag deletes nothing here, since an epoch
 /// or the generations it bumped have already made every entry under it unreachable; a
-/// blob's and an actor's name no key of L1, and neither does a statement's, a property's or
-/// a takedown's, whose restriction bumped what holds it.
+/// file's and a blob's are for the proxy, and what queues them for a version queues its
+/// page's too; an actor's names no key of L1, and neither does a statement's, a property's
+/// or a takedown's, whose restriction bumped what holds it.
 #[must_use]
 pub fn purge_patterns_of(epoch: i64, tag: &Tag) -> Vec<String> {
     // What the tag deletes, and the segments that name its subject in a key.
@@ -566,13 +566,13 @@ pub fn purge_patterns_of(epoch: i64, tag: &Tag) -> Vec<String> {
         Tag::Entity(id) => (Deleter::Entity, escape(id)),
         Tag::Page(id) => (Deleter::Page, id.to_string()),
         Tag::Record { partition, offset } => (Deleter::Record, format!("{partition}:{offset}")),
-        Tag::File { tenant, page } => (Deleter::File, format!("{}:{page}", escape(tenant))),
         Tag::Suggest(tenant) => (Deleter::Suggest, escape(tenant)),
         Tag::Tenant(_)
         | Tag::Ns(_)
         | Tag::Graph(_)
         | Tag::Set(_)
         | Tag::Blob { .. }
+        | Tag::File { .. }
         | Tag::Actor(_)
         | Tag::Statement(_)
         | Tag::Property(_)
@@ -724,7 +724,6 @@ mod tests {
             Deleter::EntityAfterOne,
             Deleter::Page,
             Deleter::Record,
-            Deleter::File,
             Deleter::Suggest,
         ] {
             assert!(
@@ -794,7 +793,12 @@ mod tests {
         assert!(deletes("entity:Q42", "c7:lb:d:12:346:Q42:0.:-3"));
         assert!(!deletes("entity:Q42", "c7:lb:d:12:345:Q420:0.:-3"));
         assert!(!deletes("entity:Q4", "c7:lb:d:12:345:Q42:0.:-3"));
-        assert!(deletes("file:lb:17", "c7:lb:fi:lb:17:0:-3"));
+        // 0119 A19: a file's keys go with its page's tag, which whatever takes a version
+        // or the page queues, and with no tag of the file's or its bytes' own.
+        assert!(deletes("page:17", "c7:lb:fi:17:0:-3:345"));
+        assert!(!deletes("page:17", "c7:lb:fi:170:0:-3:345"));
+        assert!(purge_patterns(7, "file:lb:17").is_empty());
+        assert!(purge_patterns(7, "blob:lb:ab").is_empty());
         // An erasure's `suggest:` tag deletes the tenant's suggestion lists, and only its.
         assert!(deletes("suggest:lb", "c7:lb:sug:en:all.4:-3:Lib"));
         assert!(!deletes("suggest:lb", "c7:lbx:sug:en:all.4:-3:Lib"));
