@@ -25,7 +25,9 @@
 //! the reason class and authority of an `erase` record, its `basis`, to a holder of
 //! `ts-viewerasures` (09 §6.6; 0016 A58), though the page it is about is gone. Each such
 //! part has the `state` `hidden`, and the answer is private. The bytes alone cannot say
-//! that a part is hidden, so `application/cbor` withholds it from that reader too.
+//! that a part is hidden, so `application/cbor` withholds it from that reader too. Where a
+//! basis says where the erased thing stood, which nobody is shown, its `value` is without
+//! that and `record` has the part's leaf in its place, as the bytes alone do (0016 A59).
 //! Partition IDs are 64 random bits, so JSON carries them as decimal strings; hashes and
 //! bytes are base64.
 
@@ -187,9 +189,23 @@ fn part_name(payload_type: &str, index: usize) -> Option<String> {
 }
 
 /// The record as JSON, its parts named, those withheld listed, and those of `hidden` that
-/// it has given as hidden.
-fn record_json(partition: u64, record: &Record, withheld: &[usize], hidden: &[usize]) -> Value {
+/// it has given as hidden. What no answer shows of it is in neither the parts nor the bytes
+/// ([`erasure::unshown`]).
+fn record_json(
+    partition: u64,
+    record: &Record,
+    withheld: &[usize],
+    hidden: &[usize],
+) -> Result<Value, String> {
     let h = record.header();
+    let bytes = match erasure::unshown(record)? {
+        Some(part) => {
+            let mut shown = record.clone();
+            shown.body_mut().erase(part).map_err(|e| e.to_string())?;
+            shown.encode()
+        }
+        None => record.encode(),
+    };
     let parts: Vec<Value> = record
         .body()
         .parts()
@@ -239,7 +255,7 @@ fn record_json(partition: u64, record: &Record, withheld: &[usize], hidden: &[us
                 "sig": s.get("sig").and_then(Cbor::as_bytes).map(|b| B64.encode(b)),
             })
         });
-    json!({
+    Ok(json!({
         "partition": partition.to_string(),
         "offset": h.offset,
         "leaf": B64.encode(record.leaf()),
@@ -255,9 +271,9 @@ fn record_json(partition: u64, record: &Record, withheld: &[usize], hidden: &[us
         },
         "parts": parts,
         "withheld": withheld,
-        "record": B64.encode(record.encode()),
+        "record": B64.encode(bytes),
         "signature": signature,
-    })
+    }))
 }
 
 fn wants_cbor(headers: &HeaderMap) -> bool {
@@ -360,19 +376,22 @@ pub async fn get(
                     &about,
                 );
             }
-            respond(
-                &method,
-                &headers,
-                o.credentialed,
-                &record_json(partition, &record, &withheld, &hidden),
-                &about,
-                // An answer that gives its reader a hidden part is that reader's alone.
-                if hidden.is_empty() {
-                    Keep::About
-                } else {
-                    Keep::Private
-                },
-            )
+            match record_json(partition, &record, &withheld, &hidden) {
+                Ok(body) => respond(
+                    &method,
+                    &headers,
+                    o.credentialed,
+                    &body,
+                    &about,
+                    // An answer that gives its reader a hidden part is that reader's alone.
+                    if hidden.is_empty() {
+                        Keep::About
+                    } else {
+                        Keep::Private
+                    },
+                ),
+                Err(e) => internal(&e),
+            }
         }
     }
 }

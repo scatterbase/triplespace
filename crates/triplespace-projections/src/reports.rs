@@ -1374,7 +1374,7 @@ pub async fn live<C: crate::common::Partitions>(
 const VISIBLE: &str = concat!("p.tenant = $1 AND ", crate::page_visible!("p", "$2", "$3"));
 
 #[allow(clippy::too_many_lines)]
-async fn read_index<C: PgClient>(
+async fn read_index<C: crate::common::Partitions>(
     c: &C,
     tenant: &str,
     public: &Public,

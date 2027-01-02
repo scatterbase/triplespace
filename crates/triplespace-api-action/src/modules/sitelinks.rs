@@ -24,6 +24,7 @@ use serde_json::{Map, Value, json};
 use triplespace_projections::common::{MAX_KEY, Partitions as _};
 use triplespace_projections::link_hosts::{HostMode, LinkRules, RefusedBy, host_of, host_of_key};
 use triplespace_projections::own_pages::{Own, place_one, resolve};
+use triplespace_projections::read::Current;
 use triplespace_projections::sitelinks::{Holder, holders};
 
 use super::write::{
@@ -449,16 +450,25 @@ pub(super) fn merge(
             {
                 old.clone()
             }
+            // What was sent back as it was read, under the wiki's own alias.
+            (Some(old), Some(t), u) if sent_back(sites, old, (site, t, u)) => old.clone(),
             (None, None, None) => return Err(no_such_sitelink(&read_site)),
             (old, _, _) => {
-                let link = reading.stored(read(site, title, url, reading)?)?;
                 // The page the item is linked to already, by another name for its site: the
-                // link stands as it is stored, and stays the mirror's where it is one.
-                match old {
-                    Some(old) if sites.sitelink_key(old) == sites.sitelink_key(&link) => {
-                        old.clone()
-                    }
-                    _ => link,
+                // link stands as it is stored, and stays the mirror's where it is one. One to
+                // a page of the wiki's own is asked about by its URL first, since a mirror's
+                // link stays one (06 §4.6).
+                let is = |link: &Sitelink| {
+                    old.as_ref()
+                        .filter(|old| sites.sitelink_key(old) == sites.sitelink_key(link))
+                        .cloned()
+                };
+                let link = read(site, title, url, reading)?;
+                if let Some(old) = is(&link) {
+                    old
+                } else {
+                    let link = reading.stored(link)?;
+                    is(&link).unwrap_or(link)
                 }
             }
         };
@@ -477,6 +487,21 @@ pub(super) fn merge(
         );
     }
     Ok(())
+}
+
+/// Whether an entry with a site, a title and maybe a URL is the link `old` as the entity's
+/// JSON gives it. A title is read into its site's form, in which a mirror may not have
+/// stored it: `/wiki/foo` is shown as `foo`, which is read as the page `Foo`.
+// 0026 §7 (A26)
+fn sent_back(
+    sites: &SiteRegistry,
+    old: &Sitelink,
+    (site, title, url): (Option<&str>, &str, Option<&str>),
+) -> bool {
+    let shown = shown(old, sites);
+    site == Some(shown.site.as_str())
+        && title == shown.title
+        && url.is_none_or(|u| shown.url.as_deref() == Some(u))
 }
 
 fn no_such_sitelink(site: &str) -> ApiError {
@@ -1034,7 +1059,8 @@ pub struct Written {
     /// Its latest local revision.
     pub lastrevid: Option<u64>,
     /// The link that stands now, as it is served: after a removal, a mirror's that the
-    /// local one had hidden.
+    /// local one had hidden. One that was set and that no reader is shown, its page being
+    /// deleted or its host refused, is here as it is stored.
     pub link: Option<Sitelink>,
     /// The link that stood before, as it was served.
     pub was: Option<Sitelink>,
@@ -1093,10 +1119,21 @@ async fn write_one(
     let stands = now
         .as_ref()
         .and_then(|c| on_host(sites, &c.resolved.entity.sitelinks, host));
+    // One the local graph holds and no reader is shown, its page being deleted or its host
+    // refused, was not removed (0026 A27).
+    let kept = now
+        .as_ref()
+        .and_then(Current::local)
+        .and_then(|l| on_host(sites, &l.sitelinks, host));
+    let link = match (stands, kept) {
+        (Some(link), _) => Some(served(link)),
+        (None, Some(link)) => Some(told(ctx, rules, link).await?),
+        (None, None) => None,
+    };
     Ok(Written {
         id: subject.id.clone(),
         lastrevid,
-        link: stands.map(served),
+        link,
         was,
     })
 }
@@ -1185,8 +1222,9 @@ pub async fn remove_link(ctx: &Ctx, id: &str, site: &str) -> Result<Written, Api
 }
 
 /// The item that has the page `url`, as the caller may see it, and the page's normalized
-/// URL: what `GET /sitelinks/resolve` answers (18 §3.2). Where no item has the page under
-/// the scheme given, the one that has it under `http` or `https` does.
+/// URL: what `GET /sitelinks/resolve` answers (18 §3.2). Of the items that hold it, the
+/// first that the caller may read, as `items_of` has it. Where none of those has the page
+/// under the scheme given, the one that has it under `http` or `https` does.
 ///
 /// # Errors
 ///
@@ -1210,7 +1248,9 @@ pub async fn item_at(ctx: &Ctx, url: &str) -> Result<(String, Option<String>), A
     let found = found(ctx, &keys).await?;
     let item = keys
         .iter()
-        .find_map(|k| found.get(k)?.first()?.shown.clone());
+        .filter_map(|k| found.get(k))
+        .flatten()
+        .find_map(|h| h.shown.clone());
     Ok((normal, item))
 }
 

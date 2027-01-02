@@ -523,6 +523,42 @@ async fn row_of<C: PgClient>(
         .map(|r| (Stood::read(&r, page), r.get(6))))
 }
 
+/// Where a page stood that is gone, as far as it is known to have stood there: what a right
+/// that holds only in a namespace or a set is asked about ([`acl_read::page_scope`]). Of a
+/// talk page that is held to be wherever it can have been, which hides it under each of
+/// those places ([`beside`], [`somewhere`]), nothing is known, and a right over one place it
+/// may never have been in is not given. Nothing for a page that is not gone.
+///
+/// # Errors
+///
+/// The database's.
+// 0016 §3 (A60)
+pub(crate) async fn scope_of<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    page: u64,
+) -> Result<Stood, String> {
+    let known = client
+        .query_opt(
+            "SELECT g.erase_offset IS NOT NULL OR g.waits IS NOT NULL
+             FROM view.gone g WHERE g.tenant = $1 AND g.kind = $2 AND g.id = $3",
+            &[&tenant, &target_kind::PAGE, &page.to_string()],
+        )
+        .await
+        .map_err(|e| describe(&e))?
+        .is_some_and(|r| r.get(0));
+    let none = || Stood::of(SetMember::Page(page));
+    let Some(stood) = page_of(client, tenant, page).await? else {
+        return Ok(none());
+    };
+    // No record need say that a thread was in the threads' namespace.
+    Ok(if known || stood.is_thread() {
+        stood
+    } else {
+        none()
+    })
+}
+
 /// Whether an erasure took this page or entity of the tenant whole: it may still be named
 /// as the target of an ACL, which restricts its records and what is about it.
 ///

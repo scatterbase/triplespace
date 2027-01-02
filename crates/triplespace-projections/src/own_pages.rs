@@ -507,6 +507,179 @@ pub(crate) async fn same_pages<C: Partitions>(
     Ok(out)
 }
 
+/// The mirrored links to the tenant's own pages that an item of the tenant's has by another
+/// URL, each as its key beside that other, the nearest first: what [`same_pages`] says of
+/// those links, for the report that lists what each lost. Every mirrored link to the
+/// tenant's host is read, and whose page no item of the tenant's links to is asked of them
+/// all at once, so that only the pages both link to are looked at one by one.
+///
+/// # Errors
+///
+/// The database's.
+pub(crate) async fn same_as_linked<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    rules: &LinkRules,
+) -> Result<Vec<(String, String)>, String> {
+    let key = |url: &str| ValueKey::url(url, &["https", "http"]).ok();
+    let Some(own) = &rules.own else {
+        return Ok(Vec::new());
+    };
+    // An address without its number.
+    let Some(address) = key(&own.address(0)) else {
+        return Ok(Vec::new());
+    };
+    let address = address.as_str().trim_end_matches('0');
+    let back: String = host_and_path(&own.base).0.chars().rev().collect();
+    let mirrored: Vec<(ValueKey, Named)> = client
+        .query(
+            "SELECT DISTINCT s.url_key FROM view.sitelink s
+              WHERE s.tenant IN ($1, '') AND (reverse(s.host) COLLATE \"C\") = $2
+                AND s.graph <> 'local'",
+            &[&tenant, &back],
+        )
+        .await
+        .map_err(|e| describe(&e))?
+        .iter()
+        .filter_map(|r| crate::resolvers::stored_key(r.get(0)))
+        .filter_map(|k| {
+            let named = own.named(&rules.sites, crate::resolvers::bare_key(&k))?;
+            Some((k, named))
+        })
+        .collect();
+    if mirrored.is_empty() {
+        return Ok(Vec::new());
+    }
+    let table = Box::pin(names(client, tenant)).await?;
+    let mut both: BTreeSet<usize> = BTreeSet::new();
+    let (mut at, mut spaces, mut titles) = (Vec::new(), Vec::new(), Vec::new());
+    for (n, (_, named)) in mirrored.iter().enumerate() {
+        match named {
+            Named::Page(_) => {
+                both.insert(n);
+            }
+            Named::Title(t) => {
+                if let Some(title) = Title::normalize(t, &table, &FirstLetterOnly) {
+                    at.push(i64::try_from(n).map_err(|e| e.to_string())?);
+                    spaces.push(title.namespace());
+                    titles.push(title.text().to_string());
+                }
+            }
+            Named::Nothing => {}
+        }
+    }
+    let linked = client
+        .query(
+            "SELECT DISTINCT a.n
+               FROM unnest($2::bigint[], $3::int[], $4::text[]) AS a(n, ns, title)
+               JOIN view.page p ON p.tenant = $1 AND p.ns = a.ns AND p.title = a.title
+                AND NOT p.deleted
+               LEFT JOIN view.redirect r ON r.tenant = p.tenant AND r.page_id = p.page_id
+               JOIN view.sitelink s ON s.tenant = p.tenant AND s.graph = 'local'
+                AND s.url_key IN ($5 || p.page_id, $5 || r.target_page_id)",
+            &[&tenant, &at, &spaces, &titles, &address],
+        )
+        .await
+        .map_err(|e| describe(&e))?;
+    both.extend(
+        linked
+            .iter()
+            .filter_map(|r| usize::try_from(r.get::<_, i64>(0)).ok()),
+    );
+    let keys: Vec<ValueKey> = both.iter().map(|n| mirrored[*n].0.clone()).collect();
+    let same = Box::pin(same_pages(client, tenant, rules, &keys)).await?;
+    let pairs = same.iter().flat_map(|(theirs, others)| {
+        let pair = |ours: &ValueKey| (theirs.as_str().to_string(), ours.as_str().to_string());
+        others.iter().map(pair)
+    });
+    Ok(pairs.collect())
+}
+
+/// The titles of the live pages that redirect to the title of one of these pages, whether or
+/// not that one is live itself.
+async fn redirects_to<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    pages: &[i64],
+) -> Result<Vec<(i32, String)>, String> {
+    Ok(client
+        .query(
+            "SELECT p.ns, p.title FROM view.page t
+               JOIN view.redirect r ON r.tenant = t.tenant AND r.target_ns = t.ns
+                AND r.target_title = t.title
+               JOIN view.page p ON p.tenant = r.tenant AND p.page_id = r.page_id
+                AND NOT p.deleted
+              WHERE t.tenant = $1 AND t.page_id = ANY($2)",
+            &[&tenant, &pages],
+        )
+        .await
+        .map_err(|e| describe(&e))?
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect())
+}
+
+/// The URLs of the titles that redirect to the page of each of `keys` that is the address of
+/// one here: a mirror's link by such a title is to that page ([`same_pages`] says it of the
+/// title), so what an item's link by the address changes is that one's too.
+///
+/// # Errors
+///
+/// The database's.
+pub(crate) async fn redirecting<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    rules: &LinkRules,
+    keys: &[ValueKey],
+) -> Result<Vec<(ValueKey, ValueKey)>, String> {
+    let Some(own) = &rules.own else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    let mut table = None;
+    for key in keys {
+        let Some(page) = own.addressed(crate::resolvers::bare_key(key)) else {
+            continue;
+        };
+        let id = i64::try_from(page).map_err(|e| e.to_string())?;
+        for (ns, title) in redirects_to(client, tenant, &[id]).await? {
+            let names = match &table {
+                Some(names) => names,
+                None => table.insert(Box::pin(names(client, tenant)).await?),
+            };
+            let title = Title::in_namespace(ns, &title, names, &FirstLetterOnly);
+            let url = title.map(|t| own.url(&t.prefixed(names)));
+            if let Some(Ok(k)) = url.map(|u| ValueKey::url(&u, &["https", "http"])) {
+                out.push((key.clone(), k));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The tenants whose own pages are on one of `hosts`: each whose registered base is.
+///
+/// # Errors
+///
+/// The database's.
+pub(crate) async fn tenants_at<C: PgClient>(
+    client: &C,
+    hosts: &BTreeSet<String>,
+) -> Result<Vec<String>, String> {
+    if hosts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bases = crate::queries::registry::tenant_bases(client)
+        .await
+        .map_err(|e| describe(&e))?;
+    let at = |base: &str| Own::at(base).is_some_and(|own| hosts.iter().any(|h| own.hosts(h)));
+    Ok(bases
+        .into_iter()
+        .filter(|(_, base)| base.as_deref().is_some_and(at))
+        .map(|(tenant, _)| tenant)
+        .collect())
+}
+
 fn url_of(own: &Own, names: &Namespaces, page: &Page) -> Option<String> {
     let title = Title::in_namespace(page.ns, &page.title, names, &FirstLetterOnly)?;
     Some(own.url(&title.prefixed(names)))
@@ -515,8 +688,8 @@ fn url_of(own: &Own, names: &Namespaces, page: &Page) -> Option<String> {
 /// What a change to `pages` changes of the entities that link to them: the entities whose
 /// link is to one of them by its address, with the other members of their clusters, whose
 /// answers the caller makes stale. An entity with a mirror's link to the title a page has,
-/// or to one of `former`, the titles one had, is queued for composition, since the page may
-/// now be another's, or no longer (06 §4.5).
+/// or to one of `former`, the titles one had, or to one that redirects to it, is queued for
+/// composition, since the page may now be another's, or no longer (06 §4.5).
 ///
 /// # Errors
 ///
@@ -576,6 +749,7 @@ pub(crate) async fn linked_to(
         .map(|r| (r.get(0), r.get(1)))
         .collect();
     titles.extend(former.iter().cloned());
+    titles.extend(redirects_to(cx, tenant, &ids).await?);
     let urls: Vec<String> = titles
         .iter()
         .filter_map(|(ns, t)| Title::in_namespace(*ns, t, &names, &FirstLetterOnly))

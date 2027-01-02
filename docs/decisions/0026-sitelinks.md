@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2027-01-01 (A24)
+- **Updated:** 2027-01-01 (A27)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0022](0022-federation.md), [Wikibase contract](../api/wikibase-compat.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -289,3 +289,30 @@ Replaced text: 18 §3.5; 06 §4.5.
 - **Source:** Direct: Claude, while building `siteinfo`'s `sitelinks` block for SCA-271, 2027-01-01; unconfirmed
 - **Change:** extends §7
 - **Summary:** `alias_count` counts every alias a sitelink can be named by on the wiki, those of `sites.toml` and the wiki's own, since a tool that reads it wants to know whether site IDs work here and not who added them; an alias passed over (A21) is not counted. The lists of hosts are not reported, as §7 has it, and neither is that the farm has one: a tool that gets `allow` may still be refused, with `ts-sitelink-denied`, which names the list. An outsider of a private wiki is given none of the block. `sitelinks.mode` and `sitelinks.schemes` are marked `reported` in `settings.toml`. Chapter text: 18 §2.2.
+
+### A25. A mirrored link to the tenant's own page is decided and listed on that tenant
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while fixing the findings of the 2027-01-01 review, 2027-01-01; unconfirmed
+- **Change:** extends §4 (A16, A19)
+- **Summary:** A mirror names a page of the tenant's own by a title, and the tenant's item by the page's address (0038 A20), so the two rows of `view.sitelink` have different keys. The lookup and the check of a write ask for both; the queue and the report did not. (1) A change to a shared row whose link is to some tenant's host has the worker compose the mirrored entity on that tenant, which A16 does for two rows with one key. Without it, and with a shared cache, the link that lost stayed until something else changed, and not for the worker's wait alone, as A19 says. The cost is one read of the tenants' bases for each batch of shared entities whose links changed. (2) A mirror's link by a title that redirects to the page is decided again too when the tenant's item takes the page or lets it go, and when the page is deleted, restricted or comes back. One thing is left: where the redirect itself is made, changed or deleted afterwards, the mirrored link is decided when either entity is next composed, or by a rebuild. (3) `Special:SitelinkConflicts` lists such a link, under the URL the mirror has, which for every other host is the one both have. The address, which is what the tenant's row says, would tell an editor neither the page's name nor what upstream says. A page that not everyone may read is not listed, since the link to it has lost to nothing. Chapter text: 06 §4.5, §4.6; 21 §3.2.
+
+Replaced text: 21 §3.2.
+
+### A26. A mirror's link to the tenant's own page stays the mirror's when it is sent back
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while fixing the findings of the 2027-01-01 review, 2027-01-01; unconfirmed
+- **Change:** extends §7
+- **Summary:** `wbeditentity` leaves a link as it is stored where what is sent is the link as the entity's JSON gives it, or another name of the same URL, and asks which page of the tenant's own it names only after that. On a tenant with an alias for its own host, a mirror's link whose title is not in the form a title is read into, `/wiki/foo` for `Foo`, came back from a client as another page's. It became a local link by the page's address, or the whole edit was refused with `ts-sitelink-no-page` where there is no such page. For other hosts a link named again already stood as it was. So to make such a link the tenant's own, as for any host, takes `wbsetsitelink` or `PUT`. The same holds for a link of the tenant's own that was stored by its URL before 0038 A20: `wbeditentity` no longer turns it into an address as it is sent back. Chapter text: 06 §4.6.
+
+Replaced text: none.
+
+### A27. A link that is stored and not shown is answered as it is stored
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while fixing the findings of the 2027-01-01 review, 2027-01-01; unconfirmed
+- **Change:** extends §7 (A13, A22)
+- **Summary:** A write that leaves a link the local graph holds and no reader is shown, its page being deleted or not public or its host refused, answers with that link and not with `removed`, or `null` over REST: an answer that says a link is gone when it stays is false, which A13 refused for a removal. It happens where the badges alone are changed. The link is given with the badges it now has, as the source graph has it: a page of the tenant's own under its address, since its title may not be for everyone. The answer does not say that the link is not shown; a field that does was considered, and would be one no client knows. Chapter text: 18 §3.5, §2.3 (`action-api.toml`).
+
+Replaced text: none.

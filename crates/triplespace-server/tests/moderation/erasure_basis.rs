@@ -247,7 +247,7 @@ async fn json_of(c: &mut Client, at: (u64, u64)) -> Reply {
 }
 
 /// The record's canonical bytes in an answer in JSON.
-fn bytes_in(r: &Reply) -> Vec<u8> {
+pub(super) fn bytes_in(r: &Reply) -> Vec<u8> {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD
         .decode(r.body["record"].as_str().expect("the record"))

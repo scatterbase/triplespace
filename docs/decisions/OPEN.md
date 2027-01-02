@@ -129,6 +129,8 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0015 A78](0015-record-format-and-partition-registry.md#a78-revision-and-page-ids-are-taken-under-the-partitions-lock) | 2026-12-27 | Revision and page IDs are taken under the partition's lock |
 | [0016 A57](0016-permissions-and-access-control.md#a57-a-hidden-username-is-seen-by-the-suppression-group) | 2026-12-30 | A hidden username is seen by the suppression group |
 | [0016 A58](0016-permissions-and-access-control.md#a58-a-holder-of-ts-viewerasures-reads-why-something-was-erased-in-the-erase-record-itself) | 2026-12-30 | A holder of `ts-viewerasures` reads why something was erased in the `erase` record itself |
+| [0016 A59](0016-permissions-and-access-control.md#a59-the-bytes-beside-a-basis-leave-it-out-where-it-says-where-the-erased-thing-stood) | 2027-01-01 | The bytes beside a basis leave it out where it says where the erased thing stood |
+| [0016 A60](0016-permissions-and-access-control.md#a60-a-right-within-a-namespace-or-a-set-holds-over-what-was-erased-there) | 2027-01-01 | A right within a namespace or a set holds over what was erased there |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0018 A41](0018-tenants.md#a41-viewpartition-joins-the-registry-to-the-view-tables) | 2026-12-05 | `view.partition` joins the registry to the `view` tables |
@@ -182,6 +184,9 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0026 A22](0026-sitelinks.md#a22-what-building-the-sitelink-routes-of-the-rest-api-settled) | 2027-01-01 | What building the sitelink routes of the REST API settled |
 | [0026 A23](0026-sitelinks.md#a23-a-link-has-the-badges-of-every-graph-that-links-its-page) | 2027-01-01 | A link has the badges of every graph that links its page |
 | [0026 A24](0026-sitelinks.md#a24-what-siteinfo-says-of-sitelinks) | 2027-01-01 | What `siteinfo` says of sitelinks |
+| [0026 A25](0026-sitelinks.md#a25-a-mirrored-link-to-the-tenants-own-page-is-decided-and-listed-on-that-tenant) | 2027-01-01 | A mirrored link to the tenant's own page is decided and listed on that tenant |
+| [0026 A26](0026-sitelinks.md#a26-a-mirrors-link-to-the-tenants-own-page-stays-the-mirrors-when-it-is-sent-back) | 2027-01-01 | A mirror's link to the tenant's own page stays the mirror's when it is sent back |
+| [0026 A27](0026-sitelinks.md#a27-a-link-that-is-stored-and-not-shown-is-answered-as-it-is-stored) | 2027-01-01 | A link that is stored and not shown is answered as it is stored |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
 | [0029 A13](0029-resolver-namespaces.md#a13-a-sitelinks-url-is-not-unique-in-the-table-the-lookup-gives-it-to-one-entity) | 2026-12-31 | A sitelink's URL is not unique in the table; the lookup gives it to one entity |
@@ -208,6 +213,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0035 A19](0035-adopting-a-wikibase.md#a19-an-adopted-entitys-modified-is-its-revisions-own-time) | 2026-12-31 | An adopted entity's `modified` is its revision's own time |
 | [0035 A21](0035-adopting-a-wikibase.md#a21-what-the-checks-of-an-adoption-run-again-look-at) | 2027-01-01 | What the checks of an adoption run again look at |
 | [0035 A22](0035-adopting-a-wikibase.md#a22-an-adoption-knows-those-that-began-after-it) | 2027-01-01 | An adoption knows those that began after it |
+| [0035 A23](0035-adopting-a-wikibase.md#a23-a-reservation-is-given-up-under-the-lock-an-adoption-counts-it-under) | 2027-01-01 | A reservation is given up under the lock an adoption counts it under |
 | [0038 A21](0038-page-metadata-and-categories.md#a21-what-building-links-to-the-wikis-own-pages-settled) | 2027-01-01 | What building links to the wiki's own pages settled |
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
