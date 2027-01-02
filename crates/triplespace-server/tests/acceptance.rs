@@ -2733,6 +2733,7 @@ async fn a_bot_logs_in_reads_and_edits() {
     let status = triplespace_cli::status::Rebuild {
         database: database.clone(),
         accept_lost: false,
+        wait_for_reads: 0,
     };
     triplespace_cli::status::rebuild(status)
         .await

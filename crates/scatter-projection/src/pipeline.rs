@@ -758,7 +758,8 @@ impl<B: Backend> Pipeline<B> {
     /// an `appended_at`, and replay in the order the group lists their partitions: the
     /// caller lists a partition before those whose records depend on it.
     /// The views are emptied in one unit of work ([`Backend::begin_rebuild`]) and filled in
-    /// many, so a rebuild that stops leaves them short of the log.
+    /// many, so a rebuild that stops leaves them short of the log. One that cannot empty them
+    /// takes that unit of work back.
     /// Returns each partition's progress, in the order replayed.
     pub async fn rebuild_grouped<S: LogStore>(
         &self,
@@ -768,9 +769,25 @@ impl<B: Backend> Pipeline<B> {
         batch: usize,
     ) -> Result<Vec<(u64, Progress)>, ProjectionError> {
         let mut cx = backend.begin_rebuild().await?;
+        if let Err(e) = self.empty(backend, &mut cx, groups).await {
+            // The first failure is the one to tell of.
+            let _ = backend.rollback(cx).await;
+            return Err(e);
+        }
+        backend.commit(cx).await?;
+        self.catch_up_grouped(backend, store, groups, batch).await
+    }
+
+    /// Resets every projection on every partition of `groups`.
+    async fn empty(
+        &self,
+        backend: &B,
+        cx: &mut B::Cx,
+        groups: &[Vec<u64>],
+    ) -> Result<(), ProjectionError> {
         for &partition in groups.iter().flatten() {
             for p in &self.projections {
-                p.reset(&mut cx, partition)
+                p.reset(cx, partition)
                     .await
                     .map_err(|message| ProjectionError::Failed {
                         projection: p.name().into(),
@@ -778,11 +795,10 @@ impl<B: Backend> Pipeline<B> {
                         offset: 0,
                         message,
                     })?;
-                backend.set_applied(&mut cx, p.name(), partition, 0).await?;
+                backend.set_applied(cx, p.name(), partition, 0).await?;
             }
         }
-        backend.commit(cx).await?;
-        self.catch_up_grouped(backend, store, groups, batch).await
+        Ok(())
     }
 
     /// Catches every projection up to the heads of `groups`, from where each stands and in

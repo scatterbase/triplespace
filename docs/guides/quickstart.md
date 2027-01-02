@@ -241,11 +241,12 @@ Node 22 or later, and PostgreSQL (CI uses 18). A small instance needs Postgres a
     projection from the log. The server can go on running: it answers 503 to everyone until the
     rebuild has ended, then serves again by itself. `provision`, `worker run` and `follow` wait
     for it too, and go on. The rebuild first waits for the writes that are under way, and names
-    what it waits for if that takes long. If it stops with an error, the 503 stays until you have
-    fixed the cause and run `rebuild` again. It refuses, with nothing changed, if records are
-    missing from the log, since the views may still show what they held: look for a backup that
-    has them, or go on without them with `--accept-lost`, and it ends by naming what it did
-    without. `status --views` says in one line whether the views are whole, for a script to read.
+    what it waits for if that takes long. Once the 503 has begun it leaves ten seconds for the
+    pages being answered by then (`--wait-for-reads`). If it stops with an error, the 503 stays
+    until you have fixed the cause and run `rebuild` again. It refuses, with nothing changed, if
+    records are missing from the log, since the views may still show what they held: look for a
+    backup that has them, or go on without them with `--accept-lost`, and it ends by naming what
+    it did without. `status --views` says in one line whether the views are whole, for a script to read.
 
     ```sh
     triplespace status

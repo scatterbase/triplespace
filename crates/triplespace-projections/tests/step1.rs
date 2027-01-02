@@ -70,7 +70,11 @@ async fn fresh() -> (String, Client, PgBackend) {
         .map(|(head, _)| format!("{head}/{name}"))
         .unwrap();
     let pool = triplespace_db::pool::pool(&url, 4).unwrap();
-    (name, client, PgBackend::new(pool))
+    (
+        name,
+        client,
+        PgBackend::new(pool).waits_for_reads(std::time::Duration::ZERO),
+    )
 }
 
 fn skipped() -> bool {
@@ -841,8 +845,9 @@ async fn key_rows(client: &Client, key_id: &str) -> Vec<(String, bool, i64, i64)
         .collect()
 }
 
-// 03 §6.1; 0013 A133: the mark of a rebuild is set in the transaction that empties the views
-// and not outside it, only the rebuild that set it works under it, and one that another has
+// 03 §6.1; 0013 A133, A144: the mark of a rebuild is set before the transaction that empties
+// the views and taken away where that is rolled back, unless an earlier rebuild had left the
+// views marked; only the rebuild that set it works under it, and one that another has
 // superseded neither goes on nor calls the other's views whole.
 #[tokio::test]
 async fn only_the_rebuild_that_emptied_the_views_works_on_them_and_ends_the_mark() {
@@ -850,7 +855,7 @@ async fn only_the_rebuild_that_emptied_the_views_works_on_them_and_ends_the_mark
         return;
     }
     let (_, client, first) = fresh().await;
-    let second = PgBackend::new(first.pool().clone());
+    let second = PgBackend::new(first.pool().clone()).waits_for_reads(std::time::Duration::ZERO);
     let reader = PgBackend::new(first.pool().clone());
     let marks = async || count(&client, "SELECT count(*) FROM ops.rebuild").await;
     let refused = async |b: &PgBackend| match b.begin().await {
@@ -861,9 +866,12 @@ async fn only_the_rebuild_that_emptied_the_views_works_on_them_and_ends_the_mark
         Err(e) => Some(e.to_string()),
     };
 
-    // Rolled back, as where the views cannot be emptied: no mark, before or after.
+    // Rolled back, as where the views cannot be emptied: marked before they would have been,
+    // and no longer.
     let cx = first.begin_rebuild().await.unwrap();
-    assert_eq!(marks().await, 0, "seen before the views are emptied");
+    assert_eq!(marks().await, 1, "not seen before the views are emptied");
+    let why = refused(&reader).await.expect("a unit of work was opened");
+    assert!(why.contains("about to be emptied"), "{why}");
     first.rollback(cx).await.unwrap();
     assert_eq!(marks().await, 0);
     assert_eq!(refused(&reader).await, None);
@@ -879,6 +887,20 @@ async fn only_the_rebuild_that_emptied_the_views_works_on_them_and_ends_the_mark
     assert_eq!(refused(&reader.in_any_state()).await, None);
     let why = refused(&reader).await.expect("a unit of work was opened");
     assert!(why.contains("triplespace rebuild"), "{why}");
+
+    // One that cannot empty them, over what an earlier one left, leaves them marked.
+    let cx = second.begin_rebuild().await.unwrap();
+    second.rollback(cx).await.unwrap();
+    assert_eq!(
+        marks().await,
+        1,
+        "views an earlier rebuild emptied were called whole"
+    );
+    let why = refused(&first).await.expect("the first went on");
+    assert!(why.contains("another"), "{why}");
+    let first = PgBackend::new(first.pool().clone()).waits_for_reads(std::time::Duration::ZERO);
+    let cx = first.begin_rebuild().await.unwrap();
+    first.commit(cx).await.unwrap();
 
     // A second takes the mark over, but not from under a unit of work of the first.
     let batch = first.begin().await.unwrap();
@@ -921,7 +943,7 @@ async fn a_rebuild_waits_for_open_units_of_work_and_lets_none_begin_meanwhile() 
         return;
     }
     let (_, client, backend) = fresh().await;
-    let rebuild = PgBackend::new(backend.pool().clone());
+    let rebuild = PgBackend::new(backend.pool().clone()).waits_for_reads(std::time::Duration::ZERO);
     let marks = async || count(&client, "SELECT count(*) FROM ops.rebuild").await;
     let waits = async || {
         count(
@@ -998,7 +1020,35 @@ async fn a_rebuild_waits_for_open_units_of_work_and_lets_none_begin_meanwhile() 
     }
     assert!(!refused(&why), "{why}");
     assert_eq!(marks().await, 0);
+    backend.commit(endless).await.unwrap();
     let after = backend.begin().await.expect("it stays in nobody's way");
     backend.rollback(after).await.unwrap();
-    backend.commit(endless).await.unwrap();
+}
+
+// 03 §6.1; 0013 A144: a rebuild begun while another waits for what is being read takes the
+// mark over, and that one empties nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rebuild_overtaken_while_it_waits_for_what_is_read_empties_nothing() {
+    use std::time::Duration;
+    if skipped() {
+        return;
+    }
+    let (_, client, backend) = fresh().await;
+    let marks = async || count(&client, "SELECT count(*) FROM ops.rebuild").await;
+    let waiting = PgBackend::new(backend.pool().clone()).waits_for_reads(Duration::from_secs(2));
+    let waiting = tokio::spawn(async move { waiting.begin_rebuild().await.map(|_| ()) });
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while marks().await == 0 {
+        assert!(std::time::Instant::now() < end);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let other = PgBackend::new(backend.pool().clone()).waits_for_reads(std::time::Duration::ZERO);
+    let cx = other.begin_rebuild().await.unwrap();
+    other.commit(cx).await.unwrap();
+    let why = waiting
+        .await
+        .unwrap()
+        .expect_err("it emptied the other's views");
+    assert!(why.to_string().contains("another"), "{why}");
+    assert_eq!(marks().await, 1, "the other's mark was taken away");
 }

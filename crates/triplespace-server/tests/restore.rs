@@ -891,6 +891,7 @@ async fn rebuilt(database: &str, accept_lost: bool) -> Result<(), String> {
     status::rebuild(status::Rebuild {
         database: database.to_string(),
         accept_lost,
+        wait_for_reads: 0,
     })
     .await
     .map_err(|e| format!("{e:#}"))

@@ -316,6 +316,7 @@ async fn nothing_is_served_from_views_a_rebuild_has_not_finished() {
     rebuild(Rebuild {
         database: database.clone(),
         accept_lost: false,
+        wait_for_reads: 0,
     })
     .await
     .expect("run again, it comes to its end");
@@ -453,6 +454,7 @@ async fn nothing_works_on_views_a_rebuild_has_not_finished() {
     rebuild(Rebuild {
         database: database.clone(),
         accept_lost: false,
+        wait_for_reads: 0,
     })
     .await
     .expect("rebuild");
@@ -486,6 +488,7 @@ async fn a_rebuild_that_stops_says_what_it_left_and_what_to_run() {
         rebuild(Rebuild {
             database: database.clone(),
             accept_lost: false,
+            wait_for_reads: 0,
         })
     };
     let e = run().await.expect_err("the replay stops");
@@ -528,7 +531,81 @@ async fn a_rebuild_that_stops_says_what_it_left_and_what_to_run() {
     assert!(!marked(&database).await, "with an App connected throughout");
 }
 
-/// 0013 A133: a rebuild that could not empty the views has changed nothing: there is no
+/// 03 §6.1; 0013 A144: a request that was being answered as a rebuild began ends on the
+/// views it began on. The mark stands first, so nothing more is answered from them, and they
+/// are emptied after the wait. Before, they were emptied with the mark, and such a request
+/// said that a page is not there, or showed what the replay had not hidden yet, in an answer
+/// a proxy may keep.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_being_read_as_a_rebuild_began_ends_on_whole_views() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice, token, _anon, first) = hidden_page("rebuildreads").await;
+    save(&mut alice, &token, "Project:Shown", "A page to read.").await;
+    let router = with_site(&app);
+    let shown = "/w/index.php?title=Project:Shown&action=raw".to_string();
+    let hidden = format!(
+        "/w/api.php?action=query&prop=revisions&revids={first}&rvprop=content&rvslots=main&format=json&formatversion=2"
+    );
+    let db = direct(&database).await;
+    let pages = async || -> i64 {
+        db.query_one("SELECT count(*) FROM view.page", &[])
+            .await
+            .unwrap()
+            .get(0)
+    };
+    let before = pages().await;
+
+    // Both have found their tenant, and wait for the revision they are asked for.
+    let held = Held {
+        database: database.clone(),
+        locks: direct(&database).await,
+    };
+    held.locks
+        .batch_execute("BEGIN; LOCK TABLE view.entity_revision IN ACCESS EXCLUSIVE MODE")
+        .await
+        .unwrap();
+    let reading = [shown.clone(), hidden.clone()].map(|path| {
+        let router = router.clone();
+        tokio::spawn(async move { ask(&router, None, "GET", &path).await })
+    });
+    held.until_wait(2, async || false).await;
+
+    let rebuild = tokio::spawn(rebuild(Rebuild {
+        database: database.clone(),
+        accept_lost: false,
+        wait_for_reads: 4,
+    }));
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while !marked(&database).await {
+        assert!(std::time::Instant::now() < end, "no mark");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(pages().await, before, "emptied under what is being read");
+    let a = ask(&router, None, "GET", &shown).await;
+    assert_eq!(a.status, StatusCode::SERVICE_UNAVAILABLE, "{}", a.body);
+    held.let_the_writes_go().await;
+    let [a, b] = reading;
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert!(a.body.contains("A page to read."), "{}", a.body);
+    assert_eq!(b.status, StatusCode::OK, "{}", b.body);
+    assert!(
+        b.body.contains("texthidden") && !b.body.contains(SECRET),
+        "{}",
+        b.body
+    );
+    assert!(!rebuild.is_finished());
+    rebuild.await.unwrap().expect("the rebuild");
+    assert!(!marked(&database).await);
+    assert_eq!(pages().await, before);
+    let a = ask(&router, None, "GET", &shown).await;
+    assert!(a.body.contains("A page to read."), "{}", a.body);
+}
+
+/// 0013 A133, A144: a rebuild that could not empty the views has changed nothing: there is no
 /// mark, the instance is served from the views it had, and the error says that it is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rebuild_that_empties_nothing_leaves_the_instance_served() {
@@ -550,6 +627,7 @@ async fn a_rebuild_that_empties_nothing_leaves_the_instance_served() {
     let e = rebuild(Rebuild {
         database: database.clone(),
         accept_lost: false,
+        wait_for_reads: 0,
     })
     .await
     .expect_err("the views are not emptied");
@@ -1100,6 +1178,7 @@ async fn what_is_in_the_log_is_answered_as_done() {
         rebuild(Rebuild {
             database: database.clone(),
             accept_lost: false,
+            wait_for_reads: 0,
         })
         .await
         .expect("the rebuild");
@@ -1196,6 +1275,7 @@ async fn a_rebuild_ends_only_where_nothing_is_behind_the_log() {
     let e = triplespace_cli::status::rebuild(Rebuild {
         database: database.clone(),
         accept_lost: false,
+        wait_for_reads: 0,
     })
     .await
     .expect_err("called whole, and one view behind");
@@ -1210,6 +1290,7 @@ async fn a_rebuild_ends_only_where_nothing_is_behind_the_log() {
     triplespace_cli::status::rebuild(Rebuild {
         database: database.clone(),
         accept_lost: false,
+        wait_for_reads: 0,
     })
     .await
     .expect("the cause, fixed");
@@ -1347,6 +1428,7 @@ async fn a_restore_that_stopped_is_made_again_and_not_rebuilt() {
     let e = rebuild(Rebuild {
         database: half.clone(),
         accept_lost: false,
+        wait_for_reads: 0,
     })
     .await
     .expect_err("a rebuild took half a restore for an instance");

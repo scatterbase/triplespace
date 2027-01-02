@@ -28,6 +28,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use deadpool_postgres::{ClientWrapper, Pool};
 use scatter_log_postgres::ids::{partition_to_db, to_db};
@@ -102,8 +103,8 @@ pub struct PgCx {
     leaving: Mutex<BTreeMap<String, BTreeSet<String>>>,
     /// The instance act this unit of work writes as part of, where one is open.
     attester: Option<AttesterSlot>,
-    /// The rebuild this unit of work empties the views for, by its name in the mark it set.
-    rebuild: Option<String>,
+    /// The mark of the rebuild this unit of work empties the views for.
+    rebuild: Option<rebuild::Set>,
     /// Whether the savepoint of [`Backend::save`] is set.
     saved: bool,
 }
@@ -295,6 +296,8 @@ pub struct PgBackend {
     any_state: bool,
     /// How long its rebuild waits for the units of work of others.
     patience: Patience,
+    /// How long its rebuild waits for what is being read.
+    reads: Duration,
 }
 
 fn backend(e: impl std::fmt::Display) -> ProjectionError {
@@ -383,6 +386,7 @@ impl PgBackend {
             rebuild: Arc::default(),
             any_state: false,
             patience: Patience::default(),
+            reads: Duration::from_secs(rebuild::READS),
         }
     }
 
@@ -391,6 +395,15 @@ impl PgBackend {
     #[must_use]
     pub fn with_patience(mut self, patience: Patience) -> Self {
         self.patience = patience;
+        self
+    }
+
+    /// The same backend, whose rebuild waits this long for what is being read
+    /// ([`rebuild::READS`]): not at all where nothing is served from the database as it
+    /// begins.
+    #[must_use]
+    pub fn waits_for_reads(mut self, reads: Duration) -> Self {
+        self.reads = reads;
         self
     }
 
@@ -446,6 +459,46 @@ impl PgBackend {
         self.commit(cx).await?;
         *self.rebuild.lock().expect("the rebuild") = None;
         Ok(behind)
+    }
+
+    /// Sets this rebuild's mark and commits it, once every unit of work that was open has
+    /// ended.
+    async fn mark(&self) -> Result<rebuild::Set, ProjectionError> {
+        let conn = self.connection().await?;
+        conn.batch_execute("BEGIN").await.map_err(pg)?;
+        // First, holding nothing that a unit of work it waits for could want.
+        self.alone(&conn).await?;
+        let set = rebuild::set(&**conn).await.map_err(pg)?;
+        conn.batch_execute("COMMIT").await.map_err(pg)?;
+        conn.release();
+        set.ok_or_else(|| backend(rebuild::RESTORING))
+    }
+
+    /// The unit of work the views are emptied in, under `mark`. It has the lock again, so that
+    /// no other rebuild takes the mark over between here and its commit.
+    async fn to_empty(&self, mark: &rebuild::Set) -> Result<PgCx, ProjectionError> {
+        let conn = self.connection().await?;
+        conn.batch_execute("BEGIN").await.map_err(pg)?;
+        self.alone(&conn).await?;
+        if !rebuild::stands(&**conn, &mark.run).await.map_err(pg)? {
+            conn.batch_execute("ROLLBACK").await.map_err(pg)?;
+            conn.release();
+            return Err(backend(rebuild::SUPERSEDED));
+        }
+        let mut cx = PgCx::on(conn);
+        cx.rebuild = Some(mark.clone());
+        Ok(cx)
+    }
+
+    /// Takes `mark` away from views that were not emptied under it, where no earlier rebuild
+    /// had marked them.
+    async fn withdraw(&self, mark: &rebuild::Set) -> Result<(), ProjectionError> {
+        if mark.first {
+            let conn = self.connection().await?;
+            rebuild::clear(&**conn, &mark.run).await.map_err(pg)?;
+            conn.release();
+        }
+        Ok(())
     }
 
     /// Takes the lock every unit of work shares alone, saying what it waits for.
@@ -511,24 +564,39 @@ impl Backend for PgBackend {
         Err(backend(why))
     }
 
-    /// Waits for the units of work that are open, and lets none open from then on. The mark
-    /// is set before anything is emptied and in the same transaction, in place of one an
-    /// earlier rebuild left, but not of a restore's (0013 A133, A134).
-    /// [`PgBackend::rebuilt`] takes it away.
+    /// Waits for the units of work that are open, and lets none open from then on; sets the
+    /// mark, in place of one an earlier rebuild left, but not of a restore's; and waits
+    /// again, for the requests that were being answered when it was set, which read the views
+    /// on and the mark no more (0013 A133, A134, A144). The mark is committed before anything
+    /// is emptied. [`PgBackend::rebuilt`] takes it away, and so does a [`Backend::rollback`]
+    /// of this unit of work, unless an earlier rebuild had left the views marked.
+    ///
+    /// The rebuild of a restore finds its own mark, under which nothing has been answered.
     async fn begin_rebuild(&self) -> Result<PgCx, ProjectionError> {
-        let conn = self.connection().await?;
-        conn.batch_execute("BEGIN").await.map_err(pg)?;
-        // First, holding nothing that a unit of work it waits for could want.
-        self.alone(&conn).await?;
         let ours = self.rebuild.lock().expect("the rebuild").clone();
-        let Some(run) = rebuild::set(&**conn, ours.as_deref()).await.map_err(pg)? else {
-            conn.batch_execute("ROLLBACK").await.map_err(pg)?;
-            conn.release();
-            return Err(backend(rebuild::RESTORING));
+        let mark = if let Some(run) = ours {
+            rebuild::Set { run, first: false }
+        } else {
+            let mark = self.mark().await?;
+            let reads = self.reads;
+            if !reads.is_zero() {
+                eprintln!(
+                    "rebuild: nothing is served from here until it has ended; the views are \
+                     emptied in {} s, once what was being answered has ended",
+                    reads.as_secs_f32()
+                );
+                tokio::time::sleep(reads).await;
+            }
+            mark
         };
-        let mut cx = PgCx::on(conn);
-        cx.rebuild = Some(run);
-        Ok(cx)
+        match self.to_empty(&mark).await {
+            Ok(cx) => Ok(cx),
+            Err(e) => {
+                // What went wrong first is what is said; a mark that is left says the rest.
+                let _ = self.withdraw(&mark).await;
+                Err(e)
+            }
+        }
     }
 
     async fn commit(&self, cx: PgCx) -> Result<(), ProjectionError> {
@@ -549,17 +617,23 @@ impl Backend for PgBackend {
             .map_err(pg)?;
         lease::note_committed();
         // The views are emptied, and this backend's to fill, from the commit on.
-        if let Some(run) = cx.rebuild {
-            *self.rebuild.lock().expect("the rebuild") = Some(run);
+        if let Some(mark) = cx.rebuild {
+            *self.rebuild.lock().expect("the rebuild") = Some(mark.run);
         }
         cx.conn.release();
         Ok(())
     }
 
     async fn rollback(&self, cx: PgCx) -> Result<(), ProjectionError> {
-        cx.conn.batch_execute("ROLLBACK").await.map_err(pg)?;
-        cx.conn.release();
-        Ok(())
+        let back = cx.conn.batch_execute("ROLLBACK").await.map_err(pg);
+        if back.is_ok() {
+            cx.conn.release();
+        }
+        // The views are as they were.
+        if let Some(mark) = &cx.rebuild {
+            self.withdraw(mark).await?;
+        }
+        back
     }
 
     async fn save(&self, cx: &mut PgCx) -> Result<(), ProjectionError> {

@@ -70,7 +70,10 @@ async fn fresh() -> (Client, PgBackend) {
         .map(|(head, _)| format!("{head}/{name}"))
         .unwrap();
     let pool = triplespace_db::pool::pool(&url, 4).unwrap();
-    (client, PgBackend::new(pool))
+    (
+        client,
+        PgBackend::new(pool).waits_for_reads(std::time::Duration::ZERO),
+    )
 }
 
 fn pipeline() -> Pipeline<PgBackend> {
