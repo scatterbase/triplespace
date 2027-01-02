@@ -10,6 +10,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt as _;
+use scatter_wikibase_model::sites::SiteRegistry;
 use serde_json::{Value, json};
 use tokio_postgres::{Config, NoTls};
 use tower::ServiceExt as _;
@@ -1397,6 +1398,7 @@ async fn lists_decide(cached: bool) {
     assert_eq!(owner.linked("WDQ42").await, ["enwiki"]);
     assert_eq!(owner.linked(&item).await, Vec::<String>::new());
     assert_eq!(report(&mut w.anon, "DeniedSitelinks").await.len(), 2);
+    assert_eq!(reported(&mut w.anon).await["mode"], "deny");
     let r = owner
         .write(
             "wbsetsitelink",
@@ -1469,6 +1471,12 @@ async fn lists_decide(cached: bool) {
     assert_eq!(owner.linked(&item).await, Vec::<String>::new());
     assert_eq!(owner.linked("WDQ42").await, ["dewiki", "enwiki"]);
     common::rebuilds_alike(&w.database, TENANT).await;
+}
+
+/// What `siteinfo` says of the wiki's sitelinks (18 §2.2; 0026 §7).
+async fn reported(c: &mut Browser) -> Value {
+    let r = c.api("action=query&meta=siteinfo&siprop=triplespace").await;
+    r["query"]["triplespace"]["sitelinks"].clone()
 }
 
 /// The resolved view in the newest of a wiki's dumps: the cursor, and the lines without the
@@ -1654,9 +1662,14 @@ async fn aliases_name(cached: bool) {
         assert!(g.body.contains("ts-invalid-setting"), "{bad}: {}", g.body);
     }
 
+    let shipped = SiteRegistry::default_registry().sites().len();
+    let before = json!({"schemes": ["https", "http"], "mode": "allow", "alias_count": shipped});
+    assert_eq!(reported(&mut w.anon).await, before);
+
     // A link there already is under the alias from the next read, and is found by it.
     let own = json!([{"id": "foowiki", "host": "foo.example", "language": "fr"}]);
     o.sets("tenant", &json!({"sitelinks.aliases": own})).await;
+    assert_eq!(reported(&mut w.anon).await["alias_count"], shipped + 1);
     let url = "https://foo.example/wiki/Caf%C3%A9_bar";
     for c in [&mut w.owner, &mut w.anon] {
         assert_eq!(c.linked(&item).await, ["foowiki", "frwiki"]);

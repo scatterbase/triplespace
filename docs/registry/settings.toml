@@ -1750,6 +1750,7 @@ group = "entities"
 type = "choice"
 choices = ["allow", "deny"]
 default = "allow"
+reported = true
 meaning = "What becomes of a sitelink to a host that is not in `sitelinks.hosts` ([06](06-statements-and-properties.md) §4.4): `allow` permits it, so the list is a blocklist; `deny` refuses it, so the list is an allowlist"
 source = "[0026](../decisions/0026-sitelinks.md) §3, A17"
 
@@ -1762,6 +1763,7 @@ type = "string-list"
 values = "schemes"
 default = ["https", "http"]
 default_text = "`https` and `http`"
+reported = true
 meaning = "Allowed sitelink URL schemes"
 source = "[0026](../decisions/0026-sitelinks.md) §1"
 

@@ -146,6 +146,11 @@ pub(crate) async fn rules_read(ctx: &Ctx) -> Result<Arc<LinkRules>, ApiError> {
 async fn schemes(ctx: &Ctx) -> Result<Vec<String>, ApiError> {
     let (settings, _) =
         triplespace_accounts::settings::load(ctx.db(), Some(&ctx.tenant.slug)).await?;
+    Ok(schemes_of(&settings))
+}
+
+/// The schemes the settings of a tenant name.
+fn schemes_of(settings: &triplespace_accounts::settings::Snapshot) -> Vec<String> {
     let set: Vec<String> = settings
         .value("sitelinks.schemes")
         .as_ref()
@@ -155,10 +160,32 @@ async fn schemes(ctx: &Ctx) -> Result<Vec<String>, ApiError> {
         .filter_map(Value::as_str)
         .map(str::to_string)
         .collect();
-    Ok(if set.is_empty() {
+    if set.is_empty() {
         DEFAULT_SCHEMES.iter().map(ToString::to_string).collect()
     } else {
         set
+    }
+}
+
+/// What `siprop=triplespace` says of a tenant's sitelinks (18 §2.2): the schemes a link may
+/// have, what its own list of hosts does, and how many site aliases it reads, its own
+/// included.
+// 0026 §7 (A24)
+pub(super) fn report(settings: &triplespace_accounts::settings::Snapshot) -> Value {
+    let mode = settings
+        .value("sitelinks.mode")
+        .and_then(|v| v.as_str().map(HostMode::parse))
+        .unwrap_or_default();
+    let aliases = settings.value("sitelinks.aliases").unwrap_or_default();
+    let shipped = SiteRegistry::default_registry();
+    let (own, _) = shipped.with_own(&aliases);
+    json!({
+        "schemes": schemes_of(settings),
+        "mode": match mode {
+            HostMode::Allow => "allow",
+            HostMode::Deny => "deny",
+        },
+        "alias_count": shipped.sites().len() + own.sites().len(),
     })
 }
 

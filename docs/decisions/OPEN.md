@@ -172,6 +172,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0026 A21](0026-sitelinks.md#a21-a-link-is-stored-by-its-host-and-a-tenants-alias-is-applied-when-it-is-read) | 2027-01-01 | A link is stored by its host, and a tenant's alias is applied when it is read |
 | [0026 A22](0026-sitelinks.md#a22-what-building-the-sitelink-routes-of-the-rest-api-settled) | 2027-01-01 | What building the sitelink routes of the REST API settled |
 | [0026 A23](0026-sitelinks.md#a23-a-link-has-the-badges-of-every-graph-that-links-its-page) | 2027-01-01 | A link has the badges of every graph that links its page |
+| [0026 A24](0026-sitelinks.md#a24-what-siteinfo-says-of-sitelinks) | 2027-01-01 | What `siteinfo` says of sitelinks |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
 | [0029 A13](0029-resolver-namespaces.md#a13-a-sitelinks-url-is-not-unique-in-the-table-the-lookup-gives-it-to-one-entity) | 2026-12-31 | A sitelink's URL is not unique in the table; the lookup gives it to one entity |
