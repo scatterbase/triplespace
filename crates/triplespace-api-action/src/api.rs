@@ -633,7 +633,8 @@ action_modules! { ctx, action;
     "wbsearchentities", false => modules::search::wbsearchentities(ctx).await;
     "wbeditentity" | "wbcreateclaim" | "wbsetclaim" | "wbremoveclaims" | "wbsetlabel"
         | "wbsetdescription" | "wbsetaliases" | "wbsetclaimvalue" | "wbsetqualifier" | "wbremovequalifiers"
-        | "wbsetreference" | "wbremovereferences" | "wbsetsitelink" | "wblinktitles", true => modules::write::run(ctx, action).await;
+        | "wbsetreference" | "wbremovereferences" | "wbsetsitelink" | "wblinktitles"
+        | "wbmergeitems" | "wbcreateredirect", true => modules::write::run(ctx, action).await;
 }
 
 #[cfg(test)]

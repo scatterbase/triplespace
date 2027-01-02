@@ -266,7 +266,7 @@ Each template-mapping run ([13](13-mirrored-pages.md)) reports, per mapping: cal
 
 ### 3.1 Wikibase compatibility forms
 
-*Sources: [0047](../decisions/0047-special-pages.md) §5.*
+*Sources: [0047](../decisions/0047-special-pages.md) §5, A54.*
 
 The forms are `NewItem`, `NewProperty`, `SetLabel`, `SetDescription`, `SetAliases`, `SetLabelDescriptionAliases`, `SetSiteLink`, `MergeItems` and `RedirectEntity`. Each is served at its Wikibase address, with Wikibase's subpage and query forms (`Special:SetLabel/Q42/en`, `Special:SetSiteLink/Q42/enwiki`, `?id=…&language=…`), because tools and gadgets link to them.
 
@@ -281,7 +281,7 @@ The forms are `NewItem`, `NewProperty`, `SetLabel`, `SetDescription`, `SetAliase
   - `NewProperty` needs `property-create` and a `datatype`, one of those the API registers (`siteinfo`'s `wikibase-propertytypes`). It offers exactly those, and `Special:ListDatatypes` lists the same ones in the same order (0047 A26).
 - **`MergeItems`** (`fromid`, `toid`, `ignoreconflicts`):
   - **Two local entities:** Wikibase's merge. Content moves to the target, the source is emptied and becomes a redirect, and both get ordinary revisions ([0011](../decisions/0011-logs.md) Context).
-  - **Two foreign entities in one namespace:** a local `redirect` and nothing more ([0004](../decisions/0004-identity-clusters-and-equivalence.md) §2). Upstream's content is not moved.
+  - **Two foreign entities in one namespace:** a local `redirect` ([0004](../decisions/0004-identity-clusters-and-equivalence.md) §2). What the tenant has added to the source moves to the target with it ([18](18-api.md) §2.5); upstream's content is not moved.
   - **Across namespaces:** refused with `ts-cross-namespace-merge`, which links to `Special:LinkEntities` with both IDs filled in (§3.2).
   - Needs `item-merge`.
 - **`RedirectEntity`** writes a `redirect` (0004 §9), including the cross-namespace property redirect amended there on 2026-09-27. Needs `item-redirect`.

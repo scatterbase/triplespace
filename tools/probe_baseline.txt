@@ -141,8 +141,6 @@ permission autopatrol
 permission browsearchive
 permission changetags
 permission deletedtext
-permission item-merge
-permission item-redirect
 permission item-term
 permission managechangetags
 permission mwoauthmanageconsumer
@@ -161,7 +159,6 @@ permission ts-createtenant
 permission ts-expunge
 permission ts-keys
 permission ts-link
-permission ts-linkproperty
 permission ts-primary
 permission ts-requestcredential
 permission ts-retain

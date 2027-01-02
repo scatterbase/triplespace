@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use scatter_providers::{EntitySource, Registry};
 use scatter_wikibase_changeset::adapter::{Adapter, KeyMap, assign_statement_ids};
+use scatter_wikibase_changeset::apply::LocalState;
 use scatter_wikibase_changeset::{
     Batch, Changes, Context, Graph, JobHeader, MatchKey, Mode, NoProperties, Operation, Problem,
     ProviderOrder, Resolution, Retention, Upstream, Via, WikibaseAdapter, WireError,
@@ -755,6 +756,41 @@ fn different_from_and_removing_a_link() {
     );
     assert!(problems(&removed, "local", None).is_empty());
     assert_eq!(removed.link_ids().map(<[EntityId]>::len), Some(2));
+}
+
+/// 0004 §9 (A32): `remove` takes a local redirect back, in the history of the ID that was
+/// redirected, and for a property whatever the data types.
+#[test]
+fn removing_a_redirect() {
+    let back = |id: &str, from: &str, to: &str| {
+        op(json!({"op": "remove", "id": id, "link": {"op": "redirect", "from": from, "to": to}}))
+    };
+    let removed = back("Q5", "Q5", "Q6");
+    assert_eq!(problems(&removed, "local", None), []);
+    assert_eq!(removed.key().as_deref(), Some("Q5"));
+    // A redirect joins no cluster, so there is nothing to recompute around it as a link.
+    assert_eq!(removed.link_ids(), None);
+    assert!(
+        problems(&back("Q6", "Q5", "Q6"), "local", None).contains(&Problem::IdMismatch {
+            id: id("Q6"),
+            entity: id("Q5"),
+        })
+    );
+    let across = back("Q5", "Q5", "WDQ6");
+    assert!(problems(&across, "local", None).contains(&Problem::RedirectShape));
+    // `P31` is an item's and `P40` a string's.
+    let differ = op(json!({"op": "redirect", "from": "P31", "to": "P40"}));
+    assert!(matches!(
+        problems(&differ, "local", None)[..],
+        [Problem::PropertyTypes { .. }]
+    ));
+    assert_eq!(problems(&back("P31", "P31", "P40"), "local", None), []);
+
+    let moved = op(json!({"op": "redirect", "from": "Q5", "to": "Q6"}));
+    let mut state = LocalState::fold([(&moved, Some(1))]);
+    assert_eq!(state.redirect_to, Some(id("Q6")));
+    state.apply(&removed, Some(2));
+    assert_eq!(state.redirect_to, None);
 }
 
 /// 0009 §8: keyed entities that are names never join a cluster: "`same-as` with a keyword or

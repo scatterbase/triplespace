@@ -33,7 +33,7 @@ is in the results log and in git.
 | `01 §8.3` | `verify`, checking an adopted or synced instance's log (no stage runs it yet) | partial: cited as about only |
 | `action=wbsetsitelink` | Milestone 1's clients (stage 1.4) | served |
 | `action=wbgetclaims` | Milestone 1's clients (stage 1.4) | served |
-| `action=wbmergeitems` | Milestone 1's clients (stage 1.4) | not served |
+| `action=wbmergeitems` | Milestone 1's clients (stage 1.4) | served |
 <!-- /coverage.py -->
 
 **Pass every provider the instance may ever sync to `instance create`.** `instance create

@@ -31,6 +31,8 @@
 //!
 //! implements 0104 §3 (A23)
 
+use std::collections::BTreeMap;
+
 use scatter_actors::acl::{Acl, READ, ReadKind, Target};
 use scatter_ingest::IngestError;
 use scatter_ingest::job::{Counts, Job};
@@ -41,7 +43,7 @@ use scatter_pages::PageOp;
 use scatter_projection::{Backend as _, Pipeline};
 use scatter_providers::Registry;
 use scatter_wikibase_changeset::apply::LocalState;
-use scatter_wikibase_changeset::{JobHeader, Mode, Operation};
+use scatter_wikibase_changeset::{JobHeader, Link, Mode, Operation};
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::id::EntityId;
 use tokio_postgres::GenericClient;
@@ -176,11 +178,40 @@ pub(crate) async fn operations_back_to(
     };
     let was = as_entity(&current, before.entity.as_ref());
     let after = as_entity(&before, current.entity.as_ref());
-    let (Some(was), Some(after)) = (was, after) else {
-        return Ok(None);
+    // Whether the ID was an alias then and is now: a merge is taken back with its redirect,
+    // and what put an alias back in its own right, with that (04 §4.10).
+    let moved = (current.redirect_to != before.redirect_to).then(|| match before.redirect_to {
+        Some(to) => Operation::Redirect {
+            from: id.clone(),
+            to,
+            upstream: None,
+        },
+        None => Operation::Remove {
+            id: Some(id.clone()),
+            page: None,
+            statements: Vec::new(),
+            labels: Vec::new(),
+            descriptions: Vec::new(),
+            aliases: BTreeMap::new(),
+            sitelinks: Vec::new(),
+            references: BTreeMap::new(),
+            qualifiers: BTreeMap::new(),
+            link: current.redirect_to.map(|to| Link::Redirect {
+                from: id.clone(),
+                to,
+            }),
+        },
+    });
+    let mut ops = match (was, after) {
+        (Some(was), Some(after)) => {
+            let local: Vec<_> = was.all_statements().filter_map(|s| s.id.clone()).collect();
+            operations_from(&was, &local, &after)
+        }
+        _ if moved.is_some() => Vec::new(),
+        _ => return Ok(None),
     };
-    let local: Vec<_> = was.all_statements().filter_map(|s| s.id.clone()).collect();
-    Ok(Some(operations_from(&was, &local, &after)))
+    ops.extend(moved);
+    Ok(Some(ops))
 }
 
 /// The tenant's deletion and suppression groups (09 §6.2).

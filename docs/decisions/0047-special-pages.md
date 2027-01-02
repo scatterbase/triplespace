@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2027-01-01 (A53)
+- **Updated:** 2027-01-02 (A54)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -593,3 +593,10 @@ Replaced text: none.
 - **Summary:** `Special:DeniedSitelinks` is a report in the `identity` group: each link of the tenant's own whose host the farm's list or the tenant's refuses, with the item and the URL. 06 §4.4 asked for the links a list change strands to be listed beside the corrections, and `Special:Corrections` is not built and lists what a tenant asserted against a mirror. It is a live query, as `Special:SitelinkConflicts` is (A52), so it follows the lists at once. Decided with 0026 A18. Chapter text: 21 §2.4, §3.2.
 
 Replaced text: none.
+
+### A54. The merge form moves what the tenant added
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building `wbmergeitems` and `wbcreateredirect` (James: "Start on wbcreateredirect and wbmergeitems next"), 2027-01-02; unconfirmed
+- **Change:** amends §5
+- **Summary:** `Special:MergeItems` on two items of one mirror does what `wbmergeitems` does: what the tenant has added to the source moves with the redirect, where the section had a redirect and nothing more (0084 A4). The form is not built yet, and its refusal across namespaces stands as written, where the API writes the link. Chapter text: 21 §3.1. Replaced text: 21 §3.1.

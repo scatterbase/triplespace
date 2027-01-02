@@ -694,7 +694,7 @@ A `wbgetentities` request for a non-canonical member returns the fused body unde
 
 ### 4.10 Operations and configuration
 
-*Sources: [0004](../decisions/0004-identity-clusters-and-equivalence.md) §9, A29, A31; [0009](../decisions/0009-keyed-entity-types-and-domain.md) §10; [0066](../decisions/0066-lexemes.md) §4; [0082](../decisions/0082-source-form-and-the-shared-view.md) §5.*
+*Sources: [0004](../decisions/0004-identity-clusters-and-equivalence.md) §9, A29, A31, A32; [0009](../decisions/0009-keyed-entity-types-and-domain.md) §10; [0066](../decisions/0066-lexemes.md) §4; [0082](../decisions/0082-source-form-and-the-shared-view.md) §5.*
 
 | Operation | Graph | Meaning |
 |---|---|---|
@@ -705,6 +705,8 @@ A `wbgetentities` request for a non-canonical member returns the fused body unde
 `remove` retracts any of these. `same-as` and `different-from` apply to a Domain with an entity of another namespace, never between two Domains (§3.3), and `same-as` applies between lexemes but not their parts (§5.1).
 
 `redirect` in the local graph records a merge within one namespace. **For properties only, a local `redirect` may cross namespaces:** `{"op":"redirect","from":"P12","to":"WDP585"}` retires `P12` and makes `WDP585` the canonical predicate. `P12` becomes an alias of `WDP585` (§4.1), existing local statements keep `P12` in the log and are served under `WDP585` as any redirect's are. It needs `ts-linkproperty` and a matching data type. An item never redirects across namespaces, and a local item stays canonical.
+
+**A redirect is made by `wbmergeitems` and `wbcreateredirect`** ([18](18-api.md) §2.3, §2.5), **and taken back by `remove`** ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A32): `{"op":"remove","id":"Q5","link":{"op":"redirect","from":"Q5","to":"Q6"}}`, on the source's history, after which `Q5` stands for itself again with what it said before, and a property's statements are its own again. A rollback and a job's revert write it where the redirect is among what they undo. Only the tenant's own redirect is retracted: an ID merged upstream stays merged. A redirect may also be pointed elsewhere by another `redirect`.
 
 **A retired property's statements are its target's** ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A31). A local property that the tenant's own redirect retired, to a mirrored property or to another local one, is read as the last of its chain wherever it is a predicate: of a statement, a qualifier or a reference.
 
@@ -758,7 +760,7 @@ Conflicts are listed for review, in the same way as the maintenance tooling for 
 
 ### 4.12 Rewriting in responses
 
-*Sources: [0082](../decisions/0082-source-form-and-the-shared-view.md) §3; [0004](../decisions/0004-identity-clusters-and-equivalence.md) §4, §7, A26, A29, A30, A31; [0018](../decisions/0018-tenants.md) §7.*
+*Sources: [0082](../decisions/0082-source-form-and-the-shared-view.md) §3; [0004](../decisions/0004-identity-clusters-and-equivalence.md) §4, §7, A26, A29, A30, A31, A33; [0018](../decisions/0018-tenants.md) §7.*
 
 **A layer on the way out rewrites entity identifiers to the form the consumer prefers.** It is the read-side rewrite that already turns a provider tenant's `Q6` into `LBQ6` or `lb:Q6` for a reader ([0018](../decisions/0018-tenants.md) §5, in [08](08-tenants-and-instances.md); [05](05-providers-and-ingest.md) §6.7), with the cluster map as one more table: where the consumer prefers the local namespace and `WDQ5` has an exact match `Q9`, the response says `Q9`. The store is never rewritten (§4.4); every entry point accepts every form (§2.1); the two together let a consumer round-trip what it was shown without the server remembering what form it gave out.
 
@@ -770,7 +772,7 @@ Conflicts are listed for review, in the same way as the maintenance tooling for 
 
 **`wbgetentities` answers under the requested ID.** A request for a non-canonical member returns the fused body under that ID, with a `canonical` field naming the cluster's canonical member and GUIDs prefixed with the requested ID. The Wikibase redirect shape (`redirects: {from, to}`) is reserved for true redirects: a `redirect` operation or an upstream merge (§4.1). A clustered Wikidata item is therefore never a redirect to a client library.
 
-**An alias is answered as a redirect** ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A30). Where an answer is about an entity as it is now, a request for an alias gets its target under the target's own ID, with `redirects: {from, to}` beside it: `from` is the ID asked for and `to` the last of a chain. That is `wbgetentities`, `Special:EntityData`, `GET /entity/{id}/page`, `/provenance` and `/sitelinks/{host}`; `GET /labels` gives the target's label under the ID asked for. In RDF the alias's concept IRI is `owl:sameAs` the target's. The site sends the alias's page to the target's.
+**An alias is answered as a redirect** ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A30). Where an answer is about an entity as it is now, a request for an alias gets its target under the target's own ID, with `redirects: {from, to}` beside it: `from` is the ID asked for and `to` the last of a chain. `wbgetentities` lists it in `entities` under the ID asked for, as Wikibase does ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A33). That is `wbgetentities`, `Special:EntityData`, `GET /entity/{id}/page`, `/provenance` and `/sitelinks/{host}`; `GET /labels` gives the target's label under the ID asked for. In RDF the alias's concept IRI is `owl:sameAs` the target's. The site sends the alias's page to the target's.
 
 - **What is the alias's own stays its own.** Its history, its changes and comparisons, its page in `action=query`, which is a `redirect`, the list of what refers to it, its ACL and its erasure are about the ID asked for. Erasing an alias never touches its target.
 - **A write is refused**, with Wikibase's `unresolved-redirect`, which names the target and carries the same `redirects`; so is `wbgetclaims`, as in Wikibase. Nothing is written to the target in the alias's name.

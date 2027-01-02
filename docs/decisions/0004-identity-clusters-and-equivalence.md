@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2027-01-02 (A31)
+- **Updated:** 2027-01-02 (A33)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -331,3 +331,17 @@ Replaced text: none; the sections gain the paragraphs above.
 - **Source:** Direct: Claude, while building the second part of SCA-610 (James: "Start on property redirects"), 2027-01-02; unconfirmed
 - **Change:** extends §6, §9
 - **Summary:** A local property retired by a redirect (A4) is read as the property it stands for wherever it is a predicate, in statements, qualifiers and references. The calls made: (1) **The change is made as an entity is composed**, not as a response is rewritten (§7's layer, which a linked pair uses): the two are one property and not two forms of one, so RDF, fusing and the statements projected from it must see the target too, and no preference brings the old ID back. (2) **The log and the revisions keep what was written.** (3) **A write that names the retired property is written with the target**, where a write to an alias is refused (A30 (1)): the entity being edited is not the alias, and a client that read a statement before the redirect sends the old ID back. (4) **The same holds for a redirect to another local property**, and through a chain, as A30 (6) follows one. (5) **Only local properties**: a mirrored property the tenant redirects keeps its statements, since a mirror's entities are composed once for every tenant. (6) **What is indexed by property is written again by the worker** for every entity of the tenant that uses it, where a linked pair's rows are left until the entity is next written (A27 (5)): an identifier would otherwise not be found under its property for good. Until the worker is done, a lookup by the old property finds it. (7) **A role bound to the property is played by the target**, without a new record. (8) **A `read` restriction on either property** is to cover the statements stored with either, once such a restriction leaves snaks out, which is not built. (9) **Data types are compared on the write** of a redirect and of an `equivalent-property`, which §6 asked for and nothing did; a property whose type is not known is let through. Not built: whatever would write the redirect for a user, and the check of `ts-linkproperty` with it; `owl:equivalentProperty`. Chapter text: 04 §4.6, §4.10, §4.12; 06 §1.4.
+
+### A32. A redirect is written by two modules and taken back by `remove`
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building `wbmergeitems` and `wbcreateredirect` (James: "Start on wbcreateredirect and wbmergeitems next"), 2027-01-02; unconfirmed
+- **Change:** extends §9
+- **Summary:** `wbmergeitems` and `wbcreateredirect` write the local `redirect`, and `remove` with the redirect as its `link` takes it back, which nothing did: only an erasure or a whole state adopted did. The calls made: (1) **The record is the source's**, keyed by `from`, so that it is in the history the redirect is in. (2) **A rollback and a job's revert write it**, so a merge is undone as any edit is; without it a rollback of a merged item restored its statements and left it a redirect. (3) **`wbcreateredirect` judges an item empty by the local graph**, so a mirrored item the tenant has said nothing of can be redirected, as §9 has it. (4) **A property may be redirected by it**, which Wikibase does not allow, with `ts-linkproperty`, and need not be empty: its statements about itself stay in its history and are not moved. (5) **A redirect may be pointed elsewhere** by another, and pointing it where it leads writes nothing. (6) **A deleted source is `no-such-entity`**, where Wikibase lets a deleted item be made a redirect: undeletion is the way back here. Chapter text: 04 §4.10; 18 §2.3; the wire form in `docs/api/payloads.md` §3.
+
+### A33. An alias is keyed by the ID that was asked for
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building `wbmergeitems`, whose check with WikibaseIntegrator found it, 2027-01-02; unconfirmed
+- **Change:** corrects §1
+- **Summary:** `wbgetentities` answers an alias under the ID that was asked for, with the target's `id` inside and `redirects` beside it, as Wikibase does (`GetEntities` passes the requested ID to `ResultBuilder::addEntityRevision`, which keys by it). The first part of SCA-610 keyed it by the target's ID and said that was Wikibase's way, and WikibaseIntegrator, which looks its entity up by the ID it asked for, could not read a merged item. `ts-visibility` and `ts-badges` use the same key. `Special:EntityData` keys by the target, as Wikibase does there. Chapter text: 04 §4.12, which did not say the key. Replaced text: 04 §4.12.

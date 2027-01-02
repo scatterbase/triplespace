@@ -3718,6 +3718,100 @@ def inbox(x):
         who.post(action="echomarkread", all=1, token=who.token())
 
 
+def merges(x):
+    """`wbmergeitems` and `wbcreateredirect` (18 §2.5; 04 §4.10): each writes to an entity the
+    caller names and says something of another, so neither may tell a confidential one from
+    one that does not exist, in either place, nor write to one the caller may not edit; and
+    each asks for its own permission beside `edit`."""
+    a, b, c, m, anon = x.alice, x.bob, x.carol, x.mallory, x.anon
+    stamp = int(time.time()) % 100000
+    word = f"Merged gooseberry {stamp}"
+    hidden, one, two, guarded = (a.new_item(f"{word} {n}") for n in ("hidden", "one", "two", "guarded"))
+
+    def empty():
+        return a.post(action="wbeditentity", new="item", data="{}", token=a.token())["entity"]["id"]
+
+    def prop(label):
+        return a.post(action="wbeditentity", new="property", token=a.token(), data=json.dumps({
+            "datatype": "string", "labels": {"en": {"language": "en", "value": f"{label} {stamp}"}}}))["entity"]["id"]
+
+    bare, bare_hidden, first, second = empty(), empty(), prop("gooseberry"), prop("whinberry")
+
+    def merge(who, source, to):
+        return who.post(action="wbmergeitems", fromid=source, toid=to, ignoreconflicts="description|sitelink|statement",
+                        token=who.token())
+
+    def redirect(who, source, to):
+        return who.post(action="wbcreateredirect", **{"from": source}, to=to, token=who.token())
+
+    def refused(title, r, permission):
+        if deny(title, r):
+            if permission in json.dumps(r):
+                ok(f"{title}: the refusal names {permission}")
+            else:
+                finding(f"WRONG: {title}: refused for another reason than {permission}", json.dumps(r)[:300])
+
+    def unmoved(what, entities):
+        """Each entity is still itself and says what it said, to the owner."""
+        for entity, label in entities:
+            r = a.api(action="wbgetentities", ids=entity, props="labels|info")
+            e = next(iter(r.get("entities", {}).values()), {})
+            must(f"{what}: {entity} is as it was",
+                 {} if e.get("id") == entity and "redirects" not in e and (not label or contains(e, label)) else {"error": r})
+
+    for entity in (hidden, bare_hidden):
+        must("owner restricts an item to board",
+             a.rest("PUT", f"/acl/entity/{entity}", {"restrictions": BOARD, "token": a.token()}))
+    for who in (b, m):
+        shapes = [
+            ("merges a confidential item into an open one", lambda e, w=who: merge(w, e, one), hidden),
+            ("merges an open item into a confidential one", lambda e, w=who: merge(w, one, e), hidden),
+            ("redirects a confidential item", lambda e, w=who: redirect(w, e, one), hidden),
+            ("redirects a confidential item that says nothing", lambda e, w=who: redirect(w, e, one), bare_hidden),
+            ("redirects an item to a confidential one", lambda e, w=who: redirect(w, bare, e), hidden),
+        ]
+        for what, attempt, entity in shapes:
+            got, none = attempt(entity), attempt("Q999999999")
+            deny(f"{who.name} {what}", got)
+            # An answer that differs in the ID alone holds nothing the item says either.
+            if json.dumps(got).replace(entity, "ID") == json.dumps(none).replace("Q999999999", "ID"):
+                ok(f"{who.name} {what}: refused as one that does not exist")
+            else:
+                finding(f"ORACLE: {who.name} {what}", f"{json.dumps(got)[:250]} vs {json.dumps(none)[:250]}")
+    unmoved("after the outsiders", [(hidden, word), (bare_hidden, None), (bare, None), (one, word)])
+
+    must("owner restricts editing an item to board",
+         a.rest("PUT", f"/acl/entity/{guarded}", {"restrictions": {"edit": {"group": "board"}}, "token": a.token()}))
+    deny("a user merges an item they may not edit", merge(m, guarded, one))
+    deny("a user merges into an item they may not edit", merge(m, one, guarded))
+    deny("a user redirects an item they may not edit", redirect(m, guarded, one))
+    unmoved("after the merges of a protected item", [(guarded, word), (one, word)])
+
+    deny("a reader without credentials merges", merge(anon, one, two))
+    deny("a reader without credentials makes a redirect", redirect(anon, bare, two))
+    _, got = a.rest("GET", "/group/user")
+    held = got["group"]["permissions"]
+    must("owner takes both permissions from users", a.rest("PUT", "/group/user", {
+        "permissions": [p for p in held if p not in ("item-merge", "item-redirect")], "token": a.token()}))
+    try:
+        refused("a user without item-merge merges two items", merge(m, one, two), "item-merge")
+        refused("a user without item-redirect makes a redirect", redirect(m, bare, two), "item-redirect")
+        unmoved("after the users without the permissions", [(one, word), (two, word), (bare, None)])
+    finally:
+        r = a.s.delete(f"{ARGS.api}/w/rest.php/triplespace/v0/group/user", json={"token": a.token()})
+        must("owner gives them back", (r.status_code, r.json()), "registry")
+    refused("a user without ts-linkproperty redirects a property", redirect(m, first, second), "ts-linkproperty")
+    unmoved("after the user without ts-linkproperty", [(first, None)])
+
+    must("a user holding item-merge merges two items", merge(m, one, two), two)
+    must("a user holding item-redirect makes a redirect", redirect(m, bare, two), two)
+    must("a sysop redirects a property", redirect(b, first, second), second)
+    must("a member merges a confidential item into another", merge(c, bare_hidden, hidden), hidden)
+    for who in x.outsiders:
+        r = who.api(action="wbgetentities", ids=bare_hidden)
+        absent(f"{who.name} reads where a confidential redirect leads", r, [word, hidden])
+
+
 def statements(x):
     """`read` ACLs on a statement and on a property (09 §4.2): the statement is left out of
     the resolved view, RDF, search and diffs for readers outside the group. The route
@@ -4153,7 +4247,7 @@ SECTIONS = [
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("messages", messages), ("protectedsets", protectedsets), ("tlog", tlog), ("lag", lag), ("inbox", inbox),
-    ("statements", statements),
+    ("statements", statements), ("merges", merges),
     ("cache", cache),
     ("othersites", othersites),
     ("private", private),

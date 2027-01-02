@@ -35,7 +35,7 @@ use scatter_normalize::ValueKey;
 use scatter_projection::{Applied, Backend, BoxFuture, Projection, Step, Target};
 use scatter_providers::Registry;
 use scatter_wikibase_changeset::apply::{Correction as LocalCorrection, LocalState};
-use scatter_wikibase_changeset::{Operation, Retention};
+use scatter_wikibase_changeset::{Link, Operation, Retention};
 use scatter_wikibase_fusion::key::value_key;
 use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_model::entity::Entity;
@@ -1423,6 +1423,13 @@ impl EntityProjection {
             }
             if let Operation::Convert { local, .. } = &*op {
                 seeds.push(local.as_str().to_string());
+            }
+            if let Operation::Remove {
+                link: Some(Link::Redirect { to, .. }),
+                ..
+            } = &*op
+            {
+                seeds.push(to.as_str().to_string());
             }
             let mut n = 0;
             for id in crate::identity::component(cx, &info.tenant, seeds).await? {

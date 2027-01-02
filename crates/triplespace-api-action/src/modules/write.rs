@@ -3,7 +3,7 @@
 //! `wbcreateclaim`, `wbsetclaim`, `wbremoveclaims`, `wbsetlabel`, `wbsetdescription`,
 //! `wbsetaliases`, `wbsetqualifier`, `wbremovequalifiers`, `wbsetreference`,
 //! `wbremovereferences`; and, through [`super::sitelinks`], `wbsetsitelink` and
-//! `wblinktitles`. Every one is POST-only, takes `token`, `summary`, `tags`, `bot`
+//! `wblinktitles`; and, through [`super::merge`], `wbmergeitems` and `wbcreateredirect`. Every one is POST-only, takes `token`, `summary`, `tags`, `bot`
 //! and `baserevid`, and answers with `success: 1` and the new `lastrevid`.
 
 use std::collections::BTreeMap;
@@ -587,6 +587,8 @@ pub async fn run(ctx: &mut Ctx, action: &str) -> Result<ApiResponse, ApiError> {
         "wbremovereferences" => made(|| wbremovereferences(ctx, &meta)).await,
         "wbsetsitelink" => made(|| super::sitelinks::wbsetsitelink(ctx, &meta)).await,
         "wblinktitles" => made(|| super::sitelinks::wblinktitles(ctx, &meta)).await,
+        "wbmergeitems" => made(|| super::merge::wbmergeitems(ctx, &meta)).await,
+        "wbcreateredirect" => made(|| super::merge::wbcreateredirect(ctx, &meta)).await,
         other => Err(ApiError::bad_value("action", other)),
     }
 }

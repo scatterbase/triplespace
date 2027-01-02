@@ -257,8 +257,9 @@ Every operation has `op` and a subject, `id` (an entity) or `page` (a page ID):
   existing statement by GUID. Terms are also how a local term overrides a mirrored one,
   since the local graph wins (0002 §3); `override` is for statements only.
 - **`remove`** retracts local assertions by GUID, language, alias value, site, reference
-  hash, or qualifier hash; `link` retracts a `same-as`, `different-from` or
-  `equivalent-property` by repeating it.
+  hash, or qualifier hash; `link` retracts a `same-as`, `different-from`,
+  `equivalent-property` or `redirect` by repeating it. A redirect's is keyed by its `from`,
+  which `id` must equal (0004 A32).
 - **`override`** carries one of `rank` (`preferred`, `normal`, `deprecated`) or `suppress`
   (`true`); a later override on the same statement replaces it. The subject is the
   statement's entity; the record is keyed by it. On the wire `id` may be omitted, as the

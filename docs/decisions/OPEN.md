@@ -26,6 +26,8 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0004 A29](0004-identity-clusters-and-equivalence.md#a29-inferred-links-the-two-records-retired-ids-and-what-is-left-of-the-rewrite) | 2026-11-23 | Inferred links, the two records, retired IDs and what is left of the rewrite |
 | [0004 A30](0004-identity-clusters-and-equivalence.md#a30-an-alias-is-answered-as-a-redirect) | 2027-01-02 | An alias is answered as a redirect |
 | [0004 A31](0004-identity-clusters-and-equivalence.md#a31-a-retired-propertys-statements-are-served-under-its-target) | 2027-01-02 | A retired property's statements are served under its target |
+| [0004 A32](0004-identity-clusters-and-equivalence.md#a32-a-redirect-is-written-by-two-modules-and-taken-back-by-remove) | 2027-01-02 | A redirect is written by two modules and taken back by `remove` |
+| [0004 A33](0004-identity-clusters-and-equivalence.md#a33-an-alias-is-keyed-by-the-id-that-was-asked-for) | 2027-01-02 | An alias is keyed by the ID that was asked for |
 | [0005 A145](0005-crate-organization.md#a145-the-log-and-the-projection-trait-are-on-the-wasm-list) | 2026-12-30 | The log and the projection trait are on the wasm list |
 | [0006 A41](0006-log-integrity-and-erasure.md#a41-how-a-stale-base-is-patched) | 2026-12-12 | How a stale base is patched |
 | [0006 A46](0006-log-integrity-and-erasure.md#a46-how-the-base-check-is-held-and-refused) | 2026-12-13 | How the base check is held and refused |
@@ -147,6 +149,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0020 A23](0020-change-feeds.md#a23-the-activity-stream-as-built-and-the-live-updates-switch) | 2026-12-04 | The activity stream as built, and the Live updates switch |
 | [0020 A26](0020-change-feeds.md#a26-a-history-asked-for-by-its-target-alone-keeps-a-deleted-targets-changes-only-for-the-deletion-group) | 2026-12-29 | A history asked for by its target alone keeps a deleted target's changes only for the deletion group |
 | [0020 A27](0020-change-feeds.md#a27-a-row-whose-user-is-hidden-is-no-accounts-in-a-feed) | 2026-12-29 | A row whose user is hidden is no account's in a feed |
+| [0020 A28](0020-change-feeds.md#a28-a-watch-of-an-item-covers-what-it-was-merged-into) | 2027-01-02 | A watch of an item covers what it was merged into |
 | [0021 A23](0021-notifications.md#a23-accountability-the-calls-made-building-tier-5) | 2026-10-30 | Accountability: the calls made building tier 5 |
 | [0021 A26](0021-notifications.md#a26-the-bell-opens-a-panel) | 2026-11-09 | The bell opens a panel |
 | [0021 A27](0021-notifications.md#a27-the-preference-matrix-is-honoured-on-the-web-and-the-inbox-filters-by-reason) | 2026-11-10 | The preference matrix is honoured on the web, and the inbox filters by reason |
@@ -235,6 +238,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0047 A51](0047-special-pages.md#a51-the-first-build-of-a-tenants-reports-is-made-by-the-worker-where-it-fails) | 2026-12-30 | The first build of a tenant's reports is made by the worker where it fails |
 | [0047 A52](0047-special-pages.md#a52-a-report-lists-the-sitelinks-a-local-one-hides) | 2027-01-01 | A report lists the sitelinks a local one hides |
 | [0047 A53](0047-special-pages.md#a53-a-report-lists-the-sitelinks-the-lists-of-hosts-hide) | 2027-01-01 | A report lists the sitelinks the lists of hosts hide |
+| [0047 A54](0047-special-pages.md#a54-the-merge-form-moves-what-the-tenant-added) | 2027-01-02 | The merge form moves what the tenant added |
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0051 A10](0051-page-redirects.md#a10-a-move-over-a-redirect-is-logged-as-movemoveredir-and-its-record-names-what-it-displaced) | 2026-12-06 | A move over a redirect is logged as `move/move_redir`, and its record names what it displaced |
@@ -263,6 +267,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0083 A9](0083-write-path-in-three-tiers.md#a9-the-write-in-two-transactions-as-built) | 2026-11-23 | The write in two transactions, as built |
 | [0083 A13](0083-write-path-in-three-tiers.md#a13-work-that-hides-something-is-not-given-up) | 2026-12-30 | Work that hides something is not given up |
 | [0084 A2](0084-wikibase-writes-against-the-resolved-view.md#a2-the-refusal-of-a-value-change-names-its-statements-and-graphs-in-a-foreign-member-and-a-revert-is-not-refused) | 2026-12-05 | The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused |
+| [0084 A4](0084-wikibase-writes-against-the-resolved-view.md#a4-what-a-merge-of-two-items-writes) | 2027-01-02 | What a merge of two items writes |
 | [0086 A15](0086-theming.md#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas) | 2026-12-05 | Control boundaries and the focus outline on the page's canvas |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0090 A9](0090-converting-talk-pages-comment-by-comment.md#a9-imported-posts-on-the-page-what-the-thread-read-sends-and-how-a-heading-post-is-drawn) | 2026-12-06 | Imported posts on the page: what the thread read sends, and how a heading post is drawn |
