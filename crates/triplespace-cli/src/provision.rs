@@ -225,8 +225,8 @@ impl Provisioner {
             let farm = farm_of(&client).await?;
             let erased = self.erase_due(&client, &farm).await?;
             if !erased.is_empty() {
-                // The server answered for them until now, and their members have written in
-                // `private` since it was emptied of them (0111 A8).
+                // What they have in `private`, once the requests that the server was
+                // answering for them until now have ended (0111 A8, A10).
                 tokio::time::sleep(crate::lifecycle::UNDER_WAY).await;
                 self.forget_lately(&client).await;
             }

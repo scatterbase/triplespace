@@ -489,8 +489,9 @@ wikis, with the button on the wiki's row:
   `readonly`, as MediaWiki refuses edits to a locked wiki, and API clients see `readonly` in
   `meta=siteinfo`. **Unfreeze** undoes it.
 - **Delete** freezes the wiki and erases it after a grace period, 90 days unless the instance
-  says otherwise. The row shows the date. **Cancel deletion** makes the wiki active again any
-  time before then. Once erased, its data is gone from the database. A request that was still under
+  says otherwise. The row shows the date. **Cancel deletion** makes the wiki active again, for as
+  long as it has not been erased. A running provisioner erases it within about a minute of that
+  date, so do not count on longer. Once erased, its data is gone from the database. A request that was still under
   way then may write a little more: what it writes of an account is deleted at the provisioner's
   next look, and the rest, such as a queued job, when the address is used again. Remove its DNS
   record and proxy entry yourself. Its slug and host stay used (below). To change the grace period:

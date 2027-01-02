@@ -75,7 +75,7 @@ pub mod act {
     pub const UNFREEZE: &str = "unfreeze";
     /// Delete a tenant: read-only for the grace period, then erased (08 §6.6).
     pub const DELETE: &str = "delete";
-    /// Cancel a deletion within its grace period.
+    /// Cancel a deletion, until the tenant is erased (A9).
     pub const UNDELETE: &str = "undelete";
     /// Accept the primary role offered to the tenant (08 §7.5).
     pub const ACCEPT_PRIMARY: &str = "accept-primary";
@@ -403,6 +403,20 @@ pub async fn list<C: GenericClient>(client: &C) -> Result<Vec<Entry>, String> {
         }
     }
     Ok(entries)
+}
+
+/// Whether a request to cancel the deletion of `slug` waits to be carried out or refused, and
+/// so whether the tenant may not be erased yet (08 §6.6; 0111 A9). Asked under the instance
+/// `log`'s lock, which whoever files one takes, it misses none.
+///
+/// # Errors
+///
+/// The database's, or an undecodable record.
+pub async fn cancellation_waits<C: GenericClient>(client: &C, slug: &str) -> Result<bool, String> {
+    Ok(list(client)
+        .await?
+        .iter()
+        .any(|e| e.state == State::Pending && e.ask.act() == act::UNDELETE && e.ask.slug == slug))
 }
 
 /// Whether the request at `offset` was carried out: a record in the instance `config` that

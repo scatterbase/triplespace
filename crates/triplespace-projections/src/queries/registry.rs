@@ -399,7 +399,7 @@ pub async fn tenant_bases<C: PgClient>(client: &C) -> Result<Vec<(String, Option
         .collect())
 }
 
-/// The deleted tenants whose erasure is due at `now` (seconds), each with the offset of
+/// The deleted tenants whose erasure is due at `now` (microseconds), each with the offset of
 /// the request that deleted it.
 ///
 /// # Errors

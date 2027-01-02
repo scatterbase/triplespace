@@ -302,6 +302,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0111 A5](0111-creating-a-tenant-by-request.md#a5-erasing-a-tenant-does-not-hold-up-the-others) | 2026-12-31 | Erasing a tenant does not hold up the others |
 | [0111 A7](0111-creating-a-tenant-by-request.md#a7-calls-made-building-the-rule-that-an-address-is-used-once) | 2027-01-01 | Calls made building the rule that an address is used once |
 | [0111 A8](0111-creating-a-tenant-by-request.md#a8-the-accounts-private-rows-go-with-their-tenant) | 2027-01-01 | The accounts' private rows go with their tenant |
+| [0111 A10](0111-creating-a-tenant-by-request.md#a10-calls-made-building-the-cancellation-of-a-deletion-until-the-erasure) | 2027-01-02 | Calls made building the cancellation of a deletion until the erasure |
 | [0114 A2](0114-badges.md#a2-badges-drawn-everywhere-the-site-names-an-entity) | 2026-11-22 | Badges drawn everywhere the site names an entity |
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0115 A10](0115-publishing-the-shared-crates.md#a10-a-crate-that-waits-on-a-new-crates-publication-is-not-checked-against-oldest-versions) | 2026-12-29 | A crate that waits on a new crate's publication is not checked against oldest versions |
