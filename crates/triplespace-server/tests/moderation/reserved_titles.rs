@@ -88,6 +88,13 @@ async fn a_title_reserved_after_its_page_is_gone_is_rebuilt() {
     let r = reserve(&mut alice, &token, "Project:Back", "create=all").await;
     assert!(r.get("error").is_none(), "{r}");
     act(&mut alice, &token, "undelete", "Project:Back").await;
+    // Deleted, reserved, the reservation lifted, and another page made there.
+    save(&mut alice, &token, "Project:Remade", "The first.").await;
+    act(&mut alice, &token, "delete", "Project:Remade").await;
+    reserved(&mut alice, &token, "Project:Remade", "create=sysop").await;
+    let r = reserve(&mut alice, &token, "Project:Remade", "create=all").await;
+    assert!(r.get("error").is_none(), "{r}");
+    save(&mut alice, &token, "Project:Remade", "The second.").await;
     // Deleted and reserved, and the reservation filled.
     save(&mut alice, &token, "Project:Anew", "The first.").await;
     act(&mut alice, &token, "delete", "Project:Anew").await;
@@ -95,7 +102,7 @@ async fn a_title_reserved_after_its_page_is_gone_is_rebuilt() {
     save(&mut alice, &token, "Project:Anew", "The second.").await;
 
     let held = |id: u64| i64::try_from(id).unwrap();
-    let titles = ["Spam", "Before", "Filled", "Back", "Anew"];
+    let titles = ["Spam", "Before", "Filled", "Back", "Anew", "Remade"];
     let mut live = Vec::new();
     for title in titles {
         live.push(rows(&db, title).await);
@@ -108,6 +115,11 @@ async fn a_title_reserved_after_its_page_is_gone_is_rebuilt() {
     );
     assert!(matches!(live[3][..], [(_, false, false)]), "{:?}", live[3]);
     assert_eq!(live[4].last(), Some(&(held(anew), false, false)));
+    assert!(
+        matches!(live[5][..], [(_, true, false), (_, false, false)]),
+        "{:?}",
+        live[5]
+    );
 
     // Twice, since what stood in the way was a row the rebuild before had left.
     for _ in 0..2 {
