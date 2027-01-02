@@ -1774,6 +1774,36 @@ async fn an_erased_version_loses_its_bytes() {
     let pass = blob_worker::drain(&app).await.unwrap();
     assert_eq!((pass.destroyed, pass.kept, pass.failed), (0, 0, 0));
     assert!(at(&sha(&first)).exists() && at(&sha(&second)).exists());
+
+    // Nor is a file swept whose record the log has lost: nothing names its bytes any more,
+    // and they are as whole as they were (01 §8.3; 0006 A86).
+    client
+        .batch_execute(
+            "ALTER TABLE log.record DISABLE TRIGGER append_only_delete;
+             DELETE FROM log.record WHERE (partition, \"offset\") =
+               (SELECT partition, next_offset - 1 FROM log.partition
+                 WHERE tenant IS NOT NULL AND name = 'pages');
+             ALTER TABLE log.record ENABLE TRIGGER append_only_delete",
+        )
+        .await
+        .unwrap();
+    triplespace_cli::status::rebuild(triplespace_cli::status::Rebuild {
+        database: database.clone(),
+        accept_lost: true,
+        wait_for_reads: 0,
+    })
+    .await
+    .unwrap();
+    assert!(!matches!(refs(sha(&first)).await, Some((1, _))));
+    let done = ours(&blob_worker::sweep(&app, later).await.unwrap());
+    assert_eq!((done.orphans, done.behind), (0, true));
+    assert_eq!(
+        done.strays.len(),
+        1,
+        "the rest is looked at: {:?}",
+        done.strays
+    );
+    assert!(at(&sha(&first)).exists() && at(&sha(&second)).exists());
 }
 
 /// 0126 §3; 03 §9.11 steps 2 and 3, for an upload: a file is uploaded twice with a marker

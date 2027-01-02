@@ -19,7 +19,9 @@
 //! version references and no stash entry names, once they are older than
 //! `files.orphan_grace`, which is what an upload that stored its bytes and never wrote its
 //! record leaves. It deletes nothing while the file views are behind their partition, as
-//! they are during a rebuild, since a missing count is then no evidence of anything.
+//! they are during a rebuild, since a missing count is then no evidence of anything; and no
+//! object at a content address where the log has lost a record of that partition, which may
+//! be the one that names it (0006 A86).
 
 use std::time::{Duration, SystemTime};
 
@@ -230,7 +232,8 @@ pub struct Swept {
     /// Paths the layout does not describe: reported, never deleted.
     pub strays: Vec<String>,
     /// The sweep did nothing, or stopped, because the file views are behind their partition,
-    /// or a rebuild has them.
+    /// or a rebuild has them; or it kept an object that nothing references, because the log
+    /// has lost records of that partition.
     pub behind: bool,
     /// Objects deleted with the whole scope of an erased tenant ([`erase_scope`]).
     pub erased: u64,
@@ -290,7 +293,8 @@ async fn empty_scope(
 
 /// The orphan sweep of `tenant`'s scope ("" for the instance's own): each object older
 /// than `grace` at a content address that no version references, checked again under the
-/// hash's lock, and each stash object that old with no stash entry, is deleted. A job's
+/// hash's lock, and each stash object that old with no stash entry, is deleted; the first not
+/// where the log has lost a record of the tenant's `pages`, which may name it. A job's
 /// output is left alone (0039 A16), and so is a path the layout does not describe.
 ///
 /// # Errors
@@ -304,6 +308,8 @@ pub async fn sweep(
     now: SystemTime,
 ) -> Result<Swept, UploadError> {
     let mut out = Swept::default();
+    // Whether the log has lost a record that may name a hash: asked once, where one would go.
+    let mut lost = None;
     if !views::caught_up(client, tenant).await.map_err(db)? {
         out.behind = true;
         return Ok(out);
@@ -316,6 +322,9 @@ pub async fn sweep(
         match &entry.key {
             None => out.strays.push(entry.location),
             Some(Key::Sha256 { hash, .. }) if old(entry.meta.last_modified) => {
+                if lost == Some(true) {
+                    continue;
+                }
                 let sha256 = hash.hex();
                 let tx = client.transaction().await?;
                 if triplespace_db::rebuild::share(&tx).await?.is_some() {
@@ -326,7 +335,12 @@ pub async fn sweep(
                 // Under the lock: still no reference, and the views still whole.
                 let orphan = views::references(&tx, name, &sha256).await.map_err(db)? == 0
                     && views::caught_up(&tx, tenant).await.map_err(db)?;
-                if orphan {
+                if orphan && lost.is_none() {
+                    lost = Some(views::uploads_lost(&tx, tenant).await.map_err(db)?);
+                }
+                if orphan && lost == Some(true) {
+                    out.behind = true;
+                } else if orphan {
                     blobs.delete_prefix(&Prefix::thumbs(&scope, *hash)).await?;
                     blobs.delete(&Key::sha256(scope.clone(), *hash)).await?;
                     tx.execute(

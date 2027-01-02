@@ -42,6 +42,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0006 A81](0006-log-integrity-and-erasure.md#a81-how-the-basis-of-an-erasure-is-found-withheld-and-accounted-for) | 2026-12-30 | How the basis of an erasure is found, withheld and accounted for |
 | [0006 A83](0006-log-integrity-and-erasure.md#a83-how-a-lost-record-is-told-from-a-compacted-one-and-what-stops-for-it) | 2026-12-31 | How a lost record is told from a compacted one, and what stops for it |
 | [0006 A85](0006-log-integrity-and-erasure.md#a85-no-record-holds-the-null-character-and-one-that-does-stops-nothing) | 2027-01-01 | No record holds the null character, and one that does stops nothing |
+| [0006 A86](0006-log-integrity-and-erasure.md#a86-nothing-is-destroyed-on-the-word-of-what-a-loss-has-left) | 2027-01-02 | Nothing is destroyed on the word of what a loss has left |
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0008 A59](0008-namespaces-and-document-pages.md#a59-an-import-leaves-out-a-page-whose-hidden-text-it-would-write-again-and-passes-over-a-files-uploads) | 2026-12-30 | An import leaves out a page whose hidden text it would write again, and passes over a file's uploads |
 | [0008 A60](0008-namespaces-and-document-pages.md#a60-an-import-tells-a-revision-by-its-second-and-by-that-alone-where-its-text-was-erased) | 2026-12-30 | An import tells a revision by its second, and by that alone where its text was erased |
@@ -304,6 +305,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0111 A7](0111-creating-a-tenant-by-request.md#a7-calls-made-building-the-rule-that-an-address-is-used-once) | 2027-01-01 | Calls made building the rule that an address is used once |
 | [0111 A8](0111-creating-a-tenant-by-request.md#a8-the-accounts-private-rows-go-with-their-tenant) | 2027-01-01 | The accounts' private rows go with their tenant |
 | [0111 A10](0111-creating-a-tenant-by-request.md#a10-calls-made-building-the-cancellation-of-a-deletion-until-the-erasure) | 2027-01-02 | Calls made building the cancellation of a deletion until the erasure |
+| [0111 A11](0111-creating-a-tenant-by-request.md#a11-what-the-log-has-lost-is-neither-done-again-nor-taken-for-an-erasure) | 2027-01-02 | What the log has lost is neither done again nor taken for an erasure |
 | [0114 A2](0114-badges.md#a2-badges-drawn-everywhere-the-site-names-an-entity) | 2026-11-22 | Badges drawn everywhere the site names an entity |
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0115 A10](0115-publishing-the-shared-crates.md#a10-a-crate-that-waits-on-a-new-crates-publication-is-not-checked-against-oldest-versions) | 2026-12-29 | A crate that waits on a new crate's publication is not checked against oldest versions |
@@ -814,6 +816,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0110 Q14](0110-remote-pages-and-revisions.md) | Pasting a URL as a value | Whether the value editor turns a pasted URL into a key. |
 | [0110 Q15](0110-remote-pages-and-revisions.md) | Labels from other sources: auto-labels | A11 gives a label an origin, and a fetched title is the first label that is neither stored nor computed from the key. |
 | [0111 Q1](0111-creating-a-tenant-by-request.md) | A delay or a second approval | Requests are carried out at once. |
+| [0111 Q2](0111-creating-a-tenant-by-request.md) | Registering a wiki again | A wiki whose `tenant:` record the log has lost keeps its |
 | [0116 Q1](0116-inverse-properties.md) | Statements a mirror or an entity source asserts | They project nothing (§2), which James confirmed. |
 | [0116 Q2](0116-inverse-properties.md) | Page statements as sources | They project nothing (§2), which James confirmed. |
 | [0116 Q3](0116-inverse-properties.md) | Links with qualifiers, and deprecated links | §10 chains neither. |

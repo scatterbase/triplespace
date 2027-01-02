@@ -405,18 +405,60 @@ pub async fn list<C: GenericClient>(client: &C) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
-/// Whether a request to cancel the deletion of `slug` waits to be carried out or refused, and
-/// so whether the tenant may not be erased yet (08 §6.6; 0111 A9). Asked under the instance
-/// `log`'s lock, which whoever files one takes, it misses none.
+/// Whether a request to cancel the deletion of `slug`, which the request at `deletion` asked
+/// for, waits to be carried out or refused, and so whether the tenant may not be erased yet
+/// (08 §6.6; 0111 A9). One filed before that request cancels nothing of it: it is pending
+/// still only where the log has lost what became of it ([`outcome_lost`]). Asked under the
+/// instance `log`'s lock, which whoever files one takes, it misses none.
 ///
 /// # Errors
 ///
 /// The database's, or an undecodable record.
-pub async fn cancellation_waits<C: GenericClient>(client: &C, slug: &str) -> Result<bool, String> {
-    Ok(list(client)
-        .await?
-        .iter()
-        .any(|e| e.state == State::Pending && e.ask.act() == act::UNDELETE && e.ask.slug == slug))
+pub async fn cancellation_waits<C: GenericClient>(
+    client: &C,
+    slug: &str,
+    deletion: u64,
+) -> Result<bool, String> {
+    Ok(list(client).await?.iter().any(|e| {
+        e.state == State::Pending
+            && e.ask.act() == act::UNDELETE
+            && e.ask.slug == slug
+            && e.filed.offset > deletion
+    }))
+}
+
+/// Whether the log may have lost what became of a request that is pending by the records it
+/// has left (01 §8.3; 0111 A11): the instance `log` lacks a record after it, which may be its
+/// refusal, or the instance `config` lacks one that was appended since it was filed, which
+/// may be the one that carried it out.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn outcome_lost<C: GenericClient>(
+    client: &C,
+    partition: u64,
+    offset: u64,
+) -> Result<bool, String> {
+    use scatter_log_postgres::reads;
+    let of = |e: scatter_log::store::StoreError| e.to_string();
+    let client = client.client();
+    if reads::lost_since(client, partition, offset + 1)
+        .await
+        .map_err(of)?
+    {
+        return Ok(true);
+    }
+    let times = reads::times_at(client, partition, &[offset])
+        .await
+        .map_err(of)?;
+    let filed = times.get(&offset).copied().unwrap_or(0);
+    let before = reads::appended_by(client, CONFIG_PARTITION, filed)
+        .await
+        .map_err(of)?;
+    reads::lost_since(client, CONFIG_PARTITION, before)
+        .await
+        .map_err(of)
 }
 
 /// Whether the request at `offset` was carried out: a record in the instance `config` that

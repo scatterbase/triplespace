@@ -356,7 +356,9 @@ pub fn provision<'a>(
 }
 
 /// Checks that `slug` and `base` are free on this instance: no tenant has the slug, the
-/// farm's included, and no tenant, the farm base or the auth base has the host.
+/// farm's included, and no tenant, the farm base or the auth base has the host. A tenant that
+/// has partitions in the log has both, also where the log has lost the record that registers
+/// it, or the registry is behind it (0111 A11).
 pub async fn check_free(
     client: &Client,
     spec: &Spec,
@@ -368,13 +370,31 @@ pub async fn check_free(
     if spec.slug == farm.slug {
         bail!("`{}` is the farm slug", spec.slug);
     }
-    for t in tenants::tenants(client).await? {
+    let tenants = tenants::tenants(client).await?;
+    for t in &tenants {
         if t.slug == spec.slug {
             bail!("a tenant `{}` already exists", spec.slug);
         }
         if same_host(&t.base, &spec.base) {
             bail!("`{host}` is already the host of tenant `{}`", t.slug);
         }
+    }
+    for p in scatter_log_postgres::registry::all(client).await? {
+        let Some(slug) = p.tenant else {
+            continue;
+        };
+        if slug != spec.slug
+            && (tenants.iter().any(|t| t.slug == slug) || !same_host(&p.graph_iri, &spec.base))
+        {
+            continue;
+        }
+        let why = crate::lifecycle::unregistered(client, &slug)
+            .await?
+            .unwrap_or_else(|| "the registry is behind the log".to_owned());
+        bail!(
+            "`{}` at `{host}` is not free, for the wiki `{slug}`: {why}",
+            spec.slug
+        );
     }
     if host_of(&farm.base).as_deref() == Some(host.as_str()) {
         bail!("`{host}` is the farm base's host");

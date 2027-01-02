@@ -24,7 +24,7 @@
 //!
 //! Each act's outcome is a record in the instance `config` naming the request's offset in
 //! `request`: the tenant's next `tenant:` record, with its new `status`, or the `primary`
-//! record; a request is done once one names it. This implements 0111 §10 (A10).
+//! record; a request is done once one names it. This implements 0111 §10 (A11).
 
 use std::time::Duration;
 
@@ -70,12 +70,36 @@ async fn partitions_of(client: &Client, slug: &str) -> Result<Vec<i64>> {
         .collect())
 }
 
-/// The tenant's `tenant:` record content, as the log has it: the next one is made from it,
-/// and a tenant is erased by it, both for good.
-async fn tenant_config(client: &Client, slug: &str) -> Result<Option<serde_json::Value>> {
-    tenants::recorded(client, slug)
+/// The tenant's `tenant:` record content, as the log has it, with its offset: the next one is
+/// made from it, and a tenant is erased by it, both for good.
+async fn tenant_config(client: &Client, slug: &str) -> Result<Option<(u64, serde_json::Value)>> {
+    tenants::recorded_at(client, slug)
         .await
         .map_err(anyhow::Error::msg)
+}
+
+/// Says that nothing registers the wiki whose partitions the log has under `slug`, where that
+/// is so (01 §8.3; 0111 A11): the log has no `tenant:` record of it, and the newest it has of
+/// the slug, if any, is of a wiki that had it before and is erased. Such a record decides
+/// nothing of this one.
+pub(crate) async fn unregistered(client: &Client, slug: &str) -> Result<Option<String>> {
+    if partitions_of(client, slug).await?.is_empty() {
+        return Ok(None);
+    }
+    let occupant = address::occupant(client, slug)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    let registered = tenant_config(client, slug)
+        .await?
+        .and_then(|(_, config)| TenantEntry::from_config(slug.to_owned(), &config))
+        .is_some_and(|t| t.status != "erased" && occupant.is_none_or(|o| o == t.issuer));
+    Ok((!registered).then(|| {
+        format!(
+            "the log has lost the record that registers the wiki `{slug}`. What the wiki holds \
+             is still there and is kept, and no server serves it without that record, which a \
+             backup from before the loss may still have"
+        )
+    }))
 }
 
 /// The instance's grace period for a deleted tenant, in days.
@@ -220,7 +244,7 @@ impl Provisioner {
         let primary = tenants::primary(client).await?;
         let Some(tenant) = tenant_config(client, &ask.slug)
             .await?
-            .and_then(|config| TenantEntry::from_config(ask.slug.clone(), &config))
+            .and_then(|(_, config)| TenantEntry::from_config(ask.slug.clone(), &config))
         else {
             return Ok(Err(Refusal(
                 "ts-tenant-invalid",
@@ -267,6 +291,9 @@ impl Provisioner {
                 ),
             )));
         }
+        if let Some(why) = unregistered(client, &ask.slug).await? {
+            return Ok(Err(Refusal("ts-tenant-state", why)));
+        }
         if matches!(ask.act(), act::FREEZE | act::DELETE)
             && primary.as_deref() == Some(ask.slug.as_str())
         {
@@ -312,7 +339,7 @@ impl Provisioner {
         t: u64,
     ) -> Result<()> {
         let slug = &request.ask.slug;
-        let mut config = tenant_config(client, slug)
+        let (_, mut config) = tenant_config(client, slug)
             .await?
             .with_context(|| format!("no `tenant:` record for `{slug}`"))?;
         config["status"] = serde_json::json!(status);
@@ -361,11 +388,16 @@ impl Provisioner {
         Ok(())
     }
 
-    /// Erases every deleted tenant whose grace period is over (08 §6.6), returning their
-    /// slugs. One whose tables a transaction has open is left for the next look, as is one
-    /// whose deletion a request that waits would cancel, and so are all where the provisioner
+    /// Erases every deleted tenant whose grace period is over (08 §6.6), and returns which it
+    /// erased and which wait, and why. One whose tables a transaction has open is left for the
+    /// next look, as is one whose deletion a request that waits would cancel, one that the
+    /// records left in the log may misstate ([`doubted`]), and all where the provisioner
     /// may not write `private`: none would be whole.
-    pub(crate) async fn erase_due(&self, client: &Client, farm: &Farm) -> Result<Vec<String>> {
+    pub(crate) async fn erase_due(
+        &self,
+        client: &Client,
+        farm: &Farm,
+    ) -> Result<Vec<(String, Outcome)>> {
         let due: Vec<(String, u64)> =
             triplespace_projections::queries::registry::tenants_due_for_erasure(
                 client,
@@ -375,42 +407,40 @@ impl Provisioner {
             .into_iter()
             .map(|(code, request)| (code, u64::try_from(request).unwrap_or(0)))
             .collect();
-        let mut to_erase = Vec::new();
+        let mut out = Vec::new();
+        let waits = |slug: &str, why: String| (slug.to_owned(), Outcome::Waits(why));
         for (slug, request) in due {
             // The registry finds them, and the log says whether this one is still deleted by
             // that request: one undeleted or erased since may not be projected yet.
-            let config = tenant_config(client, &slug).await?.unwrap_or_default();
+            let (at, config) = tenant_config(client, &slug).await?.unwrap_or_default();
             if config["status"] != "deleted" || config["request"] != request {
                 continue;
             }
-            if let Some(tenant) = TenantEntry::from_config(slug, &config) {
-                to_erase.push((tenant, request));
+            let Some(tenant) = TenantEntry::from_config(slug.clone(), &config) else {
+                continue;
+            };
+            if let Some(why) = doubted(client, &slug, at, request).await? {
+                out.push(waits(&slug, format!("its erasure, which is due: {why}")));
+                continue;
             }
-        }
-        let mut erased = Vec::new();
-        if to_erase.is_empty() {
-            return Ok(erased);
-        }
-        if !self.writes_private().await? {
-            let slugs: Vec<&str> = to_erase.iter().map(|(t, _)| t.slug.as_str()).collect();
-            eprintln!(
-                "provisioner: the erasure of `{}` waits: {NO_PRIVATE}",
-                slugs.join("`, `")
-            );
-            return Ok(erased);
-        }
-        for (tenant, request) in to_erase {
+            if !self.writes_private().await? {
+                out.push(waits(
+                    &slug,
+                    format!("its erasure, which is due: {NO_PRIVATE}"),
+                ));
+                continue;
+            }
             match self.erase(client, farm, &tenant, request).await {
-                Err(e) if in_use(&e) => say_in_use("the erasure", &tenant.slug),
+                Err(e) if in_use(&e) => say_in_use("the erasure", &slug),
                 Err(e) => return Err(e),
-                Ok(true) => erased.push(tenant.slug),
-                Ok(false) => eprintln!(
-                    "provisioner: `{}` is not erased: a request to cancel its deletion waits",
-                    tenant.slug
-                ),
+                Ok(true) => out.push((slug, Outcome::Erased)),
+                Ok(false) => out.push(waits(
+                    &slug,
+                    "its erasure, which is due: a request to cancel its deletion waits".into(),
+                )),
             }
         }
-        Ok(erased)
+        Ok(out)
     }
 
     /// Erases one deleted tenant: the `tenant/erase` record, its rows, its storage, and the
@@ -451,7 +481,7 @@ impl Provisioner {
             // A request is filed in this log, so that one filed before this lock is seen here,
             // and one filed after it finds the tenant erased.
             log::lock_partition(client, instance_log).await?;
-            if tenant_requests::cancellation_waits(client, slug)
+            if tenant_requests::cancellation_waits(client, slug, request)
                 .await
                 .map_err(anyhow::Error::msg)?
             {
@@ -513,6 +543,41 @@ impl Provisioner {
         Ok(erased)
     }
 }
+
+/// Why a tenant that its newest `tenant:` record, at offset `at` of the instance `config`,
+/// says was deleted by the request at `request` is not to be erased by it, where the log
+/// has lost records (01 §8.3; 0111 A11): a later record may have cancelled the deletion,
+/// or registered the wiki that has the slug by now, and an erasure takes whatever stands
+/// under the slug. Where nothing stands there, the tenant was erased, and doing it again
+/// takes nothing and puts the record of it back.
+async fn doubted(client: &Client, slug: &str, at: u64, request: u64) -> Result<Option<String>> {
+    let log = crate::provision::instance_log(client).await?;
+    if scatter_log_postgres::reads::leaf_at(client, log, request)
+        .await?
+        .is_none()
+    {
+        return Ok(Some(format!(
+            "the log has lost the request that deleted it, on whose authority it would be \
+             erased. {ANEW}"
+        )));
+    }
+    if partitions_of(client, slug).await?.is_empty() {
+        return Ok(None);
+    }
+    if let Some(why) = unregistered(client, slug).await? {
+        return Ok(Some(why));
+    }
+    let lost = scatter_log_postgres::reads::lost_since(client, CONFIG_PARTITION, at + 1).await?;
+    Ok(lost.then(|| {
+        format!(
+            "the log has lost records that were written after the one that deleted it, and \
+             one of them may have cancelled that. {ANEW}"
+        )
+    }))
+}
+
+/// How an operator has a tenant erased whose deletion the log leaves in doubt.
+const ANEW: &str = "To have it erased, cancel its deletion and then delete it again";
 
 /// Why what a provisioner cannot do without writing `private` waits.
 pub(crate) const NO_PRIVATE: &str = "the login given may not write the accounts' private tables; \
@@ -586,8 +651,8 @@ pub async fn forget_erased(client: &Client) -> Result<u64> {
 ///
 /// An account's rows are found by its issuer code, which no later tenant has. What says the
 /// slug alone goes only while no tenant has the slug, or it may be the later one's. What
-/// another tenant's account or the farm's has of a record that went with a tenant, such as a
-/// notification, is found by the record's partition, which is gone (A10). Each statement asks
+/// another tenant's account or the farm's has of a record that went with a tenant and says no
+/// tenant, a notification, is found by the record's partition, which is gone (A10). Each statement asks
 /// the log for itself, so this needs no lock, and a rebuild that is replaying the registry
 /// misleads it in nothing.
 ///
@@ -618,8 +683,10 @@ pub(crate) async fn forget(accounts: &Client, erased: Vec<Use>) -> Result<u64> {
                 )
                 .await?;
         }
-        // Never a login, which has a record too and is the instance's.
-        if by_partition && of_accounts.iter().any(|(t, _)| *t == table) {
+        // Never a login, which has a record too and is the instance's; nor what says its
+        // tenant, which went by that: of a wiki that stands, the log may have lost the
+        // partition (A11).
+        if by_partition && !by_tenant && of_accounts.iter().any(|(t, _)| *t == table) {
             gone += accounts
                 .execute(
                     &format!(

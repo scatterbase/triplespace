@@ -27,6 +27,7 @@
 //! of `triplespace-db`'s `0041_provision` it implements 0111 §3 (A7). Of 0111 §5 it builds
 //! the binding to a named login; the invitation is `triplespace-api-rest`'s.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -198,6 +199,43 @@ async fn done_for(client: &Client, request: &Request) -> Result<bool> {
         .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
+/// Why nothing is done for a request that is pending, where the log has lost what it would be
+/// judged by (01 §8.3; 0111 A11). It may have been carried out or refused already, and what
+/// it asked for undone since: nothing is carried out twice on the word of the records that
+/// are left, and nothing refused, which is for good.
+async fn held(client: &Client, request: &Request) -> Result<Option<String>> {
+    let Authority {
+        partition, offset, ..
+    } = request.authority;
+    let act = request.ask.act();
+    if tenant_requests::outcome_lost(client, partition, offset)
+        .await
+        .map_err(anyhow::Error::msg)?
+    {
+        if act == tenant_requests::act::CREATE
+            && let Some(why) = crate::lifecycle::unregistered(client, &request.ask.slug).await?
+        {
+            return Ok(Some(why));
+        }
+        return Ok(Some(format!(
+            "request {offset} ({act}): the log has lost records that were written after it, and \
+             one of them may say that it was carried out or refused, so nothing is done for it \
+             any more. File it again if it is still wanted"
+        )));
+    }
+    let registered = match tenants::primary(client).await? {
+        Some(primary) => tenants::issuer_of(client, &primary).await?.is_some(),
+        None => false,
+    };
+    Ok((!registered).then(|| {
+        format!(
+            "request {offset} ({act}): the log has lost the record that says which wiki is the \
+             primary one, or the one that registers it, and without them nobody holds the right \
+             to ask for this"
+        )
+    }))
+}
+
 /// A refusal: its code and why.
 pub(crate) struct Refusal(pub(crate) &'static str, pub(crate) String);
 
@@ -214,6 +252,10 @@ impl Provisioner {
             check_key(&client, &self.key).await?;
             self.forget_lately(&client).await;
             for request in pending(&client).await? {
+                if let Some(why) = held(&client, &request).await? {
+                    out.push((request.ask.slug, Outcome::Waits(why)));
+                    continue;
+                }
                 match self.carry_out(&client, &request).await {
                     // Nothing was done: the request is pending still.
                     Err(e) if crate::lifecycle::in_use(&e) => {
@@ -223,14 +265,14 @@ impl Provisioner {
                 }
             }
             let farm = farm_of(&client).await?;
-            let erased = self.erase_due(&client, &farm).await?;
-            if !erased.is_empty() {
+            let due = self.erase_due(&client, &farm).await?;
+            if due.iter().any(|(_, o)| matches!(o, Outcome::Erased)) {
                 // What they have in `private`, once the requests that the server was
                 // answering for them until now have ended (0111 A8, A10).
                 tokio::time::sleep(crate::lifecycle::UNDER_WAY).await;
                 self.forget_lately(&client).await;
             }
-            out.extend(erased.into_iter().map(|slug| (slug, Outcome::Erased)));
+            out.extend(due);
             Ok(out)
         })
         .await
@@ -333,13 +375,8 @@ impl Provisioner {
                 {
                     return Ok(Outcome::Waits(crate::lifecycle::NO_PRIVATE.to_owned()));
                 }
-                if let Some(before) = &earlier.slug {
-                    // Where the one before it was still being answered as it was erased.
-                    let accounts = connect(&self.accounts_database).await?;
-                    let issuer = std::slice::from_ref(&before.issuer);
-                    crate::lifecycle::delete_accounts(&accounts, issuer).await?;
-                    crate::lifecycle::delete_rows(&accounts, &["private"], &spec.slug, &[]).await?;
-                }
+                // Where the one before it was still being answered as it was erased.
+                self.forget(earlier.slug.iter().cloned().collect()).await?;
                 let t = now();
                 let created = transaction(client, async {
                     hold_key(client, &self.key).await?;
@@ -418,7 +455,7 @@ impl Provisioner {
             return Ok(Err(Refusal("ts-tenant-invalid", format!("{e:#}"))));
         }
         // An address is used once, unless the request declares a new use of it after
-        // exactly the erasures that ended the last (08 §1.1). implements 0111 §4 (A7)
+        // exactly the erasures that ended the last (08 §1.1). implements 0111 §4 (A11)
         let earlier = Earlier::read(client, &spec.slug, &spec.base)
             .await
             .map_err(anyhow::Error::msg)?;
@@ -625,6 +662,25 @@ pub fn print_outcome(slug: &str, outcome: &Outcome) {
     }
 }
 
+/// What a look found that is to be said: what waited at the look before for the same reason,
+/// which is in `waited`, was said then, and may wait for as long as the provisioner runs.
+fn news(
+    waited: &mut BTreeSet<(String, String)>,
+    found: Vec<(String, Outcome)>,
+) -> Vec<(String, Outcome)> {
+    let before = std::mem::take(waited);
+    found
+        .into_iter()
+        .filter(|(slug, outcome)| match outcome {
+            Outcome::Waits(why) => {
+                let said = (slug.clone(), why.clone());
+                waited.insert(said.clone()) && !before.contains(&said)
+            }
+            _ => true,
+        })
+        .collect()
+}
+
 /// Runs `triplespace provision`.
 pub async fn run(args: Provision) -> Result<()> {
     let provisioner = async || {
@@ -656,11 +712,12 @@ pub async fn run(args: Provision) -> Result<()> {
     // A notification says that a request was filed; what it says is read from the database.
     let (_listening, mut heard) = listen(&args.database, CHANNEL).await?;
     eprintln!("provisioner: listening on {CHANNEL}");
+    let mut waited = BTreeSet::new();
     loop {
         let pass = past_rebuilds("provisioner", &args.database, async || {
             provisioner.pass().await
         });
-        for (slug, outcome) in pass.await? {
+        for (slug, outcome) in news(&mut waited, pass.await?) {
             print_outcome(&slug, &outcome);
         }
         if let Ok(None) = tokio::time::timeout(IDLE, heard.recv()).await {
@@ -668,5 +725,34 @@ pub async fn run(args: Provision) -> Result<()> {
         }
         // Those filed meanwhile are one pass's.
         while heard.try_recv().is_ok() {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 08 §1.4 (0111 §4, A11): what waits is said once, and again where it waits for another
+    /// reason or had stopped waiting.
+    #[test]
+    fn what_waits_is_said_once() {
+        let waits = |slug: &str, why: &str| (slug.to_owned(), Outcome::Waits(why.to_owned()));
+        let mut waited = BTreeSet::new();
+        let mut said = |found: Vec<(String, Outcome)>| -> Vec<String> {
+            news(&mut waited, found)
+                .into_iter()
+                .map(|(slug, _)| slug)
+                .collect()
+        };
+        assert_eq!(said(vec![waits("a", "x"), waits("a", "x")]), ["a"]);
+        assert_eq!(
+            said(vec![waits("a", "x"), ("a".into(), Outcome::Done)]),
+            ["a"],
+            "what is done is"
+        );
+        assert_eq!(said(vec![waits("a", "x"), waits("b", "x")]), ["b"]);
+        assert_eq!(said(vec![waits("a", "y")]), ["a"]);
+        assert_eq!(said(vec![waits("a", "x"), waits("a", "y")]), ["a"]);
+        assert!(said(vec![waits("a", "y"), waits("a", "x")]).is_empty());
     }
 }
