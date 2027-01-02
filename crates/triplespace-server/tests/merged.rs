@@ -546,8 +546,17 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
         "{v}"
     );
     assert_eq!(v["query"]["pages"][0]["title"], "Item:Q1", "{v}");
+    // By its page ID it is the same page (04 §4.1).
+    for more in ["", "&redirects=1"] {
+        let by = |what: &str| format!("action=query&prop=info%7Crevisions&{what}{more}");
+        let named = anon.api(&by("titles=Item:Q3")).await;
+        assert_eq!(anon.api(&by("pageids=23")).await, named);
+    }
     let v = anon.api("action=compare&fromrev=2200&torev=2201").await;
     assert_eq!(v["compare"]["totitle"], "Item:Q2", "{v}");
+    let v = anon.api("action=compare&fromrev=2200&toid=22").await;
+    assert_eq!(v["compare"]["totitle"], "Item:Q2", "{v}");
+    assert_eq!(v["compare"]["torevid"], 2201, "{v}");
 
     // A write to a merged ID is refused, and says which entity to use; so is a read of its
     // statements alone, as Wikibase has it.
@@ -584,6 +593,20 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
     let v = anon.api("action=wbgetentities&ids=Q1").await;
     assert_eq!(v["entities"]["Q1"]["labels"]["en"]["value"], "Kept", "{v}");
 
+    // A page ID given as a member of a set is the merged entity's, as an entity's is.
+    let g = owner
+        .send_json(
+            "POST",
+            "/acl/set",
+            &json!({"name": "Merged", "restrictions": {"edit": {"group": "owner"}},
+                "members": [{"kind": "page", "id": 23}], "reason": "Kept", "token": token}),
+        )
+        .await;
+    assert_eq!(g.status, StatusCode::OK, "{}", g.body);
+    let v: Value = serde_json::from_str(&g.body).unwrap();
+    let members = v["acl"]["members"].to_string();
+    assert!(members.contains("Q3"), "{members}");
+
     // An ID merged into an entity the caller may not read is missing, and names nothing.
     let g = owner
         .send_json(
@@ -618,6 +641,15 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
         .api("action=wbsearchentities&search=Q5&language=en")
         .await;
     assert_eq!(v["search"][0]["id"], "Q6", "{v}");
+    // Its own page is there, a redirect that does not say where it leads, by its page ID as
+    // by its title.
+    for more in ["", "&redirects=1"] {
+        let by = |what: &str| format!("action=query&prop=info&{what}{more}");
+        let v = anon.api(&by("pageids=25")).await;
+        assert_eq!(v["query"]["pages"][0]["redirect"], true, "{v}");
+        assert!(!v.to_string().contains("Q6"), "{v}");
+        assert_eq!(anon.api(&by("titles=Item:Q5")).await, v);
+    }
     let v = owner.api("action=wbgetentities&ids=Q5").await;
     assert_eq!(
         v["entities"]["Q5"]["redirects"],
@@ -638,6 +670,12 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
     assert_eq!(g.status, StatusCode::OK, "{}", g.body);
     let v = anon.api("action=wbgetentities&ids=Q3").await;
     assert!(v["entities"]["Q3"].get("missing").is_some(), "{v}");
+    let v = anon.api("action=query&prop=info&pageids=23").await;
+    assert_eq!(
+        v["query"]["pages"],
+        json!([{"pageid": 23, "missing": true}]),
+        "{v}"
+    );
     let (status, _, _) = anon.rest("/entity/Q3/page").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let v = anon
@@ -686,4 +724,6 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
     let v = owner.api("action=wbgetentities&ids=Q1|Q2").await;
     assert_eq!(v["entities"]["Q1"]["labels"]["en"]["value"], "Kept", "{v}");
     assert!(v["entities"]["Q2"].get("missing").is_some(), "{v}");
+    let v = owner.api("action=query&prop=info&pageids=22").await;
+    assert_eq!(v["query"]["pages"][0]["missing"], true, "{v}");
 }

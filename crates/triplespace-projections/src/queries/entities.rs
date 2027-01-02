@@ -180,7 +180,8 @@ pub async fn projected_statement<C: PgClient>(
         .is_some())
 }
 
-/// The entity of the tenant's own whose page has this ID, deleted or not.
+/// The entity of the tenant's own whose page has this ID, deleted or not, or merged into
+/// another there ([`crate::identity::alias_of_page`]).
 ///
 /// # Errors
 ///
@@ -190,17 +191,23 @@ pub async fn own_id_of_page<C: PgClient>(
     tenant: &str,
     page_id: u64,
 ) -> Result<Option<String>, Error> {
+    let page_id = i64::try_from(page_id).unwrap_or(i64::MAX);
     let row = client
         .query_opt(
             "SELECT id FROM view.entity WHERE tenant = $1 AND page_id = $2",
-            &[&tenant, &i64::try_from(page_id).unwrap_or(i64::MAX)],
+            &[&tenant, &page_id],
         )
         .await?;
-    Ok(row.map(|r| r.get(0)))
+    match row {
+        Some(r) => Ok(Some(r.get(0))),
+        None => crate::identity::alias_of_page(client, tenant, page_id).await,
+    }
 }
 
 /// The entity whose page has this ID, the tenant's before a mirrored one, if it is not
-/// deleted. Whoever asks: the caller decides the entity's chain before it tells it.
+/// deleted; else the one the tenant merged into another, whose page is the redirect
+/// ([`crate::identity::alias_of_page`]). Whoever asks: the caller decides the entity's
+/// chain before it tells it.
 ///
 /// # Errors
 ///
@@ -217,7 +224,10 @@ pub async fn id_of_page<C: PgClient>(
             &[&tenant, &page_id],
         )
         .await?;
-    Ok(row.map(|r| r.get(0)))
+    match row {
+        Some(r) => Ok(Some(r.get(0))),
+        None => crate::identity::alias_of_page(client, tenant, page_id).await,
+    }
 }
 
 /// An entity's latest local revision and the size of its resolved view, the tenant's row

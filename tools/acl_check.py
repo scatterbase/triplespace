@@ -3812,6 +3812,7 @@ def merges(x):
     must("a user holding item-merge merges two items", merge(m, one, two), two)
     must("a user holding item-redirect makes a redirect", redirect(m, bare, two), two)
     must("a sysop redirects a property", redirect(b, first, second), second)
+    merged_page = c.page_id(f"Item:{bare_hidden}")
     must("a member merges a confidential item into another", merge(c, bare_hidden, hidden), hidden)
     for who in x.outsiders:
         r = who.api(action="wbgetentities", ids=bare_hidden)
@@ -3821,6 +3822,15 @@ def merges(x):
                 ("suggest", lambda q, w=who: w.rest("GET", f"/suggest?q={q}")),
                 ("resolve", lambda q, w=who: w.rest("GET", f"/resolve?q={q}"))):
             absent(f"{who.name} looks a confidential redirect up with {name}", probe(bare_hidden), [word, hidden])
+    # Its page is there still, under the page ID it had (0004 §1).
+    def by_id(who, **more):
+        return who.api(action="query", prop="info", pageids=merged_page, **more)
+
+    must("a member finds the confidential redirect by its page ID", by_id(c), bare_hidden)
+    for who in x.outsiders:
+        for more in ({}, {"redirects": "1"}):
+            absent(f"{who.name} asks for a confidential redirect by its page ID", by_id(who, **more),
+                   [word, hidden, bare_hidden, "lastrevid"])
 
 
 def statements(x):

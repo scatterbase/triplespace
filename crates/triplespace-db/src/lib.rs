@@ -502,6 +502,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0115_entity_talk",
         sql: include_str!("../migrations/0115_entity_talk.sql"),
     },
+    Migration {
+        name: "0116_merged_page",
+        sql: include_str!("../migrations/0116_merged_page.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

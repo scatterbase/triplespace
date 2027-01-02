@@ -640,7 +640,7 @@ CREATE TABLE view.entity_ref_delta (            -- changes to the counter not ye
 
 ### 4.4 Statements, clusters, corrections and constraints
 
-*Sources: [0013](../decisions/0013-postgres-storage.md) §5.3; [0031](../decisions/0031-property-constraints.md) §5; [0038](../decisions/0038-page-metadata-and-categories.md) §10; [0066](../decisions/0066-lexemes.md) §5; [0004](../decisions/0004-identity-clusters-and-equivalence.md) A24, A27, A28, A29; [0082](../decisions/0082-source-form-and-the-shared-view.md) §5.1; [0083](../decisions/0083-write-path-in-three-tiers.md) §3; [0116](../decisions/0116-inverse-properties.md) §6.*
+*Sources: [0013](../decisions/0013-postgres-storage.md) §5.3; [0031](../decisions/0031-property-constraints.md) §5; [0038](../decisions/0038-page-metadata-and-categories.md) §10; [0066](../decisions/0066-lexemes.md) §5; [0004](../decisions/0004-identity-clusters-and-equivalence.md) A24, A27, A28, A29, A35; [0082](../decisions/0082-source-form-and-the-shared-view.md) §5.1; [0083](../decisions/0083-write-path-in-three-tiers.md) §3; [0116](../decisions/0116-inverse-properties.md) §6.*
 
 There is no row per statement. A statement's provenance ([0003](../decisions/0003-statement-ui.md) §6) is derivable for the common case: absent a row, the statement is asserted only by the mirror graph of the entity's provider. Rows exist for the exceptions:
 
@@ -689,13 +689,15 @@ CREATE TABLE view.different_from (tenant text NOT NULL DEFAULT '', a text NOT NU
   partition bigint NOT NULL, "offset" bigint NOT NULL, PRIMARY KEY (tenant, a, b));
 CREATE TABLE view.retired (                     -- an alias of its target, or with none, deleted upstream (0004 A29)
   tenant text NOT NULL DEFAULT '', entity_id text NOT NULL, target text,
-  partition bigint NOT NULL, "offset" bigint NOT NULL, PRIMARY KEY (tenant, entity_id));
+  partition bigint NOT NULL, "offset" bigint NOT NULL,
+  page_id bigint,                               -- the page of an entity the tenant merged (0004 A35)
+  PRIMARY KEY (tenant, entity_id));             -- and an index on (tenant, page_id) where there is one
 CREATE TABLE view.property_link (a text NOT NULL, b text NOT NULL, "offset" bigint NOT NULL, PRIMARY KEY (a, b));
 ```
 
 `cluster_member`'s primary key is the one-to-one rule of [0004](../decisions/0004-identity-clusters-and-equivalence.md) §2 as a constraint. A link that would violate it is held, with `status = 'held'`, and the conflict list ([0004](../decisions/0004-identity-clusters-and-equivalence.md) §10) is a query on `link`. **The cluster tables carry `tenant`** with the `''`-then-tenant lookup of §4.1: the shared rows hold the clusters the shared graphs' tier-2 and tier-3 links form under the instance policy, and a tenant's tier-1 link on `WDQ42`, or its `different-from`, sits beside the shared cluster in the tenant's own rows, so `(tenant, entity_id)` is the unique key of membership. The member-set expansion that every entry point performs ([04](04-entities-and-identifiers.md)) is one indexed lookup here per constant.
 
-**Retired IDs, declined links and inferred clusters.** `view.retired` holds an ID a redirect retired with its target, and an entity upstream tombstoned with none; a mirror's rows are shared, a local redirect's the tenant's. A tenant's `declined` row of `view.link`, with a shared link's key, leaves that link out of the tenant's clusters. `cluster.inferred` marks a cluster an inferred link joins, whose members are not all exact matches ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A29).
+**Retired IDs, declined links and inferred clusters.** `view.retired` holds an ID a redirect retired with its target, and an entity upstream tombstoned with none; a mirror's rows are shared, a local redirect's the tenant's. A merge takes the entity's row out of `view.entity`, so a local redirect's row keeps the `page_id` its record has, by which the page is still found ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A35); a mirror's has none, since an entity merged upstream has no page here. A tenant's `declined` row of `view.link`, with a shared link's key, leaves that link out of the tenant's clusters. `cluster.inferred` marks a cluster an inferred link joins, whose members are not all exact matches ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A29).
 
 **Cluster and conflict numbers are stable.** A cluster's `cluster_id` is a 63-bit hash of its canonical ID, and a conflict's of the smallest ID its links name, so a rebuild gives the same numbers. A link and a `different-from` name the record that wrote them, so a reset or an erasure removes them, and the clusters around them are recomputed from what remains ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A24).
 
