@@ -164,6 +164,13 @@ pub fn in_use(slug: &str) -> String {
     format!("EXISTS (SELECT 1 FROM log.partition in_use WHERE in_use.tenant = {slug})")
 }
 
+/// The SQL that is true where the partition that the expression `on` gives is registered: one
+/// is from the unit of work that makes it until the one that erases its tenant.
+#[must_use]
+pub fn exists(on: &str) -> String {
+    format!("EXISTS (SELECT 1 FROM log.partition known WHERE known.partition = {on})")
+}
+
 /// The SQL that is true where the partition `on` names is registered under one of the
 /// names in the text array `names` (a parameter or an array expression).
 #[must_use]

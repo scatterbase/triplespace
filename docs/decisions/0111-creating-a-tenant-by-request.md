@@ -2,7 +2,7 @@
 
 - **Status:** Accepted with proposed amendment (A7)
 - **Date:** 2026-11-16
-- **Updated:** 2027-01-01 (A8)
+- **Updated:** 2027-01-02 (A10)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0015](0015-record-format-and-partition-registry.md), [0079](0079-derived-issuer-codes.md), [0089](0089-the-auth-host-and-instance-logins.md)
 
@@ -261,3 +261,25 @@ Replaced text: none.
   There is no command yet that moves a tenant to another instance (08 §6.3). When there is, what it leaves behind is deleted the same way. Chapter text: 08 §1.4, §6.6; 03 §9.9; 19 §2.3.
 
 Replaced text: none.
+
+### A9. A deletion can be cancelled until the tenant is erased
+
+- **Date:** 2027-01-02
+- **Source:** Direct: James, design discussion of 2027-01-02
+- **Change:** amends §10 (A3)
+- **Summary:** A request to cancel the deletion of a tenant is carried out for as long as the tenant is not erased, and no longer only until its grace period ends (0028 A26). A request is filed at once and carried out later, and the provisioner compared the end of the grace period with the time at which it came to the request. So one filed in time was refused where the provisioner was stopped or busy until after that end, and the tenant was erased in the same look. To compare the time of filing instead was the stricter alternative: it would refuse to keep a tenant that is still there, and an erasure cannot be undone. Chapter text: 08 §6.6.
+
+Replaced text: 08 §6.6.
+
+### A10. Calls made building the cancellation of a deletion until the erasure
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building A9, 2027-01-02; unconfirmed
+- **Change:** amends §10 (A8)
+- **Summary:** The calls made building A9:
+  - **A request to cancel that waits keeps the tenant from being erased,** whoever filed it and whatever becomes of it. The provisioner read the requests once, as its look began, so that one filed during the look, or one put off because a transaction had the tenant's tables open, did not stop an erasure in the same look. It is asked again in the unit of work that erases, under the lock of the instance `log`, where requests are filed.
+  - **The accounts' private rows are deleted after the erasure alone,** and not before it as well. They are deleted on the accounts service's connection, outside the unit of work that erases. Where that unit gave up, as it does while a backup runs (A5), the rows were gone and the tenant was not, which mattered little while its deletion could no longer be cancelled. What is lost is that a failure to delete them kept the tenant from being erased: now the erasure stands, and the rows stay until the provisioner's next look, within a minute and for an hour, its next start, or `triplespace migrate`, each of which deletes them as it does what is written late. So each of these now also deletes what an account of another tenant has of a record of an erased one, such as a notification, which only the earlier deletion did. Without a login that may delete them an erasure waits as before.
+
+  Chapter text: 08 §6.6.
+
+Replaced text: 08 §6.6.

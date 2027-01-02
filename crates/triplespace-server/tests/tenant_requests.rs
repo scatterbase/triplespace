@@ -2250,11 +2250,11 @@ async fn an_erasure_takes_its_accounts_private_rows() {
     let _ = std::fs::remove_dir_all(&on.dir);
 }
 
-/// 08 §6.6; 0111 A8: what the members of a tenant write while it is erased, after the first
-/// deletion of their private rows and before the server drops the tenant, goes with it; what
-/// a longer request writes goes when the provisioner looks next, and what a backup brings
-/// back goes as it is restored. None of it is looked for under the slug once another tenant
-/// has that.
+/// 08 §6.6; 0111 A8, A10: what the members of a tenant write while it is erased, before the
+/// server drops the tenant, goes with what they had, and none of it before the tenant is
+/// erased; what a longer request writes goes when the provisioner looks next, and what a
+/// backup brings back goes as it is restored. None of it is looked for under the slug once
+/// another tenant has that.
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn what_is_written_as_a_tenant_is_erased_goes_too() {
@@ -2284,9 +2284,10 @@ async fn what_is_written_as_a_tenant_is_erased_goes_too() {
     };
     write().await;
     assert_eq!(private_on(&on.db, "beta").await.len(), 7);
+    let had = private_of(&on.db, &issuer).await;
 
     // The erasing transaction deletes the tenant's rows of `view`, and waits for this one:
-    // `private` is emptied by then, and nothing says yet that the tenant is erased.
+    // nothing says yet that the tenant is erased, and it has its private rows still.
     on.db
         .batch_execute(
             "INSERT INTO view.registry (tenant, kind, code, config, \"offset\")
@@ -2303,9 +2304,9 @@ async fn what_is_written_as_a_tenant_is_erased_goes_too() {
     file_act(&on.database, &on.owner, act::DELETE, "beta", None).await;
     let (done, ()) = tokio::join!(on.provisioner.pass(), async {
         on.waiting(1).await;
-        assert_eq!(private_of(&on.db, &issuer).await, nothing);
-        assert_eq!(private_on(&on.db, "beta").await, nowhere);
-        write().await;
+        assert_eq!(private_of(&on.db, &issuer).await, had);
+        assert_eq!(private_on(&on.db, "beta").await.len(), 7);
+        give_private_rows(&on.db, "beta", &[&format!("{issuer}:23")]).await;
         gate.batch_execute("COMMIT").await.unwrap();
     });
     let done = done.unwrap();
@@ -2346,6 +2347,145 @@ async fn what_is_written_as_a_tenant_is_erased_goes_too() {
     assert_eq!(private_of(&on.db, &issuer).await, nothing, "taken again");
     assert_eq!(private_of(&on.db, &next).await, keys);
     assert_eq!(private_on(&on.db, "beta").await, rows);
+    let _ = std::fs::remove_dir_all(&on.dir);
+}
+
+/// 08 §6.6; 0111 §10, A9, A10: the deletion of a tenant can be cancelled until the tenant is
+/// erased, also once its grace period is over, which here it is at once. A request to cancel
+/// it that waits keeps it from being erased, and an erasure that is put off has taken nothing.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_deletion_is_cancelled_until_the_tenant_is_erased() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let on = Instance::new("tscancelled_test").await;
+    on.created("beta", &format!("https://{BETA}"), None).await;
+    let issuer = common::issuer_of(&on.db, "beta").await.unwrap();
+    give_private_rows(&on.db, "beta", &[&format!("{issuer}:22")]).await;
+    give_tenant_rows(&on.db, "beta").await;
+    // What alpha's owner is notified of: a record of beta's, and its own rights on alpha.
+    let log: i64 = on
+        .db
+        .query_one(
+            "INSERT INTO private.inbox (actor_key, partition, \"offset\", reason, published)
+             SELECT $1, partition, 0, 'mention', now() FROM log.partition
+              WHERE tenant = 'beta' AND name = 'log' RETURNING partition",
+            &[&on.owner],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let notified = async || {
+        let of = on
+            .db
+            .query_one(
+                "SELECT count(*) FILTER (WHERE partition = $2),
+                        count(*) FILTER (WHERE partition <> $2)
+                 FROM private.inbox WHERE actor_key = $1",
+                &[&on.owner, &log],
+            )
+            .await
+            .unwrap();
+        (of.get::<_, i64>(0), of.get::<_, i64>(1))
+    };
+    assert_eq!(notified().await, (1, 1));
+    let private = async || {
+        (
+            private_of(&on.db, &issuer).await,
+            private_on(&on.db, "beta").await,
+            notified().await,
+        )
+    };
+    let had = private().await;
+    let asked =
+        async |filer: &str, act: &str| file_act(&on.database, filer, act, "beta", None).await;
+    let carried = |done: &[(String, Outcome)], acts: &[&str]| {
+        assert!(
+            done.len() == acts.len()
+                && done
+                    .iter()
+                    .zip(acts)
+                    .all(|((_, o), act)| matches!(o, Outcome::Carried(a) if a == act)),
+            "{acts:?}: {done:?}"
+        );
+    };
+    // Deletes it beside a transaction that has the log open, as a backup has, so that its
+    // erasure, which is due, is put off.
+    let due = async || {
+        let mut reader = common::connect(&on.database).await.unwrap();
+        let read = reader.transaction().await.unwrap();
+        read.execute("SELECT count(*) FROM log.record WHERE partition = 0", &[])
+            .await
+            .unwrap();
+        asked(&on.owner, act::DELETE).await;
+        carried(&on.provisioner.pass().await.unwrap(), &[act::DELETE]);
+        read.rollback().await.unwrap();
+        assert_eq!(on.projected("beta").await["status"], "deleted");
+        assert_eq!(private().await, had, "an erasure that was put off");
+    };
+
+    // Filed while no provisioner ran, which comes to it after the grace period.
+    asked(&on.owner, act::DELETE).await;
+    asked(&on.owner, act::UNDELETE).await;
+    let done = on.provisioner.pass().await.unwrap();
+    carried(&done, &[act::DELETE, act::UNDELETE]);
+    assert_eq!(on.projected("beta").await["status"], "active");
+
+    // Filed after the grace period, of a tenant whose erasure was put off: it is whole.
+    due().await;
+    asked(&on.owner, act::UNDELETE).await;
+    carried(&on.provisioner.pass().await.unwrap(), &[act::UNDELETE]);
+    assert_eq!(on.projected("beta").await["status"], "active");
+    assert_eq!(private().await, had);
+
+    // Filed while the provisioner is at it, and so not among the requests it began with.
+    due().await;
+    let farm = common::farm_of(&on.db).await.unwrap();
+    let (store, pipeline) = common::store(&on.database, &farm).unwrap();
+    let mut cx = store.begin().await.unwrap();
+    let cancel = Ask::on(act::UNDELETE, "beta");
+    tenant_requests::file(
+        &store,
+        &pipeline,
+        &mut cx,
+        &cancel,
+        &on.owner,
+        None,
+        common::now(),
+    )
+    .await
+    .unwrap();
+    let (done, ()) = tokio::join!(on.provisioner.pass(), async {
+        on.waiting(1).await;
+        store.commit(cx).await.unwrap();
+    });
+    carried(&done.unwrap(), &[]);
+    carried(&on.provisioner.pass().await.unwrap(), &[act::UNDELETE]);
+    assert_eq!(on.projected("beta").await["status"], "active");
+    assert_eq!(private().await, had);
+    assert_eq!(on.acts("beta", "erase").await, 0);
+
+    // One that is refused does not keep it, and once it is erased there is none.
+    asked(&on.owner, act::DELETE).await;
+    asked(&format!("{issuer}:22"), act::UNDELETE).await;
+    let done = on.provisioner.pass().await.unwrap();
+    assert!(
+        matches!(
+            &done[..],
+            [(_, Outcome::Carried(_)), (_, Outcome::Refused(code, _)), (_, Outcome::Erased)]
+                if code == "ts-not-entitled"
+        ),
+        "{done:?}"
+    );
+    assert_eq!(private().await, (Vec::new(), Vec::new(), (0, 1)));
+    asked(&on.owner, act::UNDELETE).await;
+    let done = on.provisioner.pass().await.unwrap();
+    assert!(
+        matches!(&done[..], [(_, Outcome::Refused(code, _))] if code == "ts-tenant-state"),
+        "{done:?}"
+    );
     let _ = std::fs::remove_dir_all(&on.dir);
 }
 

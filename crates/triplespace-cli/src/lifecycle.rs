@@ -8,22 +8,23 @@
 //!   its write modules with `readonly` before that.
 //! - **Deleting** a tenant: frozen, with the status `deleted` and the time it is erased, the
 //!   instance setting `tenants.delete_grace_days` on (90 days by default; 0028 A26), and
-//!   **cancelling** a deletion before then. The primary tenant is neither frozen nor deleted
-//!   (`ts-primary-tenant`, 08 §7.6).
-//! - **Erasing** a deleted tenant whose grace period is over, on the provisioner's pass: a
-//!   `tenant/erase` log event, the tenant's rows in `view`, `ops` and `private` deleted, those
-//!   of `private` that are its accounts' included (`delete_accounts`), its record tables, log
-//!   bookkeeping and sequences dropped (`log.drop_tenant_storage`), its files queued for the
-//!   blob worker, and the status `erased`. What its members wrote in `private` meanwhile goes
-//!   after that (`forget`; A8). Its slug and host stay used: another tenant takes them only by
-//!   a request that declares a new use (08 §1.1; A6).
+//!   **cancelling** a deletion for as long as the tenant is not erased, also once that time
+//!   has come (A9). The primary tenant is neither frozen nor deleted (`ts-primary-tenant`,
+//!   08 §7.6).
+//! - **Erasing** a deleted tenant whose grace period is over, on the provisioner's pass,
+//!   unless a request to cancel its deletion waits: a `tenant/erase` log event, the tenant's
+//!   rows in `view` and `ops` deleted, its record tables, log bookkeeping and sequences
+//!   dropped (`log.drop_tenant_storage`), its files queued for the blob worker, and the status
+//!   `erased`. What it and its accounts have in `private` goes after that (`forget`; A8, A10).
+//!   Its slug and host stay used: another tenant takes them only by a request that declares a
+//!   new use (08 §1.1; A6).
 //! - **Accepting the primary role** offered to a tenant: the acceptance, filed by a member of
 //!   `owner` on the offered tenant, is checked against an open offer, and the new `primary`
 //!   record is appended, attested by the instance with the acceptance as its authority.
 //!
 //! Each act's outcome is a record in the instance `config` naming the request's offset in
 //! `request`: the tenant's next `tenant:` record, with its new `status`, or the `primary`
-//! record; a request is done once one names it. This implements 0111 §10 (A8).
+//! record; a request is done once one names it. This implements 0111 §10 (A10).
 
 use std::time::Duration;
 
@@ -41,7 +42,7 @@ use triplespace_projections::Farm;
 use triplespace_projections::common::PAYLOAD_LOGEVENT;
 use triplespace_projections::tenants::{self, TenantEntry};
 
-use crate::common::{connect, draft_attested, now};
+use crate::common::{draft_attested, now};
 use crate::provision::{Outcome, Provisioner, Refusal, Request};
 use crate::tenant::{provision, transaction};
 
@@ -282,7 +283,8 @@ impl Provisioner {
             act::FREEZE => status == "active",
             act::UNFREEZE => status == "frozen",
             act::DELETE => matches!(status, "active" | "frozen"),
-            act::UNDELETE => status == "deleted" && tenant.erase_after.is_some_and(|e| e > now()),
+            // However late: what is not erased yet can still be kept (A9).
+            act::UNDELETE => status == "deleted",
             _ => false,
         };
         if !allowed {
@@ -360,8 +362,9 @@ impl Provisioner {
     }
 
     /// Erases every deleted tenant whose grace period is over (08 §6.6), returning their
-    /// slugs. One whose tables a transaction has open is left for the next look, and so are
-    /// all where the provisioner may not write `private`: none would be whole.
+    /// slugs. One whose tables a transaction has open is left for the next look, as is one
+    /// whose deletion a request that waits would cancel, and so are all where the provisioner
+    /// may not write `private`: none would be whole.
     pub(crate) async fn erase_due(&self, client: &Client, farm: &Farm) -> Result<Vec<String>> {
         let due: Vec<(String, u64)> =
             triplespace_projections::queries::registry::tenants_due_for_erasure(
@@ -399,24 +402,31 @@ impl Provisioner {
         for (tenant, request) in to_erase {
             match self.erase(client, farm, &tenant, request).await {
                 Err(e) if in_use(&e) => say_in_use("the erasure", &tenant.slug),
-                done => {
-                    done?;
-                    erased.push(tenant.slug);
-                }
+                Err(e) => return Err(e),
+                Ok(true) => erased.push(tenant.slug),
+                Ok(false) => eprintln!(
+                    "provisioner: `{}` is not erased: a request to cancel its deletion waits",
+                    tenant.slug
+                ),
             }
         }
         Ok(erased)
     }
 
     /// Erases one deleted tenant: the `tenant/erase` record, its rows, its storage, and the
-    /// status `erased`.
+    /// status `erased`. Returns whether it did: not where a request to cancel the deletion
+    /// waits (0111 A9).
+    ///
+    /// All of it is one unit of work, so that a tenant whose erasure is put off is whole, and
+    /// its deletion can still be cancelled. What it has in `private` is deleted on another
+    /// connection, and so only once this is done: [`Provisioner::pass`] does it (A10).
     async fn erase(
         &self,
         client: &Client,
         farm: &Farm,
         tenant: &TenantEntry,
         request: u64,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let slug = tenant.slug.as_str();
         let instance_log = crate::provision::instance_log(client).await?;
         let leaf = scatter_log_postgres::reads::leaf_at(client, instance_log, request)
@@ -436,14 +446,17 @@ impl Provisioner {
             set_frozen(client, slug, true).await
         })
         .await?;
-        // The tenant's private rows, on the accounts service's connection. Its members may
-        // write more until the server knows that it is erased, which the pass deletes then
-        // ([`Provisioner::pass`]).
-        let accounts = connect(&self.accounts_database).await?;
-        delete_accounts(&accounts, std::slice::from_ref(&tenant.issuer)).await?;
-        delete_rows(&accounts, &["private"], slug, &partitions).await?;
-        transaction(client, async {
+        let erased = transaction(client, async {
             hold_key(client, &self.key).await?;
+            // A request is filed in this log, so that one filed before this lock is seen here,
+            // and one filed after it finds the tenant erased.
+            log::lock_partition(client, instance_log).await?;
+            if tenant_requests::cancellation_waits(client, slug)
+                .await
+                .map_err(anyhow::Error::msg)?
+            {
+                return Ok(false);
+            }
             let event = serde_json::json!({
                 "type": "tenant", "action": "erase", "time": t,
                 "target": {"kind": "record", "partition": instance_log, "offset": request},
@@ -490,10 +503,14 @@ impl Provisioner {
                 ask: tenant_requests::Ask::on(act::DELETE, slug),
             };
             self.set_status(client, farm, &request, "erased", None, t)
-                .await
+                .await?;
+            Ok(true)
         })
         .await?;
-        self.project(farm, &[CONFIG_PARTITION]).await
+        if erased {
+            self.project(farm, &[CONFIG_PARTITION]).await?;
+        }
+        Ok(erased)
     }
 }
 
@@ -568,9 +585,11 @@ pub async fn forget_erased(client: &Client) -> Result<u64> {
 /// erased all leave some (08 §6.6; 0111 A8). Returns how many went.
 ///
 /// An account's rows are found by its issuer code, which no later tenant has. What says the
-/// slug alone goes only while no tenant has the slug, or it may be the later one's. Each
-/// statement asks the log for itself, so this needs no lock, and a rebuild that is replaying
-/// the registry misleads it in nothing.
+/// slug alone goes only while no tenant has the slug, or it may be the later one's. What
+/// another tenant's account or the farm's has of a record that went with a tenant, such as a
+/// notification, is found by the record's partition, which is gone (A10). Each statement asks
+/// the log for itself, so this needs no lock, and a rebuild that is replaying the registry
+/// misleads it in nothing.
 ///
 /// # Errors
 ///
@@ -585,21 +604,32 @@ pub(crate) async fn forget(accounts: &Client, erased: Vec<Use>) -> Result<u64> {
     let (slugs, issuers): (Vec<String>, Vec<String>) =
         erased.into_iter().map(|u| (u.slug, u.issuer)).unzip();
     let mut gone = delete_accounts(accounts, &issuers).await?;
-    for (schema, table, ..) in scoped(accounts, &["private"])
-        .await?
-        .iter()
-        .filter(|(_, _, by_tenant, _)| *by_tenant)
-    {
-        gone += accounts
-            .execute(
-                &format!(
-                    "DELETE FROM \"{schema}\".\"{table}\" x
-                      WHERE x.tenant = ANY($1) AND NOT {}",
-                    scatter_log_postgres::registry::in_use("x.tenant")
-                ),
-                &[&slugs],
-            )
-            .await?;
+    let of_accounts = triplespace_db::stores::actor_key_columns()?;
+    for (schema, table, by_tenant, by_partition) in scoped(accounts, &["private"]).await? {
+        if by_tenant {
+            gone += accounts
+                .execute(
+                    &format!(
+                        "DELETE FROM \"{schema}\".\"{table}\" x
+                          WHERE x.tenant = ANY($1) AND NOT {}",
+                        scatter_log_postgres::registry::in_use("x.tenant")
+                    ),
+                    &[&slugs],
+                )
+                .await?;
+        }
+        // Never a login, which has a record too and is the instance's.
+        if by_partition && of_accounts.iter().any(|(t, _)| *t == table) {
+            gone += accounts
+                .execute(
+                    &format!(
+                        "DELETE FROM \"{schema}\".\"{table}\" x WHERE NOT {}",
+                        scatter_log_postgres::registry::exists("x.\"partition\"")
+                    ),
+                    &[],
+                )
+                .await?;
+        }
     }
     Ok(gone)
 }
