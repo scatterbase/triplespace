@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use base64::Engine as _;
 use scatter_actors::ReadDecision;
 use triplespace_cli::{log_bundle, rights};
 use triplespace_projections::acl_read::{Held, Viewer, page_chain};
@@ -13,7 +14,8 @@ use triplespace_projections::gone::Stood;
 
 use super::erasure::{drain, partition_named, rebuilds_alike, record_of};
 use super::erasure_basis::{
-    AUTHORITY, Old, asked, erased_as_before, erased_by, erased_by_takedown, erasing, under,
+    AUTHORITY, Old, asked, bytes_in, erased_as_before, erased_by, erased_by_takedown, erasing,
+    says, under,
 };
 use super::erasure_copies::{bundle, directory_of, files_with, verified};
 use super::marker::{LOADED, loaded_source, png, upload};
@@ -531,9 +533,19 @@ async fn what_was_hidden_stays_hidden_once_it_is_erased() {
             // Who may ask why is told why, and not where the thing stood.
             let last = row.erasures[row.erasures.len() - 1];
             let path = format!("/record/{}/{last}", row.partition);
-            let basis = alice.rest("GET", &path, None).await.body["parts"][3]["value"].clone();
+            let answer = alice.rest("GET", &path, None).await;
+            let basis = &answer.body["parts"][3];
             let why = json!({"reason": "privacy", "authority": AUTHORITY});
-            assert_eq!(basis, why, "{}: {erased}", row.name);
+            assert_eq!(basis["value"], why, "{}: {erased}", row.name);
+            // Nor by the record's own bytes, which then hold nothing of the basis but its
+            // leaf: they are the same record still.
+            let bytes = bytes_in(&answer);
+            let stood = bytes.windows(5).any(|w| w == b"stood");
+            assert!(!stood, "{}: {erased}: in `record`", row.name);
+            assert_eq!(says(&bytes), !erased, "{}: {erased}", row.name);
+            let record = scatter_log::record::Record::decode(&bytes).unwrap();
+            let leaf = json!(base64::engine::general_purpose::STANDARD.encode(record.leaf()));
+            assert_eq!(answer.body["leaf"], leaf, "{}: {erased}", row.name);
         }
         row.lift(&mut alice, &database, &token).await;
         settle().await;
@@ -967,6 +979,101 @@ async fn a_subpage_moved_from_under_an_erased_page_is_out_for_good() {
         let at = erased(&mut alice, id(title)).await;
         assert_eq!(said(&db, at).await[0].pages, parents, "{title}");
     }
+}
+
+/// 09 §3.2, §6.6 (0016 A60; 0126 A84): who may change the ACL of a page because they hold
+/// `protect` in its namespace, or of a thread in its home's or its subject's, a page's or an
+/// item's, may once it is erased whole, and nobody else may. Of the talk page of an older
+/// erasure no record says in which talk namespace it was. It is held to be in each, which
+/// hides it, and that gives nobody a right.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_right_in_a_namespace_holds_over_what_was_erased_in_it() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice, token, _) = unhurried("gonescope").await;
+    let db = direct(&database).await;
+    let pages = partition_named(&db, "pages").await;
+    let mut helpers = Vec::new();
+    for (name, group, ns) in [
+        ("Bob", "helpers", 12),
+        ("Carol", "talkers", 13),
+        ("Dave", "curators", 120),
+    ] {
+        let mut c = account(&alice.router, name, "a-password-1234").await;
+        let within = [format!("namespace:{ns}")];
+        let body = json!({"permissions": ["protect"], "within": within, "token": token});
+        let r = alice
+            .rest("PUT", &format!("/group/{group}"), Some(body))
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        grant(&app, name, group).await;
+        let own = c.csrf().await;
+        helpers.push((c, own));
+    }
+    let help = a_page(&mut alice, &token, "Help:Scoped").await;
+    let project = a_page(&mut alice, &token, "Project:Scoped").await;
+    let (thread, _) = a_thread_on(&mut alice, &token, json!({"kind": "page", "id": help})).await;
+    let item = item(&mut alice, "Scoped", &enc(&token)).await;
+    let of = "SELECT page_id FROM view.entity WHERE id = $1";
+    let item: i64 = db.query_one(of, &[&item]).await.unwrap().get(0);
+    let target = json!({"kind": "page", "id": item});
+    let (about_item, _) = a_thread_on(&mut alice, &token, target).await;
+    let before = a_page(&mut alice, &token, "Help:Before").await;
+    let (_, guessed) = a_thread_on(&mut alice, &token, json!({"kind": "page", "id": before})).await;
+    let mut check = async |when: &str, rights: &[(u64, [bool; 3])]| {
+        for &(page, may) in rights {
+            for ((c, token), may) in helpers.iter_mut().zip(may) {
+                let path = format!("/acl/page/{page}");
+                let limit = json!({"edit": {"group": "user"}});
+                let body = json!({"restrictions": limit, "token": token});
+                let r = c.rest("PUT", &path, Some(body)).await;
+                let expected = if may {
+                    StatusCode::OK
+                } else {
+                    StatusCode::FORBIDDEN
+                };
+                assert_eq!(r.status, expected, "{when}: {page}: {}", r.body);
+            }
+        }
+    };
+    check(
+        "standing",
+        &[
+            (help, [true, false, false]),
+            (project, [false, false, false]),
+            (thread, [true, true, false]),
+            (about_item, [false, false, true]),
+            (guessed, [false, true, false]),
+        ],
+    )
+    .await;
+    let old = Row::of(&db, "before", What::Page(before), By::Nothing).await;
+    for page in [thread, about_item, help, project] {
+        let body = asked(&token, Some(json!(ALL)));
+        erased_by(&mut alice, pages, &format!("/page/{page}/erase"), body).await;
+    }
+    let old = Old {
+        partition: pages,
+        offsets: &old.own,
+        key: None,
+        parts: &ALL,
+        page_id: Some(before),
+    };
+    erased_as_before(&database, &app, old).await;
+    drain(&database).await;
+    check(
+        "erased",
+        &[
+            (help, [true, false, false]),
+            (project, [false, false, false]),
+            (thread, [true, true, false]),
+            (about_item, [false, false, true]),
+            (guessed, [false, false, false]),
+        ],
+    )
+    .await;
 }
 
 /// 01 §5.1; 09 §6.6 (0126 A83, A84): a move and an erasure that meet, of the page that is

@@ -548,10 +548,14 @@ fn at_key(key: &ValueKey) -> Option<Sitelink> {
 /// an anonymous reader is on neither side of a row. A page on a host the tenant's lists
 /// refuse is not in it: no item there shows a link to one (06 §4.4).
 ///
+/// A page of the tenant's own is named by its address in the tenant's link and by a title in
+/// the mirror's (§4.6), so the two rows have no key in common: they are put together by
+/// [`crate::own_pages::same_as_linked`]. The URL listed is the mirror's in every row.
+///
 /// # Errors
 ///
 /// The database's.
-pub(crate) async fn lost<C: PgClient>(
+pub(crate) async fn lost<C: Partitions>(
     client: &C,
     tenant: &str,
     public: &crate::reports::Public,
@@ -563,31 +567,54 @@ pub(crate) async fn lost<C: PgClient>(
     if public.local_graph {
         return Ok(Vec::new());
     }
-    let (farm, own, listed) =
-        crate::link_hosts::params(&crate::link_hosts::of(client, tenant).await?.lists);
+    let rules = crate::link_hosts::of(client, tenant).await?;
+    let (farm, own, listed) = crate::link_hosts::params(&rules.lists);
+    let (theirs, ours): (Vec<String>, Vec<String>) =
+        Box::pin(crate::own_pages::same_as_linked(client, tenant, &rules))
+            .await?
+            .into_iter()
+            .unzip();
     let shown = |alias: &str| {
         format!(
             "NOT {alias}.deleted AND NOT ({alias}.id = ANY($4)) AND NOT {}",
             crate::acl_read::row_of_type(alias, "$5")
         )
     };
+    // Each pair of a tenant's own link and the mirrored one to its page; `to` joins the two.
+    let pairs = |columns: &str, to: &str| {
+        format!(
+            "SELECT {columns}
+             FROM view.sitelink own
+             JOIN view.entity w ON w.tenant = $1 AND w.id = own.entity_id AND {winner}
+             JOIN {to} AND lost.tenant IN ($1, '')
+               AND lost.entity_id <> own.entity_id AND lost.graph <> 'local'
+             JOIN view.entity l ON l.tenant = lost.tenant AND l.id = lost.entity_id AND {loser}
+             WHERE own.tenant = $1 AND own.graph = 'local' AND NOT {refused}
+               AND (w.cluster_id IS NULL OR l.cluster_id IS DISTINCT FROM w.cluster_id)
+               AND (lost.tenant = $1 OR NOT EXISTS (
+                 SELECT 1 FROM view.entity o WHERE o.tenant = $1 AND o.id = lost.entity_id))",
+            winner = shown("w"),
+            loser = shown("l"),
+            refused = crate::link_hosts::refused_sql("own.host", 6),
+        )
+    };
+    let columns = "lost.entity_id AS loser, own.entity_id AS holder, lost.url_key";
     let rows = client
         .query(
             &format!(
-                "SELECT lost.entity_id, own.entity_id, own.url_key
-                 FROM view.sitelink own
-                 JOIN view.entity w ON w.tenant = $1 AND w.id = own.entity_id AND {winner}
-                 JOIN view.sitelink lost ON lost.url_key = own.url_key AND lost.tenant IN ($1, '')
-                   AND lost.entity_id <> own.entity_id AND lost.graph <> 'local'
-                 JOIN view.entity l ON l.tenant = lost.tenant AND l.id = lost.entity_id AND {loser}
-                 WHERE own.tenant = $1 AND own.graph = 'local' AND NOT {refused}
-                   AND (w.cluster_id IS NULL OR l.cluster_id IS DISTINCT FROM w.cluster_id)
-                   AND (lost.tenant = $1 OR NOT EXISTS (
-                     SELECT 1 FROM view.entity o WHERE o.tenant = $1 AND o.id = lost.entity_id))
-                 ORDER BY own.url_key, lost.entity_id OFFSET $2 LIMIT $3",
-                winner = shown("w"),
-                loser = shown("l"),
-                refused = crate::link_hosts::refused_sql("own.host", 6),
+                "SELECT p.loser, p.holder, p.url_key FROM (
+                   {same_url}
+                   UNION ALL
+                   (SELECT DISTINCT ON (q.url_key, q.loser) q.loser, q.holder, q.url_key
+                    FROM ({same_page}) q ORDER BY q.url_key, q.loser, q.near)) p
+                 ORDER BY p.url_key, p.loser OFFSET $2 LIMIT $3",
+                same_url = pairs(columns, "view.sitelink lost ON lost.url_key = own.url_key"),
+                same_page = pairs(
+                    &format!("{columns}, same.near"),
+                    "unnest($9::text[], $10::text[]) WITH ORDINALITY AS same(theirs, ours, near)
+                       ON same.ours = own.url_key
+                     JOIN view.sitelink lost ON lost.url_key = same.theirs"
+                ),
             ),
             &[
                 &tenant,
@@ -598,6 +625,8 @@ pub(crate) async fn lost<C: PgClient>(
                 &farm,
                 &own,
                 &listed,
+                &theirs,
+                &ours,
             ],
         )
         .await
@@ -636,7 +665,8 @@ pub(crate) type Held = (String, String, String);
 ///   entity that links to it is composed on that tenant, the one of the changed row among
 ///   them: what the shared view now shows of each, the tenant must not. The entity itself is
 ///   queued on the shared view too, since a block composes its entities without asking who
-///   else holds their pages.
+///   else holds their pages. A page of a tenant's own is known by another key there, and is
+///   asked about apart (`contested_at_home`).
 /// - A change to a tenant's row reaches that tenant alone: every row of its own, and a shared
 ///   entity where the change is to a local link, which is what gives the tenant a row of it.
 ///   `hiding` asks for the shared ones whatever changed: what one tenant hides, the shared
@@ -650,17 +680,26 @@ pub(crate) async fn contested(
     if changed.is_empty() {
         return Ok(());
     }
+    let shared = tenant.is_empty();
     let mut by_key: BTreeMap<&str, Vec<&Held>> = BTreeMap::new();
     for row in changed {
         by_key.entry(row.1.as_str()).or_default().push(row);
     }
     // A page of the tenant's own, which its items name by its address, is a mirror's by its
-    // title (06 §4.6).
+    // title, or by one that redirects to it (06 §4.6).
     let stored: Vec<ValueKey> = by_key
         .keys()
         .filter_map(|k| crate::resolvers::stored_key(k))
         .collect();
-    let same = same_pages(cx, tenant, &stored).await?;
+    let mut same = BTreeMap::new();
+    if !shared {
+        let rules = cx.link_rules(tenant).await?;
+        same = Box::pin(crate::own_pages::same_pages(cx, tenant, &rules, &stored)).await?;
+        let more = crate::own_pages::redirecting(cx, tenant, &rules, &stored).await?;
+        for (address, title) in more {
+            same.entry(address).or_default().push(title);
+        }
+    }
     for (key, others) in &same {
         let rows = by_key.get(key.as_str()).cloned().unwrap_or_default();
         for other in others {
@@ -671,7 +710,6 @@ pub(crate) async fn contested(
         }
     }
     let keys: Vec<&str> = by_key.keys().copied().collect();
-    let shared = tenant.is_empty();
     // The tenants' rows are found by an index of their own (`sitelink_tenants`).
     let rows = if shared {
         cx.query(
@@ -722,6 +760,58 @@ pub(crate) async fn contested(
     for (at, ids) in due {
         let ids: Vec<String> = ids.into_iter().map(str::to_string).collect();
         crate::inverse::queue(cx, at, &ids).await?;
+    }
+    if shared {
+        Box::pin(contested_at_home(cx, &by_key, &stored)).await?;
+    }
+    Ok(())
+}
+
+/// [`contested`], for what a change to the shared rows changes on a tenant whose own page one
+/// of `keys` is a link to: by its title, where the tenant's item names it by its address (06
+/// §4.6), so that the tenant's row has another key than the changed one. Both entities are
+/// composed on that tenant, the shared one to give it a row there, in which its link is left
+/// out. No other tenant is asked about, since a link to this one's host is a page of its own
+/// for nobody else.
+// 0026 §4 (A25)
+async fn contested_at_home(
+    cx: &PgCx,
+    changed: &BTreeMap<&str, Vec<&Held>>,
+    keys: &[ValueKey],
+) -> Result<(), String> {
+    let hosts: BTreeSet<String> = keys.iter().map(crate::link_hosts::host_of_key).collect();
+    for tenant in crate::own_pages::tenants_at(cx, &hosts).await? {
+        let same = same_pages(cx, &tenant, keys).await?;
+        let others: Vec<&str> = same.values().flatten().map(ValueKey::as_str).collect();
+        if others.is_empty() {
+            continue;
+        }
+        let rows = cx
+            .query(
+                "SELECT s.url_key, s.entity_id, s.graph FROM view.sitelink s
+                  WHERE s.tenant IN ($2, '') AND s.url_key = ANY($1)",
+                &[&others, &tenant],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+        let mut due: BTreeSet<String> = BTreeSet::new();
+        for (key, others) in &same {
+            for (entity, _, from) in changed.get(key.as_str()).into_iter().flatten() {
+                for r in &rows {
+                    let (at, other, graph): (&str, &str, &str) = (r.get(0), r.get(1), r.get(2));
+                    if entity == other || from == graph || !others.iter().any(|k| k.as_str() == at)
+                    {
+                        continue;
+                    }
+                    due.insert(entity.clone());
+                    if graph != LOCAL {
+                        due.insert(other.to_string());
+                    }
+                }
+            }
+        }
+        let due: Vec<String> = due.into_iter().collect();
+        crate::inverse::queue(cx, &tenant, &due).await?;
     }
     Ok(())
 }

@@ -127,6 +127,29 @@ pub fn shown_basis(mut basis: Json) -> Json {
     basis
 }
 
+/// The part of an `erase` record that no answer may hold as it is written, whoever it is
+/// given to: its basis, where that says where the thing stood ([`shown_basis`]). A part is
+/// one commitment, so a copy of the record leaves it out whole. `None` for a record whose
+/// basis says nothing of it, or is not there.
+///
+/// # Errors
+///
+/// A basis that is not canonical CBOR.
+// 09 §6.6; 0016 A59; 0126 A84
+pub fn unshown(record: &Record) -> Result<Option<usize>, String> {
+    if record.header().payload_type != PAYLOAD {
+        return Ok(None);
+    }
+    let part = basis_part(record.body());
+    let basis = match record.body().part(part) {
+        Some(p) => p.value().map_err(|e| e.to_string())?,
+        None => None,
+    };
+    Ok(basis
+        .is_some_and(|b| b.get("stood").is_some())
+        .then_some(part))
+}
+
 /// What an `erase` record says (payloads.md §6): in its content what it erases, and in its
 /// basis why.
 #[derive(Debug, Clone, PartialEq, Eq)]

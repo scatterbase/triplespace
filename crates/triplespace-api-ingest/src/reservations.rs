@@ -197,18 +197,29 @@ pub async fn holds<C: PgClient>(
 }
 
 /// Gives `actor`'s reservation of `id` up to the create being written in `cx`: `true`
-/// where it held one, which is now gone unless the unit of work rolls back.
+/// where it held one that has not lapsed, which is now gone unless the unit of work rolls
+/// back.
+///
+/// The lock the create is written under is taken first, and the time is read once it is
+/// held: an adoption that starts holds it too, and counts the reservations that have not
+/// lapsed by then ([`held`]; 05 §7.4). Taken before it, one that lapsed while the create
+/// waited for the lock would be counted by neither.
 ///
 /// # Errors
 ///
 /// The database's failure.
+// 0035 §4 (A23)
 pub async fn take(
+    ingest: &PgIngest,
     cx: &mut PgCx,
     tenant: &str,
     actor: &str,
     id: &EntityId,
-    now: SystemTime,
 ) -> Result<bool, ReservationError> {
+    if let Some(local) = ingest.partition(cx, tenant, "local").await.map_err(store)? {
+        ingest.lock_partition(cx, local).await.map_err(store)?;
+    }
+    let now = SystemTime::now();
     let taken = cx
         .execute(
             "DELETE FROM ops.entity_reservation

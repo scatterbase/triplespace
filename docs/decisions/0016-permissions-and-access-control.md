@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-30 (A58)
+- **Updated:** 2027-01-01 (A60)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -584,3 +584,21 @@ Replaced text: 09 §2.4, "membership in the deletion group".
 - **Summary:** `GET /record/{partition}/{offset}` gives the `basis` of an `erase` record (0006 A80), its reason class and authority, to a holder of `ts-viewerasures`, and nothing else gives it to anyone. Until now no read did what §6 says: the record gave the two to everyone and the log event gave them to nobody. The calls are Claude's. (1) The basis comes with the state `hidden`, as a part a hiding leaves to its group does (0012 A102), in the JSON form alone and in a private answer. The bytes cannot say that a part is hidden, so `application/cbor` holds it for no one. (2) It is given also where the page, thread or file erased from is gone, deleted or restricted for moderation, since that is what most erasures leave. (3) A confidential target is the exception: outside its group the record is its leaf alone, for a holder too, since its header would name what is answered as absent (0103 A1); an erasure by offset is not hidden so yet (0006 A81). (4) The group a hiding of the `erase` record names does not read the basis without the right, and a holder outside that group reads the basis and not what is hidden. Of a record written before the basis had a part, the basis is the content, so where that is hidden a reader needs the group and the right. (5) Every part in the JSON has its name, `basis` and a page's `text` included, so that a reader who is not given one is told which it is. The other views §6 and the site's design give a holder, the reason class in the `erase/erase` event, in a feed's row and in a page's history, are not built, and the chapters now say so. For James to decide: the `suppress` group holds `ts-erase` and not `ts-viewerasures`, so a member of that group alone cannot read back the reason they wrote. That is as it was, and it now shows. Registry: `log-events.toml`, `permissions.toml`, `routes.toml`. Chapter text: 01 §5.1; 09 §2.2, §6.3, §6.6; 16 §2.3, §3.1; 17 §1.1; 18 §3.2; 19 §3.4.
 
 Replaced text: 09 §6.6; 16 §2.3.
+
+### A59. The bytes beside a basis leave it out where it says where the erased thing stood
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while fixing the findings of the 2027-01-01 review, 2027-01-01; unconfirmed
+- **Change:** extends §6 (A58)
+- **Summary:** Where the basis of an `erase` record says where the erased thing stood, `GET /record` as JSON gives its holder the reason class and the authority in the part's `value`, and the canonical bytes in `record` have the part's leaf. 0126 A84 (4) has no answer show `stood`, and the `value` was without it, but the bytes beside it held the whole part, and so the page IDs in it. A part is one commitment, so it is left out whole or not at all. The cost is that a holder cannot check those two against the leaf for an erasure that took a thing whole; for any other the bytes hold the basis as before. To leave every basis out of the bytes was considered: it is one rule in place of two, and would take that check away where nothing calls for it. Chapter text: 09 §6.6; 17 §1.1; 18 §3.2 (`routes.toml`).
+
+Replaced text: none.
+
+### A60. A right within a namespace or a set holds over what was erased there
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while fixing the findings of the 2027-01-01 review, 2027-01-01; unconfirmed
+- **Change:** extends §3
+- **Summary:** A group whose permissions hold only `within` a namespace or a set has them over a page or a thread that was erased whole while it stood there, so that whoever could change its ACL still can, as 0126 A84 (6) has it. Such a page had no namespace for this, and the group was refused. It is asked of the row that says where the thing stood, by the rules for one that stands: a page's namespace, its sets and those of the pages above it, and for a thread those of its home and of what that is about. One call differs from how the same row hides: the talk page of an older erasure, which is held to be in every talk namespace it can have been in (0126 A85), is for this in none, and so is one that stands and whose title such an erasure leaves open (0126 A86). The closed answer hides it from more readers, and would here give a right to more people. Whoever holds `protect` everywhere is not affected. Chapter text: 09 §3.2, §6.6.
+
+Replaced text: none.

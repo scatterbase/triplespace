@@ -482,7 +482,8 @@ holds the basis where there is one, and the content does where there is not.
 in every export, dump bundle and `records` export and in the bytes of `GET /record`, whoever
 asks. So a record of the form before is read there with no content, and what it erased is
 known from the parts that are gone. `GET /record` as JSON gives that part to a holder of
-`ts-viewerasures`, with the state `hidden` and without `stood`. A reader that finds no basis reads the rest of
+`ts-viewerasures`, with the state `hidden` and without `stood`; where the record has one, the bytes in the same
+answer are `[null, leaf]` there too (0016 A59). A reader that finds no basis reads the rest of
 the record as it stands.
 
 ## 7. `scatter:v0/upstream-revision`

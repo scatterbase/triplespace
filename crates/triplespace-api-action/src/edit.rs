@@ -439,11 +439,11 @@ async fn join(
         return Ok(());
     };
     let taken = triplespace_api_ingest::reservations::take(
+        ctx.app.store(),
         cx,
         &ctx.tenant.slug,
         request.attestation.actor.as_str(),
         &id,
-        std::time::SystemTime::now(),
     )
     .await
     .map_err(ApiError::internal)?;

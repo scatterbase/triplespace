@@ -828,7 +828,7 @@ The job counts the revisions it passed over for an erased newest record, or for 
 
 ### 7.4 Sequence floors
 
-*Sources: [0035](../decisions/0035-adopting-a-wikibase.md) §4, A20, A21, A22.*
+*Sources: [0035](../decisions/0035-adopting-a-wikibase.md) §4, A20, A21, A22, A23.*
 
 Every sequence the source consumed is set past what it consumed, so that no number the source ever allocated is allocated again here. The floors are recorded in the job record. Setting a floor never lowers a sequence. The sequences themselves are in [03](03-storage-caches-and-search.md) and [08](08-tenants-and-instances.md).
 
@@ -853,7 +853,7 @@ A source's log IDs are written nowhere, and cannot clash. What an earlier adopti
 
 **Nothing can take one of the numbers or the names while the job starts** (0035 A21). The start takes the locks of the partitions that the numbers are drawn under and the accounts are made under ([03](03-storage-caches-and-search.md) §9.10), looks, writes its job record and the source's accounts, and raises the floors, in one unit of work. What was drawn or registered before it is then in the log or among the reservations, and what is drawn after it is above the dump's. The partitions are read before the locks are taken and after that only what was appended meanwhile, so that no edit waits for a long look. Where another adoption has begun meanwhile, what was read says nothing of its records, so the start lets the locks go and looks again: two adoptions that start together write each thing once. The one that started first cannot know of the other then, so each unit of work reads anew, under its locks, which adoptions have begun: what another wrote since is the source's, and no change made here (0035 A22). The accounts are written a thousand at a time; only a wiki's first adoption has many to write ([docs/testing/performance.md](../testing/performance.md) §17).
 
-**A new entity gives way to the adoption.** Its number alone is drawn with no lock held, so the adoption cannot see one whose entity is still to be written. The write of a `create` therefore compares the number it drew, under the lock of `local`, with the highest floor that an adoption set for its type. One that is not above it was drawn before the floor was raised: the write is refused as a conflict (`editconflict`), whether or not the source's entity is there yet, and the next number is free. An ID that was reserved is not compared, since it is drawn under that lock and the adoption sees it. A number that was drawn and never used stops no adoption.
+**A new entity gives way to the adoption.** Its number alone is drawn with no lock held, so the adoption cannot see one whose entity is still to be written. The write of a `create` therefore compares the number it drew, under the lock of `local`, with the highest floor that an adoption set for its type. One that is not above it was drawn before the floor was raised: the write is refused as a conflict (`editconflict`), whether or not the source's entity is there yet, and the next number is free. An ID that was reserved is not compared, since it is drawn under that lock and the adoption sees it. The create gives its reservation up under the same lock, and one that has lapsed by then is none (0035 A23): the adoption does not count it, whether or not its create was waiting. A number that was drawn and never used stops no adoption.
 
 ### 7.5 History
 

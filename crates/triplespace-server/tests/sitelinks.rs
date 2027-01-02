@@ -2836,6 +2836,9 @@ async fn a_bulk_job_and_a_mirror_link_the_wikis_own_pages() {
     assert_eq!(w.anon.linked("WDQ406").await, ["homewiki"]);
     let found = w.anon.item_at("homewiki", "Project:One").await;
     assert_eq!(found.as_ref(), Some(&one));
+    let lost = |id: &str, title: &str| [(format!("Item:{id}"), own_url(title))];
+    let listed = report(&mut w.anon, "SitelinkConflicts").await;
+    assert_eq!(listed, lost("WDQ405", "Project:One"));
 
     // The page moves away: the mirror's item has the title nothing holds, and loses the one
     // that the page has now.
@@ -2849,11 +2852,249 @@ async fn a_bulk_job_and_a_mirror_link_the_wikis_own_pages() {
     drain(&w.database).await;
     assert_eq!(w.anon.linked("WDQ405").await, ["homewiki"]);
     assert_eq!(w.anon.linked("WDQ406").await, [""; 0]);
+    let listed = report(&mut w.anon, "SitelinkConflicts").await;
+    assert_eq!(listed, lost("WDQ406", "Project:Three"));
     // A rebuild queues the mirror's items again, as an edit does.
     let before = common::views(&w.database, TENANT).await;
     common::rebuild(&w.database).await;
     drain(&w.database).await;
     common::alike(&before, &common::views(&w.database, TENANT).await);
+}
+
+// 06 §4.5, §4.6 (0026 A19, A25): a sync that brings a mirror's link to a page of the wiki's
+// own, which the wiki's item names by its address, has the worker give the wiki its own row of
+// the mirror's item, so that the link is not read from what every wiki shares; and another
+// wiki is given none. The report lists it under the URL the mirror has, a redirect's among
+// them, and not one to a page that not everyone may read.
+#[tokio::test]
+async fn a_mirrors_link_to_the_wikis_own_page_gives_way() {
+    gives_way(false).await;
+}
+
+#[tokio::test]
+async fn a_mirrors_link_to_the_wikis_own_page_gives_way_over_the_shared_cache() {
+    gives_way(true).await;
+}
+
+async fn gives_way(cached: bool) {
+    let name = if cached { "tssitelinkswayc_test" } else { DB };
+    let Some(mut w) = wiki_with(name, cached).await else {
+        return;
+    };
+    let mut items = Vec::new();
+    let mut pages = Vec::new();
+    for title in ["Project:Café one", "Project:Kept"] {
+        pages.push(w.owner.page(title, "text").await);
+        let links = json!({HOST: link(HOST, title)});
+        items.push(w.owner.new_item(&json!({"sitelinks": links})).await);
+    }
+    w.owner
+        .page("Project:Former", "#REDIRECT [[Project:Café one]]")
+        .await;
+    let board = json!({"restrictions": {"read": {"group": "owner"}}});
+    let at = format!("/acl/page/{}", pages[1]);
+    let (status, v) = w.owner.rest("PUT", &at, Some(board)).await;
+    assert_eq!(status, 200, "{v}");
+    let urls = [
+        ("Q501", format!("https://{HOST}/wiki/wiki:Caf%C3%A9_one")),
+        ("Q502", own_url("Project:Former")),
+        ("Q503", own_url("Project:Kept")),
+        ("Q504", own_url("Project:Nowhere")),
+    ];
+    let theirs = |(id, url): &(&str, String)| {
+        let site = json!({"my_wiki": {"site": "my_wiki", "title": "Theirs", "badges": [],
+            "url": url}});
+        mirrored(id, &site)
+    };
+    let entities: Vec<Value> = urls.iter().map(theirs).collect();
+    sync_dump(&w.database, &entities, &format!("way-{cached}")).await;
+    drain(&w.database).await;
+    for (id, shown) in [
+        ("WDQ501", false),
+        ("WDQ502", false),
+        ("WDQ503", true),
+        ("WDQ504", true),
+    ] {
+        assert_eq!(!w.anon.linked(id).await.is_empty(), shown, "{id}");
+        let rows =
+            w.db.query(
+                "SELECT tenant FROM view.entity WHERE id = $1 ORDER BY 1",
+                &[&id],
+            )
+            .await
+            .unwrap();
+        let rows: Vec<String> = rows.iter().map(|r| r.get(0)).collect();
+        let expected: &[&str] = if shown { &[""] } else { &["", TENANT] };
+        assert_eq!(rows, expected, "{id}");
+    }
+    let listed = report(&mut w.anon, "SitelinkConflicts").await;
+    assert_eq!(
+        listed,
+        [
+            ("Item:WDQ501".to_string(), urls[0].1.clone()),
+            ("Item:WDQ502".to_string(), urls[1].1.clone()),
+        ]
+    );
+    let got = w
+        .anon
+        .api("action=query&list=querypage&qppage=SitelinkConflicts")
+        .await;
+    for row in got["query"]["querypage"]["results"].as_array().unwrap() {
+        assert_eq!(row["ts-target"], format!("Item:{}", items[0]), "{got}");
+    }
+
+    // The mirror lets its link go, or the wiki does: the wiki needs no row of its own.
+    sync_dump(
+        &w.database,
+        &[mirrored("Q501", &json!({}))],
+        &format!("way-gone-{cached}"),
+    )
+    .await;
+    drain(&w.database).await;
+    let listed = report(&mut w.anon, "SitelinkConflicts").await;
+    assert_eq!(listed, [("Item:WDQ502".to_string(), urls[1].1.clone())]);
+    let r = w
+        .owner
+        .write("wbsetsitelink", &[("id", &items[0]), ("linksite", HOST)])
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    drain(&w.database).await;
+    assert!(!w.anon.linked("WDQ502").await.is_empty());
+    let listed = report(&mut w.anon, "SitelinkConflicts").await;
+    assert!(listed.is_empty(), "{listed:?}");
+}
+
+// 18 §3.5; 06 §4.5: the lookup by a URL goes past an item its caller may not read to one that
+// has the page too, as the lookup by a site and a title does.
+#[tokio::test]
+async fn a_page_is_resolved_to_an_item_its_reader_may_read() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let lune = json!({"frwiki": link("frwiki", "Lune")});
+    let item = w.owner.new_item(&json!({"sitelinks": lune})).await;
+    let board = json!({"restrictions": {"read": {"group": "owner"}}});
+    let at = format!("/acl/entity/{item}");
+    let (status, v) = w.owner.rest("PUT", &at, Some(board)).await;
+    assert_eq!(status, 200, "{v}");
+    let at = format!(
+        "/sitelinks/resolve?url={}",
+        enc("https://fr.wikipedia.org/wiki/Lune")
+    );
+    assert_eq!(w.anon.rest("GET", &at, None).await.0, 404);
+    sync_dump(&w.database, &[mirrored("Q405", &lune)], "resolve").await;
+    drain(&w.database).await;
+    for (c, found) in [(&mut w.owner, item.as_str()), (&mut w.anon, "WDQ405")] {
+        let (status, v) = c.rest("GET", &at, None).await;
+        assert_eq!((status, v["id"].as_str()), (200, Some(found)), "{v}");
+        let named = c.item_at("frwiki", "Lune").await;
+        assert_eq!(named.as_deref(), Some(found));
+    }
+}
+
+// 06 §4.6 (0026 A26): on a wiki with an alias for its own host, an entity sent back as it was
+// read leaves a mirror's link to the wiki as it is, whatever form its title has there, and
+// whether or not the page is here. Named as another page, the link is the wiki's own.
+#[tokio::test]
+async fn a_mirrors_link_sent_back_stays_the_mirrors() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let page = w.owner.page("Project:One", "text").await;
+    let own = json!([{"id": "homewiki", "host": HOST}]);
+    w.owner
+        .sets("tenant", &json!({"sitelinks.aliases": own}))
+        .await;
+    // Under another case than a title is read into.
+    let theirs = [
+        ("Q601", format!("https://{HOST}/wiki/project:one")),
+        ("Q602", format!("https://{HOST}/wiki/project:nowhere")),
+        ("Q603", own_url("Project:Nowhere")),
+    ];
+    let entities: Vec<Value> = theirs
+        .iter()
+        .map(|(id, url)| {
+            let site = json!({HOST: {"site": HOST, "title": "x", "badges": [], "url": url}});
+            mirrored(id, &site)
+        })
+        .collect();
+    sync_dump(&w.database, &entities, "echo").await;
+    drain(&w.database).await;
+    for (id, url) in &theirs {
+        let id = format!("WD{id}");
+        let read = w
+            .owner
+            .api(&format!("action=wbgetentities&props=sitelinks&ids={id}"))
+            .await;
+        let links = read["entities"][&id]["sitelinks"].clone();
+        assert_eq!(links["homewiki"]["url"], *url, "{read}");
+        // As it was read, and by the two that name the page alone.
+        let mut bare = links.clone();
+        bare["homewiki"].as_object_mut().unwrap().remove("url");
+        for sent in [links.clone(), bare, json!([{"url": url}])] {
+            let data = json!({"sitelinks": sent}).to_string();
+            let r = w
+                .owner
+                .write("wbeditentity", &[("id", &id), ("data", &data)])
+                .await;
+            assert_eq!(r["success"], 1, "{data}: {r}");
+            let own = "SELECT count(*) FROM view.sitelink WHERE tenant = $1 AND entity_id = $2
+                        AND graph = 'local'";
+            let own: i64 = w.db.query_one(own, &[&TENANT, &id]).await.unwrap().get(0);
+            assert_eq!(own, 0, "{data}: {r}");
+        }
+    }
+    let data = json!({"sitelinks": [{"site": "homewiki", "title": "Project:One"}]}).to_string();
+    let r = w
+        .owner
+        .write("wbeditentity", &[("id", "WDQ602"), ("data", &data)])
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let stored = stored_url(&w, "WDQ602").await;
+    let address = format!("/page/{page}");
+    assert!(stored.iter().any(|u| u.ends_with(&address)), "{stored:?}");
+}
+
+// 0026 §7 (A13, A27); 18 §3.5: badges changed alone on a link that no reader is shown, its
+// page being deleted or its host refused, leave it where it is, and the answer says so: the
+// link as it is stored, and not that it was removed.
+#[tokio::test]
+async fn a_link_that_is_not_shown_is_not_said_to_be_removed() {
+    let Some(mut w) = wiki(DB).await else { return };
+    let o = &mut w.owner;
+    let page = o.page("Project:Going", "text").await;
+    let links = json!({HOST: link(HOST, "Project:Going"), "enwiki": link("enwiki", "Earth")});
+    let item = o.new_item(&json!({"sitelinks": links})).await;
+    let r = o.write("delete", &[("title", "Project:Going")]).await;
+    assert_eq!(r["error"], Value::Null, "{r}");
+    o.sets("tenant", &json!({"sitelinks.hosts": ["wikipedia.org"]}))
+        .await;
+    assert!(o.linked(&item).await.is_empty());
+    for (site, url) in [
+        (HOST, format!("https://{HOST}/page/{page}")),
+        ("enwiki", "https://en.wikipedia.org/wiki/Earth".to_string()),
+    ] {
+        let badge = "WDQ17437796";
+        let r = o
+            .write(
+                "wbsetsitelink",
+                &[("id", &item), ("linksite", site), ("badges", badge)],
+            )
+            .await;
+        let told = &r["entity"]["sitelinks"][site];
+        assert!(told.get("removed").is_none(), "{site}: {r}");
+        assert_eq!(told["badges"], json!([badge]), "{site}: {r}");
+        assert_eq!(told["url"], url, "{site}: {r}");
+    }
+    // The same by the other route, and what is removed is still said to be.
+    let at = format!("/entity/{item}/sitelinks/enwiki");
+    let (status, v) = o.rest("PUT", &at, Some(json!({"title": "Earth"}))).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["sitelink"]["title"], "Earth", "{v}");
+    for site in [HOST, "enwiki"] {
+        let r = o
+            .write("wbsetsitelink", &[("id", &item), ("linksite", site)])
+            .await;
+        let told = &r["entity"]["sitelinks"][site];
+        assert!(told.get("removed").is_some(), "{site}: {r}");
+    }
+    assert!(stored_url(&w, &item).await.is_empty());
 }
 
 // 02 §5.5, §6.4; 0038 §6, §11 (A20, A21): in a dump, the entity's own RDF and the stream a page's

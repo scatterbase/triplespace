@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-28
-- **Updated:** 2027-01-01 (A22)
+- **Updated:** 2027-01-01 (A23)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0024](0024-subsidiary-accounts.md), [Wikibase contract](../api/wikibase-compat.md)
 
@@ -263,3 +263,12 @@ Replaced text: 05 §7.3; 07 §2.5.
 - **Source:** Direct: Claude, while building the fix of an adoption that rejected what another beside it wrote, 2027-01-01; unconfirmed
 - **Change:** extends §4 (A21)
 - **Summary:** Each unit of work of an adoption reads, under the locks it writes with, which adoptions of the tenant have begun, and takes what any of them wrote for the source's. A21 had the start alone look again, which serves the one of two that starts second: the first went on with the adoptions it knew at its start. Where the second came past it, the first took the second's records for changes made here, and rejected those revisions with `ts-adopt-conflict` under `--current-only`, and with the history each new revision of a page or an entity whose newest the second had written. Nothing was lost or written twice, but the job told of conflicts that were none. An adoption's start record is committed before its first revision, so whoever holds the locks and sees a record sees its job too. That costs each unit a look at the tenant's adoption jobs, which have an index (A21), and at their start records. To let only one adoption of a tenant run at a time would have served as well, but a run that died has a job with no end, and would stop the next. One case is now refused that was told as conflicts: an adoption with the history that meets what a `--current-only` one wrote while it ran stops there, as it does where that one had run before it (§7). Chapter text: 05 §7.4.
+
+### A23. A reservation is given up under the lock an adoption counts it under
+
+- **Date:** 2027-01-01
+- **Source:** Direct: Claude, while fixing the findings of the 2027-01-01 review, 2027-01-01; unconfirmed
+- **Change:** extends §4 (A21)
+- **Summary:** A create under a reserved ID takes the lock of `local` first, and then gives its reservation up, by the time it is then. A21 has an adoption count the reservations that have not lapsed, under that lock, and has a create under a reserved ID skip the comparison with the floors, since the adoption saw it. One that lapsed while its create waited for the lock fell between the two: the adoption did not count it, and the create used the ID, which the dump may have. Now the create is refused with `ts-id-not-reserved`, as for any reservation that has lapsed, and the client reserves another. The cost is that the create holds the lock from a little earlier. To have the adoption count lapsed reservations was considered: one that nobody uses would then refuse an adoption until the next reservation in the tenant deletes it. Chapter text: 05 §7.4; 07 §5.4.
+
+Replaced text: none.

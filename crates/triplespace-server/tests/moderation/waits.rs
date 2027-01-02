@@ -5,7 +5,8 @@
 //! holds, sends the second, and lets both go once both wait.
 
 use super::erasure::{
-    a_thread, drain, erase, mirror_dump, mirror_sync, rebuilds_alike, record_of, second_tenant,
+    a_thread, drain, erase, mirror_dump, mirror_sync, partition_named, rebuilds_alike, record_of,
+    second_tenant,
 };
 use super::moves::{moderated, save, text_of_revision};
 use super::*;
@@ -457,5 +458,67 @@ async fn an_erasure_waits_for_the_composition_of_the_edit_before_it() {
         assert_eq!(failed, 0, "{case}: the edit is composed");
         drain(&database).await;
         rebuilds_alike(&database).await;
+    }
+}
+
+/// 05 §7.4; 0035 §4 (A21, A23): a create under a reserved ID gives its reservation up once it
+/// holds the lock of `local`, which an adoption that starts holds as it counts the
+/// reservations that have not lapsed. So one that lapses while its create waits for that lock
+/// is none, as it was for the adoption, and the create is refused; one that has not is used.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reservation_that_lapses_while_its_create_waits_is_none() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token, _) = moderated("lapses").await;
+    let db = direct(&database).await;
+    let local = partition_named(&db, "local").await;
+    for lapses in [true, false] {
+        let body = json!({"type": "item", "token": token});
+        let r = alice.rest("POST", "/entities/reserve", Some(body)).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let id = r.body["ids"][0].as_str().expect("an ID").to_owned();
+        let mut holder = direct(&database).await;
+        let held = holder.transaction().await.unwrap();
+        scatter_log_postgres::log::lock_partition(&held, local)
+            .await
+            .unwrap();
+        // It has not lapsed when the create asks whether it is there.
+        if lapses {
+            db.execute(
+                "UPDATE ops.entity_reservation
+                    SET expires = clock_timestamp() + interval '3 seconds' WHERE entity_id = $1",
+                &[&id],
+            )
+            .await
+            .unwrap();
+        }
+        let (mut c, form) = (
+            again(&alice),
+            format!(
+                "action=wbeditentity&new=item&id={id}&data={}&token={}",
+                enc(r#"{"labels":{"en":{"language":"en","value":"Kept"}}}"#),
+                enc(&token)
+            ),
+        );
+        let create = tokio::spawn(async move { c.api_post(&form).await });
+        waiting(&direct(&database).await, 1).await;
+        if lapses {
+            db.query_one(
+                "SELECT pg_sleep(greatest(0, extract(epoch FROM expires - clock_timestamp())) + 0.1)
+                 FROM ops.entity_reservation WHERE entity_id = $1",
+                &[&id],
+            )
+            .await
+            .unwrap();
+        }
+        held.commit().await.unwrap();
+        let made = create.await.unwrap();
+        if lapses {
+            assert_eq!(made["error"]["code"], "ts-id-not-reserved", "{made}");
+        } else {
+            assert_eq!(made["entity"]["id"], id.as_str(), "{made}");
+        }
     }
 }

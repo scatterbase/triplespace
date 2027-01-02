@@ -2412,7 +2412,8 @@ pub async fn title_scope<C: Partitions>(
 /// [`title_scope`] for a page by ID; for a thread, its home talk page's scope as well,
 /// and that talk page's subject's, since a scope encloses the threads its pages are
 /// home to. An entity's page ID, by which the talk page names it, has the entity's scope
-/// ([`entity_scope`]).
+/// ([`entity_scope`]). A page that is gone is in the scope it stood in, as far as the log
+/// says it (`gone::scope_of`), so that who could change its ACL still can (09 §6.6).
 pub async fn page_scope<C: Partitions>(
     client: &C,
     tenant: &str,
@@ -2428,7 +2429,16 @@ pub async fn page_scope<C: Partitions>(
         )
         .await
         .map_err(|e| sql(&e))?;
-    let Some(row) = row else {
+    // What a thread is under: its home, and the subjects of that.
+    let (mut out, home, mut subjects) = if let Some(row) = row {
+        let (ns, title): (i32, String) = (row.get(0), row.get(1));
+        let home: Option<i64> = row.get(2);
+        (
+            title_scope(client, tenant, ns, &title, Some(page_id)).await?,
+            home.and_then(|h| u64::try_from(h).ok()),
+            BTreeSet::new(),
+        )
+    } else {
         let entity = client
             .query_opt(
                 "SELECT id FROM view.entity WHERE tenant IN ($1, '') AND page_id = $2
@@ -2440,19 +2450,17 @@ pub async fn page_scope<C: Partitions>(
         if let Some(entity) = entity {
             return entity_scope(client, tenant, entity.get(0)).await;
         }
-        return Ok(sets_of(client, tenant, &[page_id])
-            .await?
-            .into_iter()
-            .map(AclTarget::Set)
-            .collect());
+        let stood = gone::scope_of(client, tenant, page_id).await?;
+        let mut members = vec![page_id];
+        members.extend(&stood.pages);
+        let sets = sets_of(client, tenant, &members).await?;
+        let nss = stood.namespaces.iter().copied().map(i64::from);
+        let mut out: Vec<AclTarget> = nss.map(AclTarget::Namespace).collect();
+        out.extend(sets.into_iter().map(AclTarget::Set));
+        // The home may have gone with the thread, and with it what says its subject.
+        (out, stood.home, stood.subjects)
     };
-    let (ns, title): (i32, String) = (row.get(0), row.get(1));
-    let mut out = title_scope(client, tenant, ns, &title, Some(page_id)).await?;
-    if let Some(home) = row
-        .get::<_, Option<i64>>(2)
-        .and_then(|h| u64::try_from(h).ok())
-        .filter(|h| *h != page_id)
-    {
+    if let Some(home) = home.filter(|h| *h != page_id) {
         let subject = client
             .query_opt(
                 "SELECT target_id FROM view.talk_page
@@ -2466,7 +2474,8 @@ pub async fn page_scope<C: Partitions>(
             .await
             .map_err(|e| sql(&e))?
             .and_then(|r| r.get::<_, String>(0).parse::<u64>().ok());
-        for p in std::iter::once(home).chain(subject) {
+        subjects.extend(subject);
+        for p in std::iter::once(home).chain(subjects) {
             for t in Box::pin(page_scope(client, tenant, p)).await? {
                 if !out.contains(&t) {
                     out.push(t);
