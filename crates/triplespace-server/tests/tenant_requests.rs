@@ -392,6 +392,7 @@ async fn tenants_by_request() {
         triplespace_cli::status::rebuild(triplespace_cli::status::Rebuild {
             database: database.clone(),
             accept_lost: false,
+            wait_for_reads: 0,
         })
         .await
     };

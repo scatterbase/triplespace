@@ -453,7 +453,7 @@ now lacks.
 
 If a rebuild stops with an error, the wiki goes on answering 503 until one has come to its end,
 and the timer makes no update meanwhile. While `main` has a newer commit, the journal says
-`rebuilding since …: the views are not whole` at every look. No commit is marked as failed for
+`rebuilding since …: the views are not whole, or about to be emptied` at every look. No commit is marked as failed for
 it, so updates go on by themselves once the views are whole.
 
 Fix what the error named and run `rebuild` again, as above. If the error is a fault of

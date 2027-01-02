@@ -235,6 +235,7 @@ async fn an_imported_author_is_not_the_account_of_the_same_name() {
     triplespace_cli::status::rebuild(triplespace_cli::status::Rebuild {
         database: database.clone(),
         accept_lost: false,
+        wait_for_reads: 0,
     })
     .await
     .expect("rebuild");

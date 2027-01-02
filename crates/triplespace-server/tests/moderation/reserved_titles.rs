@@ -250,6 +250,7 @@ async fn a_rebuild_that_a_reservation_stopped_is_finished_by_another() {
         rebuild(Rebuild {
             database: database.clone(),
             accept_lost: false,
+            wait_for_reads: 0,
         })
     };
 

@@ -106,10 +106,11 @@ pub trait Backend: Send + Sync {
 
     /// Opens the unit of work a rebuild empties the views in, before it replays the log in
     /// others ([`crate::Pipeline::rebuild_grouped`]). A backend whose views are read
-    /// meanwhile notes here that they are not whole, so that the note is there as soon as
-    /// they are emptied and not if they are not; its caller takes the note away once the
-    /// rebuild has ended, which this backend's own units of work do not wait for. The
-    /// default opens a unit of work like any other.
+    /// meanwhile notes here that they are not to be read, and waits for what reads them, so
+    /// that the note is there before they are emptied; a [`Self::rollback`] of this unit of
+    /// work takes it away, since they were not, and its caller does once the rebuild has
+    /// ended, which this backend's own units of work do not wait for. The default opens a
+    /// unit of work like any other.
     fn begin_rebuild(&self) -> impl Future<Output = Result<Self::Cx, ProjectionError>> + Send {
         self.begin()
     }

@@ -2856,16 +2856,19 @@ async fn a_partition_rebuild_keeps_the_other_partitions_acls() {
         store.rollback(cx).await.unwrap();
         (log, config)
     };
+    let store = app
+        .accounts_store()
+        .clone()
+        .waits_for_reads(std::time::Duration::ZERO);
     for partition in [log, config] {
         let log_store = scatter_log_postgres::PgLog::new(connect().await);
         app.pipeline()
-            .rebuild(app.accounts_store(), &log_store, &[partition], 500)
+            .rebuild(&store, &log_store, &[partition], 500)
             .await
             .unwrap();
         // The views are whole again, for what this looks at: the other partitions' are
         // still empty, and are not asked about (0013 A133, A134).
-        let backend = app.accounts_store().backend();
-        assert_eq!(backend.rebuilt(&[]).await.unwrap(), []);
+        assert_eq!(store.backend().rebuilt(&[]).await.unwrap(), []);
         assert_eq!(targets().await, before, "after rebuilding {partition:#x}");
     }
 }

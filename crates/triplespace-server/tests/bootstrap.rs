@@ -302,6 +302,7 @@ async fn a_bootstrap_load_writes_what_a_sync_writes_over_postgres() {
     status::rebuild(status::Rebuild {
         database: bootstrapped.clone(),
         accept_lost: false,
+        wait_for_reads: 0,
     })
     .await
     .expect("rebuild");
@@ -455,6 +456,7 @@ async fn several_blocks_at_once_write_what_one_at_a_time_writes() {
     status::rebuild(status::Rebuild {
         database: four.clone(),
         accept_lost: false,
+        wait_for_reads: 0,
     })
     .await
     .expect("rebuild");
@@ -813,6 +815,7 @@ async fn a_takedown_during_a_load_is_answered_and_holds() {
         status::rebuild(status::Rebuild {
             database: database.clone(),
             accept_lost: false,
+            wait_for_reads: 0,
         })
         .await
         .expect("rebuild");

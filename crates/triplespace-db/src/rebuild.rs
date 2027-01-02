@@ -1,12 +1,17 @@
-//! `ops.rebuild`, the mark of a rebuild that has emptied the views and not finished, and the
-//! lock that puts every unit of work before a rebuild or after it (03 §6.1; 0013 A133, A134).
+//! `ops.rebuild`, the mark of a rebuild that has begun and not finished, and the lock that
+//! puts every unit of work before a rebuild or after it (03 §6.1; 0013 A133, A134, A144).
 //!
 //! A rebuild empties every view in one transaction and replays the log in many. Until the
 //! last of them commits, and for as long as a rebuild that stopped is not run again, the
 //! views can hold a page and not yet the record that hides it, so nothing may be served
-//! from them and nothing may be worked out from them. The mark says so. It is set in the
-//! transaction that empties the views, so no reader sees them emptied without it, and taken
-//! away once they are whole and the caches of what they held are gone.
+//! from them and nothing may be worked out from them. The mark says so. It is set and
+//! committed before the views are emptied, so no reader sees them emptied without it, and
+//! taken away once they are whole and the caches of what they held are gone.
+//!
+//! **What was being read.** A request reads the mark once, as it finds its tenant, and the
+//! views in many statements after it. So between the mark and the emptying the rebuild waits
+//! ([`READS`]): what was being answered goes on from whole views, and nothing new
+//! is begun on them.
 //!
 //! **What reads it.** The lookup of a request's tenant, in the statement that reads the
 //! tenants (`triplespace_projections::tenants::served`), so an instance under the mark has
@@ -17,7 +22,7 @@
 //! **The lock.** The mark keeps out what begins after the views are emptied. What had begun
 //! before would commit beside the replay: a record the replay had read past, or an erasure
 //! of one it had read. So every unit of work shares [`LOCK`] until it ends, taken before it
-//! reads the mark, and a rebuild takes the lock alone before it empties anything
+//! reads the mark, and a rebuild takes the lock alone before it sets the mark
 //! ([`alone`]): it waits for what is open. A unit of work never waits for the lock, since it
 //! may be opened inside another that the rebuild waits for: one that is not given it, while
 //! a rebuild waits or empties, is refused as under the mark.
@@ -50,10 +55,11 @@ const BEGIN: &str = "BEGIN; SELECT pg_try_advisory_xact_lock_shared(824310294939
 const BEGIN_OURS: &str = "BEGIN; SELECT run, restore FROM ops.rebuild FOR SHARE";
 
 /// What refuses to work while the mark stands says why, and what to run.
-pub const STANDING: &str = "the views are not whole: a rebuild emptied them and has not made \
-                            them all again, so nothing reads them or writes to them until it \
-                            has; if none is running, one stopped before its end: run \
-                            `triplespace rebuild`, which starts over from the log";
+pub const STANDING: &str = "the views are not whole, or about to be emptied: a rebuild has \
+                            begun and has not made them all again, so nothing reads them or \
+                            writes to them until it has; if none is running, one stopped \
+                            before its end: run `triplespace rebuild`, which starts over from \
+                            the log";
 
 /// What it says where the mark is a restore's.
 pub const RESTORING: &str = "the instance is not whole: a restore has not come to its end, so \
@@ -62,14 +68,14 @@ pub const RESTORING: &str = "the instance is not whole: a restore has not come t
                              instance, which no rebuild completes: run `triplespace restore` \
                              again, into an empty database";
 
-/// What a unit of work is told that is not given the [`LOCK`]: no rebuild has emptied the
-/// views yet, and one is about to.
+/// What a unit of work is told that is not given the [`LOCK`]: there is no mark yet, and a
+/// rebuild is about to set it.
 pub const BEGINNING: &str = "a `triplespace rebuild` is about to empty the views: it waits for \
                              what was open before it, and nothing else opens until it has ended";
 
-/// What a rebuild says that finds the views emptied by another since.
-pub const SUPERSEDED: &str = "another `triplespace rebuild` has begun since this one emptied the \
-                              views, and makes them now; this one stops";
+/// What a rebuild says that finds the mark to be another's since.
+pub const SUPERSEDED: &str = "another `triplespace rebuild` has begun since this one did, and \
+                              makes the views now; this one stops";
 
 /// Whether an error is, or passes on, the refusal of a unit of work or of a connection
 /// because of a rebuild or a restore: it will be given once that has ended, and was refused
@@ -229,6 +235,12 @@ pub struct Patience {
     pub whole: Duration,
 }
 
+/// How many seconds a rebuild leaves the views whole under its mark, where nobody says
+/// otherwise, for the requests that were being answered from them to end (0013 A144).
+/// Nothing says when the last of them has; this is some thirty times the slowest answer
+/// measured beside a rebuild.
+pub const READS: u64 = 10;
+
 impl Default for Patience {
     /// A unit of work is a request's, or a block of a load's: seconds at most. Until the
     /// wait is given up, nothing is written, so it is minutes and not hours.
@@ -358,28 +370,53 @@ pub(crate) fn clauses(rows: &[Row]) -> String {
     rows.iter().map(clause).collect::<Vec<_>>().join("; ")
 }
 
-/// Sets the mark, in the transaction that empties the views, in place of one an earlier
-/// rebuild left. A restore's mark is taken over only by that restore's own rebuild, which
-/// passes its name as `ours`, and stays a restore's. Returns this rebuild's name, and `None`
-/// where a restore's mark stands in the way.
+/// The mark as a rebuild has just set it ([`set`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Set {
+    /// This rebuild's name.
+    pub run: String,
+    /// Whether no mark stood before it. The views were then whole, and until this rebuild
+    /// empties them the mark can be taken away again; under an earlier rebuild's they may be
+    /// as that one left them.
+    pub first: bool,
+}
+
+/// Sets the mark, before the views are emptied, in place of one an earlier rebuild left.
+/// `None` where a restore's stands in the way, which only that restore takes away.
 ///
 /// # Errors
 ///
 /// The database's.
-pub async fn set<C: GenericClient>(
-    client: &C,
-    ours: Option<&str>,
-) -> Result<Option<String>, tokio_postgres::Error> {
+pub async fn set<C: GenericClient>(client: &C) -> Result<Option<Set>, tokio_postgres::Error> {
     Ok(client
         .query_opt(
+            // What is asked beside the insert is answered as things were before it.
             "INSERT INTO ops.rebuild DEFAULT VALUES
              ON CONFLICT (one) DO UPDATE SET run = EXCLUDED.run, started = EXCLUDED.started
-               WHERE NOT ops.rebuild.restore OR ops.rebuild.run::text = $1
-             RETURNING run::text",
-            &[&ours],
+               WHERE NOT ops.rebuild.restore
+             RETURNING run::text, NOT EXISTS (SELECT 1 FROM ops.rebuild)",
+            &[],
         )
         .await?
-        .map(|r| r.get(0)))
+        .map(|r| Set {
+            run: r.get(0),
+            first: r.get(1),
+        }))
+}
+
+/// Whether the mark is that of the rebuild `run`.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn stands<C: GenericClient>(
+    client: &C,
+    run: &str,
+) -> Result<bool, tokio_postgres::Error> {
+    client
+        .query_opt("SELECT 1 FROM ops.rebuild WHERE run::text = $1", &[&run])
+        .await
+        .map(|r| r.is_some())
 }
 
 /// Sets a restore's mark, on a database that has none. Returns the restore's name.
@@ -399,8 +436,8 @@ pub async fn set_for_restore<C: GenericClient>(
         .get(0))
 }
 
-/// Takes the mark of the rebuild `run` away: the views are whole. `false` where it is no
-/// longer that rebuild's.
+/// Takes the mark of the rebuild `run` away: the views are whole, made again or not emptied.
+/// `false` where it is no longer that rebuild's.
 ///
 /// # Errors
 ///

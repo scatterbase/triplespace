@@ -843,6 +843,7 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
         crate::status::BATCH,
         Some(&mark),
         lossy,
+        std::time::Duration::ZERO,
     )
     .await
     .context(

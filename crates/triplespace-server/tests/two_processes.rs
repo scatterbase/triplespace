@@ -507,6 +507,7 @@ async fn a_server_waits_for_the_rebuild_that_has_not_finished() {
         status::rebuild(status::Rebuild {
             database: database.clone(),
             accept_lost: false,
+            wait_for_reads: 0,
         })
         .await
     };
@@ -546,11 +547,15 @@ async fn a_server_waits_for_the_rebuild_that_has_not_finished() {
     assert!(!page.starts_with("http/1.1 503"), "{page}");
 
     // The mark of another, set while the server runs.
-    let (backend, end) = (store.backend(), Instant::now() + Duration::from_secs(30));
-    let cx = scatter_projection::Backend::begin_rebuild(backend)
+    let end = Instant::now() + Duration::from_secs(30);
+    let backend = store
+        .backend()
+        .clone()
+        .waits_for_reads(std::time::Duration::ZERO);
+    let cx = scatter_projection::Backend::begin_rebuild(&backend)
         .await
         .unwrap();
-    scatter_projection::Backend::commit(backend, cx)
+    scatter_projection::Backend::commit(&backend, cx)
         .await
         .unwrap();
     while server.said(waits) < 2 {

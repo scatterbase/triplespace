@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
@@ -45,6 +46,12 @@ pub struct Rebuild {
     /// is without them.
     #[arg(long)]
     pub accept_lost: bool,
+    /// How many seconds the rebuild waits before it empties the views, with the site already
+    /// answering 503, so that the requests being answered by then end on whole views. One
+    /// that takes longer can show what is hidden, or lack what is there, and a cache in
+    /// front of the site may keep that answer. 0 where no server runs on the database.
+    #[arg(long, value_name = "SECONDS", default_value_t = triplespace_db::rebuild::READS)]
+    pub wait_for_reads: u64,
 }
 
 /// `status`.
@@ -364,9 +371,11 @@ pub async fn rebuild(args: Rebuild) -> Result<()> {
         "The views may still show what they held, and a rebuild would drop it. An earlier \
              backup may hold them; to rebuild without them, pass --accept-lost",
     )?;
+    let reads = Duration::from_secs(args.wait_for_reads);
     let replayed = async {
         let mut replayed =
-            Replayed::from_the_log(&args.database, &farm, BATCH, None, !lost.is_empty()).await?;
+            Replayed::from_the_log(&args.database, &farm, BATCH, None, !lost.is_empty(), reads)
+                .await?;
         replayed.end().await?;
         anyhow::Ok(replayed)
     };
@@ -457,7 +466,7 @@ fn stopped(left: Option<&Left>) -> String {
             .to_string();
     };
     let Some(mark) = &left.mark else {
-        // Emptied and marked in one transaction, which did not commit.
+        // Taken away again, since the transaction that empties them did not commit.
         return "the rebuild did not finish; the log is untouched, and the views are as they were \
                 before it, since it stopped before it emptied them, so the instance is served as \
                 it was. Fix the cause this error names, and run `triplespace rebuild` again"
@@ -503,8 +512,9 @@ fn stopped(left: Option<&Left>) -> String {
 }
 
 /// Rebuilds every projection of the database at `database` from its log, in the replay
-/// order of 03 §6.1, under `farm`, as `triplespace rebuild` does. Returns, per partition, the
-/// records replayed and the rows written.
+/// order of 03 §6.1, under `farm`, as `triplespace rebuild` does, but without its wait for
+/// what is being read: nothing may be served from the database as it begins. Returns, per
+/// partition, the records replayed and the rows written.
 ///
 /// # Errors
 ///
@@ -530,7 +540,8 @@ pub async fn rebuild_in(
     farm: &triplespace_projections::Farm,
     batch: usize,
 ) -> Result<Vec<(u64, u64, u64)>> {
-    let mut replayed = Replayed::from_the_log(database, farm, batch, None, false).await?;
+    let mut replayed =
+        Replayed::from_the_log(database, farm, batch, None, false, Duration::ZERO).await?;
     replayed.end().await?;
     Ok(replayed.progress)
 }
@@ -555,16 +566,19 @@ impl Replayed {
     /// Empties the views of the database at `database`, once what was open before has ended,
     /// and replays its log. `restore` names the mark of the restore whose rebuild this is.
     /// `lossy` says that the log is known to have lost records, and that what cannot be
-    /// applied without them is passed over (03 §6.1; 0006 A83).
+    /// applied without them is passed over (03 §6.1; 0006 A83). `reads` is how long it
+    /// waits for what is being read ([`triplespace_db::rebuild::READS`]).
     pub(crate) async fn from_the_log(
         database: &str,
         farm: &triplespace_projections::Farm,
         batch: usize,
         restore: Option<&str>,
         lossy: bool,
+        reads: Duration,
     ) -> Result<Self> {
         let client = connect_to_log(database).await?;
         let (store, mut pipeline) = store(database, farm)?;
+        let store = store.waits_for_reads(reads);
         if lossy {
             pipeline = pipeline.passing_over();
         }

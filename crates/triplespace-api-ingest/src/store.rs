@@ -191,6 +191,14 @@ impl PgIngest {
         &self.backend
     }
 
+    /// The same store, whose rebuild waits this long for what is being read
+    /// ([`PgBackend::waits_for_reads`]).
+    #[must_use]
+    pub fn waits_for_reads(mut self, reads: std::time::Duration) -> Self {
+        self.backend = self.backend.waits_for_reads(reads);
+        self
+    }
+
     /// Creates the instance's sequences and a tenant's, if missing (0013 §6).
     pub async fn create_sequences(
         client: &tokio_postgres::Client,

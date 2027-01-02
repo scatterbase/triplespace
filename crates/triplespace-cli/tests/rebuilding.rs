@@ -323,7 +323,7 @@ async fn a_command_writes_before_a_rebuild_or_after_it() {
         .await
         .unwrap();
     assert!(db.query_one(keys, &[]).await.unwrap().get::<_, i64>(0) > before);
-    let o = command(&["rebuild"], &database, &key_file)
+    let o = command(&["rebuild", "--wait-for-reads", "0"], &database, &key_file)
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
