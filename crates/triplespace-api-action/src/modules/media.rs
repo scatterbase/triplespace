@@ -12,14 +12,14 @@
 //! `Range` and `If-None-Match`, and is streamed from the store. What anyone may read is
 //! `public`; what the caller's own identity opened is `private`. Its `Cache-Tag` names the
 //! bytes and the file (`blob:`, `file:`), and the version's record, the file's page and
-//! the tenant (`record:`, `page:`, `tenant:`; 0039 A24), the tags that hiding or erasing a
-//! version, deleting its page and making the wiki private already queue, so none of them leaves a public copy
-//! at the proxy for the 30 days of its `s-maxage`.
+//! the tenant (`record:`, `page:`, `tenant:`; 0039 A24). Hiding or erasing a version queues
+//! the first four (0039 A28), deleting or restricting its page queues the page's, and
+//! making the wiki private the tenant's, so none of them leaves a public copy at the proxy
+//! for the 30 days of its `s-maxage`.
 //!
 //! Not built yet: thumbnails, proxied repositories, signed URLs for a media base on
 //! another origin than the wiki's (a request there carries no session, so it is served
-//! only what anyone may read), a type set's font files as assets, and a purge of the
-//! `blob:` and `file:` tags themselves, which nothing queues yet.
+//! only what anyone may read), and a type set's font files as assets.
 
 use std::collections::BTreeMap;
 
