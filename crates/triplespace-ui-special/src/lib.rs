@@ -17,6 +17,8 @@
 //! - [`compare`]: `Special:ComparePages`, any two pages or revisions.
 //! - [`set_terms`]: `Special:SetLabel`, `Special:SetDescription`, `Special:SetAliases` and
 //!   `Special:SetLabelDescriptionAliases`, Wikibase's term forms.
+//! - [`merge`]: `Special:MergeItems` and `Special:RedirectEntity`, two items made one and
+//!   an ID made to stand for another.
 //! - `Special:NewPages` is a fourth feed in [`changes`].
 //! - [`allpages`]: `Special:AllPages` and `Special:PrefixIndex`.
 //! - [`whatlinkshere`]: `Special:WhatLinksHere`, the Links here tab.
@@ -39,6 +41,7 @@ pub mod compare;
 pub mod create_entities;
 pub mod index;
 pub mod info;
+pub mod merge;
 pub mod movepage;
 pub mod new_entity;
 pub mod nuke;
@@ -83,6 +86,9 @@ pub async fn serve(
     }
     if let Some(which) = set_terms::Which::of(&name) {
         return Some(set_terms::serve(site, headers, peer, which, title, params).await);
+    }
+    if let Some(which) = merge::Which::of(&name) {
+        return Some(merge::serve(site, headers, peer, which, params).await);
     }
     match name.as_str() {
         "BlankPage" => Some(blank::serve(site, headers, peer, params).await),
@@ -150,6 +156,9 @@ pub async fn post(
     }
     if let Some(which) = set_terms::Which::of(&name) {
         return Some(set_terms::post(site, headers, peer, which, query, params).await);
+    }
+    if let Some(which) = merge::Which::of(&name) {
+        return Some(merge::post(site, headers, peer, which, query, params).await);
     }
     match name.as_str() {
         "MovePage" => Some(movepage::post(site, headers, peer, title, params).await),

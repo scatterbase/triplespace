@@ -266,7 +266,7 @@ Each template-mapping run ([13](13-mirrored-pages.md)) reports, per mapping: cal
 
 ### 3.1 Wikibase compatibility forms
 
-*Sources: [0047](../decisions/0047-special-pages.md) §5, A54.*
+*Sources: [0047](../decisions/0047-special-pages.md) §5, A54, A55.*
 
 The forms are `NewItem`, `NewProperty`, `SetLabel`, `SetDescription`, `SetAliases`, `SetLabelDescriptionAliases`, `SetSiteLink`, `MergeItems` and `RedirectEntity`. Each is served at its Wikibase address, with Wikibase's subpage and query forms (`Special:SetLabel/Q42/en`, `Special:SetSiteLink/Q42/enwiki`, `?id=…&language=…`), because tools and gadgets link to them.
 
@@ -279,20 +279,22 @@ The forms are `NewItem`, `NewProperty`, `SetLabel`, `SetDescription`, `SetAliase
   - They take Wikibase's `label`, `description`, `aliases` and `lang`.
   - They also take a Triplespace parameter, `statement={property}:{value}`, repeatable, which prefills statements. [0029](../decisions/0029-resolver-namespaces.md) §3's "Create an item with this DOI" opens `NewItem` with the resolver's property and key filled in.
   - `NewProperty` needs `property-create` and a `datatype`, one of those the API registers (`siteinfo`'s `wikibase-propertytypes`). It offers exactly those, and `Special:ListDatatypes` lists the same ones in the same order (0047 A26).
-- **`MergeItems`** (`fromid`, `toid`, `ignoreconflicts`):
+- **`MergeItems`** (`fromid`, `toid`, `ignoreconflicts`, `summary`):
   - **Two local entities:** Wikibase's merge. Content moves to the target, the source is emptied and becomes a redirect, and both get ordinary revisions ([0011](../decisions/0011-logs.md) Context).
   - **Two foreign entities in one namespace:** a local `redirect` ([0004](../decisions/0004-identity-clusters-and-equivalence.md) §2). What the tenant has added to the source moves to the target with it ([18](18-api.md) §2.5); upstream's content is not moved.
-  - **Across namespaces:** refused with `ts-cross-namespace-merge`, which links to `Special:LinkEntities` with both IDs filled in (§3.2).
+  - **Across namespaces:** refused with `ts-cross-namespace-merge`, since an item is never redirected to another namespace's. The form asks `wbmergeitems` for that refusal (`ts-nolink`, [18](18-api.md) §2.5), which without it links the two. The page that says so has a button, **Link as the same item**, that writes the `same-as`, for a holder of `ts-link`.
+  - **A conflict** is named as the API names it, and only then does the form show a checkbox to go past that kind of conflict, which is `ignoreconflicts`. `ignoreconflicts` in the address ticks it from the start.
   - Needs `item-merge`.
-- **`RedirectEntity`** writes a `redirect` (0004 §9), including the cross-namespace property redirect amended there on 2026-09-27. Needs `item-redirect`.
+- **`RedirectEntity`** (`fromid`, `toid`, `summary`) writes a `redirect` (0004 §9), including the cross-namespace property redirect amended there on 2026-09-27. Needs `item-redirect`, or `ts-linkproperty` for a property.
+- **Neither acts on an address:** the parameters fill the form, and only the form, sent with its token, writes. It comes back saying what was done, with links to both entities. That includes a merge that left something on the source, which is then no redirect, and a link that is held ([04](04-entities-and-identifiers.md) §4.11).
 
 ### 3.2 Identity and correction pages
 
-*Sources: [0047](../decisions/0047-special-pages.md) §6, A52, A53; [0026](../decisions/0026-sitelinks.md) §3, §4.*
+*Sources: [0047](../decisions/0047-special-pages.md) §6, A52, A53, A55; [0026](../decisions/0026-sitelinks.md) §3, §4.*
 
 Three pages give addresses to things 0002 and 0004 already describe, a fourth lists the sitelinks a local one hides, and a fifth lists proposals:
 
-- **`Special:LinkEntities`** is the form for `same-as`, `different-from` and `equivalent-property` ([0004](../decisions/0004-identity-clusters-and-equivalence.md) §9). It needs `ts-link`, and `ts-linkproperty` for `equivalent-property`, and counts in the `link` rate class ([0024](../decisions/0024-subsidiary-accounts.md) §5). It is prefilled from a refused merge and from a conflict row.
+- **`Special:LinkEntities`** is the form for `same-as`, `different-from` and `equivalent-property` ([0004](../decisions/0004-identity-clusters-and-equivalence.md) §9). It needs `ts-link`, and `ts-linkproperty` for `equivalent-property`, and counts in the `link` rate class ([0024](../decisions/0024-subsidiary-accounts.md) §5). It is prefilled from a conflict row.
 - **`Special:IdentityConflicts`** is 0004 §10's review list. It shows held links (`view.link` with `status = 'held'`) and the duplicate-key conflicts of [0009](../decisions/0009-keyed-entity-types-and-domain.md) §9.
   - Each row offers 0004 §10's resolutions as actions: a local `same-as`, `different-from`, a merging `redirect`, or deprecating the source statement.
   - By §2.2's rule it lists conflicts that involve the tenant's own records or entities it has local assertions on. `graphs=all` lists every held link in the tenant's view. That is live, because the table already holds them.

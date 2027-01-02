@@ -1,0 +1,10 @@
+{#- Special:MergeItems and Special:RedirectEntity (0047 §5; 21 §3.1): what was just done,
+    with the two entities; what was refused; the button that links two items a merge cannot
+    join; then the form. -#}
+{%- import "codex.html" as codex -%}
+{%- import "forms.html" as forms -%}
+<div class="ts-merge">{% for n in notices %}{{ codex.message(n) }}{% endfor -%}
+{%- if entities %}<p class="ts-merge__entities">{% for e in entities %}{% if not loop.first %} · {% endif %}<a href="{{ e.href }}">{{ e.label }}</a>{% endfor %}</p>{% endif -%}
+{%- if link %}<form class="ts-merge__link" method="post" action="{{ action }}"><input type="hidden" name="token" value="{{ token }}">{% for h in link.hidden %}<input type="hidden" name="{{ h[0] }}" value="{{ h[1] }}">{% endfor %}<div class="ts-form__actions">{{ codex.button(link.submit) }}</div></form>{% endif -%}
+<p>{{ intro }}</p>
+<form class="ts-form" method="post" action="{{ action }}"><input type="hidden" name="token" value="{{ token }}">{% for f in fields %}{{ forms.field(f) }}{% endfor %}{% for o in options %}{{ forms.check(o) }}{% endfor %}<div class="ts-form__actions">{{ codex.button(submit) }}</div></form></div>

@@ -3766,6 +3766,9 @@ def merges(x):
         shapes = [
             ("merges a confidential item into an open one", lambda e, w=who: merge(w, e, one), hidden),
             ("merges an open item into a confidential one", lambda e, w=who: merge(w, one, e), hidden),
+            # What the form of Special:MergeItems sends, which is refused by the two IDs' namespaces.
+            ("asks to merge a confidential item across namespaces", lambda e, w=who: w.post(
+                action="wbmergeitems", fromid=e, toid="WDQ42", **{"ts-nolink": "1"}, token=w.token()), hidden),
             ("redirects a confidential item", lambda e, w=who: redirect(w, e, one), hidden),
             ("redirects a confidential item that says nothing", lambda e, w=who: redirect(w, e, one), bare_hidden),
             ("redirects an item to a confidential one", lambda e, w=who: redirect(w, bare, e), hidden),

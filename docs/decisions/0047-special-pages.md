@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2027-01-02 (A54)
+- **Updated:** 2027-01-02 (A55)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -600,3 +600,10 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building `wbmergeitems` and `wbcreateredirect` (James: "Start on wbcreateredirect and wbmergeitems next"), 2027-01-02; unconfirmed
 - **Change:** amends §5
 - **Summary:** `Special:MergeItems` on two items of one mirror does what `wbmergeitems` does: what the tenant has added to the source moves with the redirect, where the section had a redirect and nothing more (0084 A4). The form is not built yet, and its refusal across namespaces stands as written, where the API writes the link. Chapter text: 21 §3.1. Replaced text: 21 §3.1.
+
+### A55. The merge form links two items of two namespaces itself
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building `Special:MergeItems` and `Special:RedirectEntity` (James: "Start on Special:MergeItems and Special:RedirectEntity next"), 2027-01-02; unconfirmed
+- **Change:** amends §5, §6
+- **Summary:** A merge across namespaces is still refused on `Special:MergeItems`, and the page that refuses it has a button that links the two items as the same one. The section sent the person to `Special:LinkEntities`, which is not built, and would have them give the same two IDs again to do what `wbmergeitems` already does for a tool (0084 A4). The link is asked for with a button of its own because it is not what the person came to do: nothing moves and both pages stay. The refusal comes from the API, under the section's own code, so the site does not work out namespaces (0084 A5). Four more calls: a checkbox for a conflict shows once that conflict has come up; `RedirectEntity` opens to a holder of `ts-linkproperty` too, since that is the right a property's redirect needs (0004 A32); an address fills either form and never acts; and both say afterwards what was done and link the two entities, as Wikibase's do. Chapter text: 21 §3.1, §3.2. Replaced text: 21 §3.1, §3.2.

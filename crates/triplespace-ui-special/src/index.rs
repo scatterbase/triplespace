@@ -273,6 +273,18 @@ pub const PAGES: &[(&str, &str, &str, Option<Feature>)] = &[
         Some(Feature::Create),
     ),
     (
+        "Special:MergeItems",
+        "ts-mergeitems-title",
+        "ts-specialpages-mergeitems",
+        Some(Feature::Merge),
+    ),
+    (
+        "Special:RedirectEntity",
+        "ts-redirectentity-title",
+        "ts-specialpages-redirectentity",
+        Some(Feature::Merge),
+    ),
+    (
         "Special:RecentChanges",
         "ts-recentchanges-title",
         "ts-specialpages-recentchanges",

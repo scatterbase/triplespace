@@ -20,6 +20,9 @@ pub enum Feature {
     Edit,
     /// Creating entities: **New item**, **New property**.
     Create,
+    /// `Special:MergeItems` and `Special:RedirectEntity` (`wbmergeitems`,
+    /// `wbcreateredirect`; 21 §3.1).
+    Merge,
     /// Entity and page histories.
     History,
     /// `Special:RecentChanges` and `Special:Contributions`.
@@ -78,6 +81,7 @@ impl Feature {
             Self::Login => "clientlogin",
             Self::Register => "createaccount",
             Self::Edit | Self::Create => "wbeditentity",
+            Self::Merge => "merge",
             Self::History => "history",
             Self::RecentChanges => "recentchanges",
             Self::Jobs => "jobs",
@@ -111,6 +115,7 @@ pub const BUILT: &[Feature] = &[
     Feature::Register,
     Feature::Edit,
     Feature::Create,
+    Feature::Merge,
     Feature::History,
     Feature::RecentChanges,
     Feature::Pages,

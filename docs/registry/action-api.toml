@@ -637,8 +637,8 @@ sources = "[0012](../decisions/0012-api-requirements.md) §4, A106"
 [[module]]
 kind = "wikibase"
 modules = ["wbmergeitems"]
-changes = "What a merge is, by whose the two items are: §2.5. Between two items of one namespace, Wikibase's parameters, answer and errors: `not-item`, `cant-merge-self`, `cant-load-entity-content` for a redirect, and `failed-modify` for a conflict, whose `extradata` is Wikibase's sentence and whose `conflict` says what is in the way: `kind` (`description`, `sitelink` or `statement`) and `on`, the language, the site or the properties. Between two namespaces it writes a `same-as`, needs `ts-link` beside `item-merge`, answers `redirected: 0`, and warns where the link is held ([04](04-entities-and-identifiers.md) §4.11)"
-sources = "[0084](../decisions/0084-wikibase-writes-against-the-resolved-view.md) §2, A4"
+changes = "What a merge is, by whose the two items are: §2.5. Between two items of one namespace, Wikibase's parameters, answer and errors: `not-item`, `cant-merge-self`, `cant-load-entity-content` for a redirect, and `failed-modify` for a conflict, whose `extradata` is Wikibase's sentence and whose `conflict` says what is in the way: `kind` (`description`, `sitelink` or `statement`) and `on`, the language, the site or the properties. Between two namespaces it writes a `same-as`, needs `ts-link` beside `item-merge`, answers `redirected: 0` with `ts-link`, which is `active`, or `held` with a warning ([04](04-entities-and-identifiers.md) §4.11); with `ts-nolink` it writes nothing and is refused with `ts-cross-namespace-merge`"
+sources = "[0084](../decisions/0084-wikibase-writes-against-the-resolved-view.md) §2, A4, A5"
 
 [[module]]
 kind = "wikibase"

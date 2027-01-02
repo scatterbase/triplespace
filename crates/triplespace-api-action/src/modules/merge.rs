@@ -321,6 +321,12 @@ pub(super) async fn wbmergeitems(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespon
     let redirect = redirect(&from.id, &to.id);
     let done = if problems(ctx.registry().await?, &redirect).is_empty() {
         merge(ctx, &from, &to, &ignore, meta, redirect).await?
+    } else if ctx.params.flag("ts-nolink") {
+        return Err(ApiError::says(
+            "ts-cross-namespace-merge",
+            "ts-apierror-cross-namespace-merge",
+            &[&from.id, &to.id],
+        ));
     } else {
         link(ctx, &from, &to, meta).await?
     };
@@ -334,9 +340,18 @@ pub(super) async fn wbmergeitems(ctx: &Ctx, meta: &EditMeta) -> Result<ApiRespon
             json!({"id": subject.id.as_str(), "type": "item", "lastrevid": revid}),
         );
     }
+    if let Some(held) = done.linked {
+        body.insert(
+            "ts-link".into(),
+            json!(if held { "held" } else { "active" }),
+        );
+    }
     let mut response = ApiResponse::ok(Value::Object(body));
-    if let Some(warning) = done.warning {
-        response.warn("wbmergeitems", warning);
+    if done.linked == Some(true) {
+        response.warn(
+            "wbmergeitems",
+            ApiError::warning("ts-apiwarn-merge-held", &[&from.id, &to.id]),
+        );
     }
     Ok(response)
 }
@@ -347,8 +362,8 @@ struct Done {
     redirected: bool,
     /// The revision the source is at, and the target.
     revids: [Option<u64>; 2],
-    /// What the caller is to know of it.
-    warning: Option<ApiError>,
+    /// For two items that were linked and not merged: whether the link is held (04 §4.11).
+    linked: Option<bool>,
 }
 
 /// The revision an entity was at when it was read.
@@ -404,7 +419,7 @@ async fn merge(
         return Ok(Done {
             redirected,
             revids: [revid(from), revid(to)],
-            warning: None,
+            linked: None,
         });
     }
     let seen: Vec<&Current> = [from, to]
@@ -422,13 +437,13 @@ async fn merge(
     Ok(Done {
         redirected,
         revids: [at(0, from), at(1, to)],
-        warning: None,
+        linked: None,
     })
 }
 
 /// Links two items of two namespaces as the same thing (04 §4.3), which needs `ts-link`.
 /// `ignoreconflicts` has nothing to ignore: each keeps what it says, and the view they share
-/// has both. Answers a warning where the link is held (04 §4.11).
+/// has both.
 async fn link(ctx: &Ctx, from: &Subject, to: &Subject, meta: &EditMeta) -> Result<Done, ApiError> {
     ctx.caller.require("ts-link")?;
     may(ctx, from, "ts-link").await?;
@@ -438,7 +453,7 @@ async fn link(ctx: &Ctx, from: &Subject, to: &Subject, meta: &EditMeta) -> Resul
         return Ok(Done {
             redirected: false,
             revids: [revid(from), revid(to)],
-            warning: None,
+            linked: Some(false),
         });
     }
     let mut op = Operation::SameAs {
@@ -464,7 +479,7 @@ async fn link(ctx: &Ctx, from: &Subject, to: &Subject, meta: &EditMeta) -> Resul
     Ok(Done {
         redirected: false,
         revids,
-        warning: held.then(|| ApiError::warning("ts-apiwarn-merge-held", &[&from.id, &to.id])),
+        linked: Some(held),
     })
 }
 

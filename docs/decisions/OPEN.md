@@ -239,6 +239,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0047 A52](0047-special-pages.md#a52-a-report-lists-the-sitelinks-a-local-one-hides) | 2027-01-01 | A report lists the sitelinks a local one hides |
 | [0047 A53](0047-special-pages.md#a53-a-report-lists-the-sitelinks-the-lists-of-hosts-hide) | 2027-01-01 | A report lists the sitelinks the lists of hosts hide |
 | [0047 A54](0047-special-pages.md#a54-the-merge-form-moves-what-the-tenant-added) | 2027-01-02 | The merge form moves what the tenant added |
+| [0047 A55](0047-special-pages.md#a55-the-merge-form-links-two-items-of-two-namespaces-itself) | 2027-01-02 | The merge form links two items of two namespaces itself |
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0051 A10](0051-page-redirects.md#a10-a-move-over-a-redirect-is-logged-as-movemoveredir-and-its-record-names-what-it-displaced) | 2026-12-06 | A move over a redirect is logged as `move/move_redir`, and its record names what it displaced |
@@ -268,6 +269,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0083 A13](0083-write-path-in-three-tiers.md#a13-work-that-hides-something-is-not-given-up) | 2026-12-30 | Work that hides something is not given up |
 | [0084 A2](0084-wikibase-writes-against-the-resolved-view.md#a2-the-refusal-of-a-value-change-names-its-statements-and-graphs-in-a-foreign-member-and-a-revert-is-not-refused) | 2026-12-05 | The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused |
 | [0084 A4](0084-wikibase-writes-against-the-resolved-view.md#a4-what-a-merge-of-two-items-writes) | 2027-01-02 | What a merge of two items writes |
+| [0084 A5](0084-wikibase-writes-against-the-resolved-view.md#a5-a-caller-may-ask-wbmergeitems-not-to-link) | 2027-01-02 | A caller may ask `wbmergeitems` not to link |
 | [0086 A15](0086-theming.md#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas) | 2026-12-05 | Control boundaries and the focus outline on the page's canvas |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0090 A9](0090-converting-talk-pages-comment-by-comment.md#a9-imported-posts-on-the-page-what-the-thread-read-sends-and-how-a-heading-post-is-drawn) | 2026-12-06 | Imported posts on the page: what the thread read sends, and how a heading post is drawn |
