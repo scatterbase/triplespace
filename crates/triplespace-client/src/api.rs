@@ -390,18 +390,22 @@ fn strings(v: &Value) -> Vec<String> {
 
 /// What happens when the API refuses the request outright.
 pub(crate) fn check(response: &ApiResponse) -> Result<Value, ClientError> {
+    let v = body(response)?;
+    if let Some(e) = v.get("error") {
+        return Err(ClientError::Api {
+            code: e["code"].as_str().unwrap_or("unknown").to_string(),
+            info: e["info"].as_str().unwrap_or_default().to_string(),
+        });
+    }
+    Ok(v)
+}
+
+/// The JSON the API answered, a refusal's `error` with it, for a caller that reads more of
+/// that than its code and text.
+pub(crate) fn body(response: &ApiResponse) -> Result<Value, ClientError> {
     match response.status {
-        StatusCode::OK => {
-            let v: Value = serde_json::from_slice(&response.body)
-                .map_err(|e| ClientError::Unexpected(format!("not JSON: {e}")))?;
-            if let Some(e) = v.get("error") {
-                return Err(ClientError::Api {
-                    code: e["code"].as_str().unwrap_or("unknown").to_string(),
-                    info: e["info"].as_str().unwrap_or_default().to_string(),
-                });
-            }
-            Ok(v)
-        }
+        StatusCode::OK => serde_json::from_slice(&response.body)
+            .map_err(|e| ClientError::Unexpected(format!("not JSON: {e}"))),
         StatusCode::MISDIRECTED_REQUEST => Err(ClientError::Unexpected(
             "the API does not serve this host (421)".into(),
         )),

@@ -36,6 +36,7 @@ pub mod forward;
 pub mod import;
 pub mod issuers;
 pub mod jobs;
+pub mod merge;
 pub mod notifications;
 pub mod nuke;
 pub mod pages;
@@ -72,6 +73,7 @@ pub use forward::Incoming;
 pub use import::ImportAsk;
 pub use issuers::{AccountInfo, AccountLink, ActorProfile, LoginIssuer, Pending, RegistryProfile};
 pub use jobs::{ActorRef, JobActor, JobInfo, JobReject, RejectAsk};
+pub use merge::{MergeForm, MergeOutcome};
 pub use notifications::{Counts, Item as Notification, Listing as NotificationPage};
 pub use pages::{
     About, Backlinks, DiffAsk, DiffEnd, DiffSide, EditForm, Lookup, PageCategory, PageDiff,

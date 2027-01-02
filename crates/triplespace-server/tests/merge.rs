@@ -113,6 +113,8 @@ struct Browser {
 
 struct Got {
     status: StatusCode,
+    /// Where a redirect goes, or nothing.
+    location: String,
     body: String,
 }
 
@@ -135,6 +137,8 @@ impl Browser {
         };
         let r = self.router.clone().oneshot(req).await.unwrap();
         let status = r.status();
+        let location = r.headers().get(header::LOCATION);
+        let location = location.map_or("", |l| l.to_str().unwrap()).to_string();
         for sc in r.headers().get_all(header::SET_COOKIE) {
             if let Some(v) = sc
                 .to_str()
@@ -148,6 +152,7 @@ impl Browser {
         let bytes = r.into_body().collect().await.unwrap().to_bytes();
         Got {
             status,
+            location,
             body: String::from_utf8_lossy(&bytes).into_owned(),
         }
     }
@@ -725,6 +730,7 @@ async fn mirrored_items_are_redirected_or_linked() {
         "{r}"
     );
     assert!(r.get("warnings").is_none(), "{r}");
+    assert_eq!(r["ts-link"], "active", "{r}");
     assert_eq!(owner.alias(&ours).await, None);
     let one = owner.entity(&ours).await;
     assert_eq!(
@@ -740,6 +746,7 @@ async fn mirrored_items_are_redirected_or_linked() {
         .await;
     let r = owner.merged(&second, "WDQ42", "").await;
     assert!(r["warnings"].to_string().contains("held"), "{r}");
+    assert_eq!(r["ts-link"], "held", "{r}");
 
     // A local item that is linked is merged with its link.
     let r = bob.merged(&ours, &second, "").await;
@@ -836,6 +843,177 @@ async fn an_id_is_made_a_redirect() {
     let entity = owner.entity(&says).await;
     assert_eq!(values(&entity, &q).len(), 1, "{entity}");
     assert_eq!(values(&entity, &retired).len(), 1, "{entity}");
+}
+
+impl Browser {
+    /// Sends one of the two forms as the page at `address` has it, with `changed` in place
+    /// of its fields, and answers what the browser shows then.
+    async fn submit(&mut self, address: &str, changed: &[(&str, &str)]) -> Got {
+        let page = self.get(address).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        let token = page.body.split("name=\"token\" value=\"").nth(1);
+        let token = token.and_then(|t| t.split('"').next()).unwrap();
+        let mut fields = vec![("token", token)];
+        fields.extend_from_slice(changed);
+        let body: Vec<String> = fields
+            .iter()
+            .map(|(k, v)| format!("{k}={}", enc(v)))
+            .collect();
+        let path = address.split('&').next().unwrap();
+        let form = "application/x-www-form-urlencoded".to_string();
+        let sent = Some((form, body.join("&").into_bytes()));
+        let answer = self.send("POST", path, sent).await;
+        if answer.status != StatusCode::SEE_OTHER {
+            return answer;
+        }
+        self.get(&answer.location).await
+    }
+}
+
+const MERGE: &str = "/w/index.php?title=Special:MergeItems";
+const REDIRECT: &str = "/w/index.php?title=Special:RedirectEntity";
+
+fn two<'a>(from: &'a str, to: &'a str) -> Vec<(&'a str, &'a str)> {
+    vec![("fromid", from), ("toid", to)]
+}
+
+// 0047 §5 (A55); 21 §3.1: the two forms write what the modules write, and say what was done
+// or what was in the way.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn the_forms_merge_link_and_redirect() {
+    let Some(mut made) = wiki("tsmergeforms_test").await else {
+        return;
+    };
+    let (owner, bob) = (&mut made.owner, &mut made.bob);
+    let described = |d: &str| json!({"descriptions": {"en": term("en", d)}});
+    let one = owner.new_item(&described("one")).await;
+    let other = owner.new_item(&described("two")).await;
+    let plain = owner
+        .new_item(&json!({"labels": {"en": term("en", "Moon")}}))
+        .await;
+    let empty = owner.new_item(&json!({})).await;
+
+    // A reader is asked to log in, and the link there says what the form held.
+    let filled = format!("{MERGE}&fromid={one}&toid={other}&ignoreconflicts=sitelink");
+    let mut reader = Browser {
+        router: bob.router.clone(),
+        cookie: None,
+    };
+    let page = reader.get(&filled).await;
+    let back =
+        format!("returntoquery=fromid%3D{one}%26toid%3D{other}%26ignoreconflicts%3Dsitelink");
+    assert!(
+        page.body.contains(&back.replace('&', "&amp;")),
+        "{}",
+        page.body
+    );
+    assert!(!page.body.contains("name=\"token\""), "{}", page.body);
+
+    // An address fills the form, and writes nothing.
+    let page = bob.get(&filled).await;
+    for shown in [
+        format!("name=\"fromid\" value=\"{one}\""),
+        format!("name=\"toid\" value=\"{other}\""),
+        "name=\"ignore-sitelink\" value=\"1\" checked".to_string(),
+    ] {
+        assert!(page.body.contains(&shown), "{shown}: {}", page.body);
+    }
+    assert!(!page.body.contains("ignore-description"), "{}", page.body);
+    assert_eq!(bob.alias(&one).await, None);
+
+    // A conflict is said, with the box that goes past it; then the source keeps it.
+    let page = bob.submit(MERGE, &two(&one, &other)).await;
+    assert!(
+        page.body
+            .contains("Conflicting descriptions for language en."),
+        "{}",
+        page.body
+    );
+    assert!(
+        page.body
+            .contains("name=\"ignore-description\" value=\"1\">"),
+        "{}",
+        page.body
+    );
+    assert!(
+        page.body.contains(&format!("value=\"{one}\"")),
+        "{}",
+        page.body
+    );
+    let mut past = two(&one, &other);
+    past.push(("ignore-description", "1"));
+    let page = bob.submit(MERGE, &past).await;
+    assert!(page.body.contains("It is not a redirect."), "{}", page.body);
+    assert_eq!(bob.alias(&one).await, None);
+
+    // Nothing in the way.
+    let page = bob.submit(MERGE, &two(&plain, &other)).await;
+    let said = format!("{plain} was merged into {other} and redirected.");
+    assert!(page.body.contains(&said), "{}", page.body);
+    assert!(
+        page.body.contains(&format!("href=\"/wiki/Item:{other}\"")),
+        "{}",
+        page.body
+    );
+    assert!(
+        page.body.contains("name=\"fromid\" value=\"\""),
+        "{}",
+        page.body
+    );
+    assert_eq!(bob.alias(&plain).await.as_deref(), Some(other.as_str()));
+
+    // Across namespaces the form links only when it is told to.
+    let page = bob.submit(MERGE, &two(&other, "WDQ42")).await;
+    assert!(page.body.contains("they cannot be merged"), "{}", page.body);
+    assert!(
+        page.body.contains("name=\"link\" value=\"1\""),
+        "{}",
+        page.body
+    );
+    assert!(
+        owner
+            .entity(&other)
+            .await
+            .get("sitelinks")
+            .is_none_or(|l| l["enwiki"].is_null())
+    );
+    let mut link = two(&other, "WDQ42");
+    link.push(("link", "1"));
+    let page = bob.submit(MERGE, &link).await;
+    let said = format!("{other} and WDQ42 are linked as the same item.");
+    assert!(page.body.contains(&said), "{}", page.body);
+    let fused = owner.entity(&other).await;
+    assert_eq!(
+        fused["sitelinks"]["enwiki"]["title"], "Douglas Adams",
+        "{fused}"
+    );
+
+    // The other form.
+    let page = bob.submit(REDIRECT, &two(&one, &other)).await;
+    assert!(
+        page.body.contains("No redirect was made: "),
+        "{}",
+        page.body
+    );
+    let page = bob.submit(REDIRECT, &two(&empty, &other)).await;
+    let said = format!("{empty} was redirected to {other}.");
+    assert!(page.body.contains(&said), "{}", page.body);
+    assert_eq!(bob.alias(&empty).await.as_deref(), Some(other.as_str()));
+
+    // A token that is not the session's writes nothing.
+    let mut stale = two(&other, &one);
+    stale.push(("token", "stale+\\"));
+    let page = bob.submit(MERGE, &stale).await;
+    assert!(page.body.contains("Your session expired"), "{}", page.body);
+
+    // Both are among the special pages of who may use them.
+    for (who, offered) in [(bob, true), (&mut reader, false)] {
+        let page = who.get("/wiki/Special:SpecialPages").await;
+        for name in ["Special:MergeItems", "Special:RedirectEntity"] {
+            assert_eq!(page.body.contains(name), offered, "{name}");
+        }
+    }
 }
 
 // 0084 §2 (A4): an edit made while a merge is on its way is moved with the rest, stops the

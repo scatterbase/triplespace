@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-09
-- **Updated:** 2027-01-02 (A4)
+- **Updated:** 2027-01-02 (A5)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [Wikibase data model and ontology contract](../api/wikibase-compat.md), [MediaWiki compatibility contract](../api/mediawiki-compat.md), [0082](0082-source-form-and-the-shared-view.md), [0083](0083-write-path-in-three-tiers.md)
 
@@ -99,3 +99,12 @@ James's direction, from the design review of 2026-10-09:
 - **Source:** Direct: Claude, while building `wbmergeitems` and `wbcreateredirect` (James: "Start on wbcreateredirect and wbmergeitems next"), 2027-01-02; unconfirmed
 - **Change:** amends §2
 - **Summary:** Two items of one namespace are merged as Wikibase merges them, and two of different namespaces are linked with a `same-as`. The calls made: (1) **Only the tenant's own content moves**, for two items of one mirror too: §2 had that merge as a `redirect` alone, which would leave what the tenant had added on an ID that no longer answers (0004 A30 (4)). (2) **A conflict is judged against the target as shown**, mirrored content included, since that is what its reader would see contradicted. (3) **A moved statement gets a new GUID**, as in Wikibase; one the target has already, by its value and qualifiers, gives the target its references. (4) **The records of both items are one unit of work**, and an edit to either since it was read is an `editconflict`: Wikibase saves the two one after the other. An edit read before a merge and committed after it is refused the same way, which a test of the two at once found missing: it was answered as saved and was on the redirect, unseen. (5) **Across namespaces the merge needs `ts-link` beside `item-merge`**, since it writes a link; `ignoreconflicts` is accepted there and has no effect, which leaves Q2 open; and a link that is held is a warning, not an error, since it is written and can be resolved. (6) **The source's `lastrevid`** is its last record's, the redirect's where there is one; Wikibase gives the revision before it. (7) **An item with a mirror's content of its own may be a source**: a merge within the mirror's namespace hides it on this wiki alone. Chapter text: 18 §2.3, §2.5. Replaced text: 18 §2.5.
+
+### A5. A caller may ask `wbmergeitems` not to link
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building `Special:MergeItems`, 2027-01-02; unconfirmed
+- **Change:** extends §2 (A4)
+- **Summary:** `ts-nolink` makes `wbmergeitems` refuse two items of two namespaces with `ts-cross-namespace-merge` and write nothing, for a caller that wants a merge or to ask first. And an answer about two items that were linked says so: `ts-link` is `active`, or `held` where the link has no effect (04 §4.11). `redirected: 0` alone did not tell a link from a merge that `ignoreconflicts` left unfinished, and the held link was told by a warning in words only. Chapter text: 18 §2.5, §2.3 (`action-api.toml`).
+
+Replaced text: none.
