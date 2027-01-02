@@ -484,10 +484,8 @@ setting scopes.max_members
 setting scopes.refresh
 setting signing.reservation_ttl
 setting site.landing_text
-setting sitelinks.aliases
 setting sitelinks.denied_hosts
 setting sitelinks.hosts
-setting sitelinks.mode
 setting sprints.cache_ttl
 setting sprints.claim_ttl
 setting sprints.max_claims
