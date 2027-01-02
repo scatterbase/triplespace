@@ -24,29 +24,31 @@ const MIGRATION: &str = "0112_talk_untitled";
 
 /// A discussion, its talk page or board, and the page or entity it was begun on.
 #[derive(Debug, Clone)]
-struct Talk {
-    name: &'static str,
-    thread: u64,
-    home: u64,
-    about: u64,
+pub(super) struct Talk {
+    pub(super) name: &'static str,
+    pub(super) thread: u64,
+    pub(super) home: u64,
+    pub(super) about: u64,
 }
 
 /// A wiki with a discussion on each kind of thing there is to erase.
-struct Wiki {
-    database: String,
-    app: App,
-    alice: Client,
-    token: String,
-    anon: Client,
-    db: tokio_postgres::Client,
-    talks: Vec<Talk>,
+pub(super) struct Wiki {
+    pub(super) database: String,
+    pub(super) app: App,
+    pub(super) alice: Client,
+    pub(super) token: String,
+    pub(super) anon: Client,
+    pub(super) db: tokio_postgres::Client,
+    pub(super) talks: Vec<Talk>,
+    /// The entity ID of what the discussion `item` is about.
+    item: String,
 }
 
 /// What is written in the title of each page that is erased, and nowhere else.
 const TITLED: &str = "Zzgonetitle";
 
 impl Wiki {
-    async fn new(name: &str) -> Self {
+    pub(super) async fn new(name: &str) -> Self {
         let (database, app, mut alice, token, anon) = unhurried(name).await;
         a_board_group(&app, &mut alice, &token).await;
         for name in ["Bob", "Carol"] {
@@ -61,10 +63,11 @@ impl Wiki {
             anon,
             db,
             talks: Vec::new(),
+            item: String::new(),
         }
     }
 
-    async fn talk(&mut self, name: &'static str, target: Value, about: u64) {
+    pub(super) async fn talk(&mut self, name: &'static str, target: Value, about: u64) {
         let (thread, home) = a_thread_on(&mut self.alice, &self.token, target).await;
         self.talks.push(Talk {
             name,
@@ -75,7 +78,7 @@ impl Wiki {
     }
 
     /// A page that no discussion is about yet.
-    async fn page(&mut self, title: &str) -> u64 {
+    pub(super) async fn page(&mut self, title: &str) -> u64 {
         if title.starts_with("Query:") || title.starts_with("Board:") {
             save(&mut self.alice, &self.token, title, "{}").await;
             page_id(&mut self.alice, title).await
@@ -84,34 +87,34 @@ impl Wiki {
         }
     }
 
-    async fn begin(&mut self, name: &'static str, about: u64) {
+    pub(super) async fn begin(&mut self, name: &'static str, about: u64) {
         self.talk(name, json!({"kind": "page", "id": about}), about)
             .await;
     }
 
-    async fn on_page(&mut self, name: &'static str, title: &str) {
+    pub(super) async fn on_page(&mut self, name: &'static str, title: &str) {
         let about = self.page(title).await;
         self.begin(name, about).await;
     }
 
-    async fn moves(&mut self, from: &str, to: &str) {
+    pub(super) async fn moves(&mut self, from: &str, to: &str) {
         move_page(&mut self.alice, &self.token, from, to).await;
     }
 
     /// The title of the talk page a discussion is on, if it has one.
-    async fn titled(&self, name: &str) -> Option<(i32, String)> {
+    pub(super) async fn titled(&self, name: &str) -> Option<(i32, String)> {
         let of = "SELECT ns, title FROM view.page WHERE tenant = $1 AND page_id = $2";
         let home = self.of(name).home.cast_signed();
         let row = self.db.query_opt(of, &[&TENANT, &home]).await.unwrap();
         row.map(|r| (r.get(0), r.get(1)))
     }
 
-    fn of(&self, name: &str) -> Talk {
+    pub(super) fn of(&self, name: &str) -> Talk {
         let found = self.talks.iter().find(|t| t.name == name);
         found.unwrap_or_else(|| panic!("no talk {name}")).clone()
     }
 
-    async fn post(&mut self, path: &str, mut body: Value) {
+    pub(super) async fn post(&mut self, path: &str, mut body: Value) {
         let thread = path.split('/').nth(2).unwrap();
         let at = format!("/thread/{thread}");
         body["base"] = self.alice.rest("GET", &at, None).await.body["base"].clone();
@@ -121,14 +124,14 @@ impl Wiki {
     }
 
     /// Erases a page whole.
-    async fn erase(&mut self, page: u64) {
+    pub(super) async fn erase(&mut self, page: u64) {
         let log = partition_named(&self.db, "pages").await;
         let body = asked(&self.token, Some(json!(ALL)));
         erased_by(&mut self.alice, log, &format!("/page/{page}/erase"), body).await;
     }
 
     /// Erases a thread whole.
-    async fn erase_thread(&mut self, thread: u64) {
+    pub(super) async fn erase_thread(&mut self, thread: u64) {
         let of = "SELECT DISTINCT partition FROM log.record WHERE page_id = $1";
         let row = self.db.query_one(of, &[&thread.cast_signed()]).await;
         let log = row.unwrap().get::<_, i64>(0).cast_unsigned();
@@ -190,7 +193,7 @@ impl Wiki {
 
     /// The discussions a reader with no account is shown: by what each one says, by the
     /// lists and by its chain, which must agree.
-    async fn shown(&mut self) -> BTreeSet<&'static str> {
+    pub(super) async fn shown(&mut self) -> BTreeSet<&'static str> {
         let changes = "action=query&list=recentchanges&rclimit=500&rctype=edit|new&rcprop=ids";
         let changes = self.anon.api(changes).await;
         let listed: BTreeSet<u64> = changes["query"]["recentchanges"]
@@ -223,6 +226,14 @@ impl Wiki {
         out
     }
 
+    /// What a discussion is about, as its ACL names it.
+    fn subject(&self, name: &str) -> String {
+        match name {
+            "item" => format!("entity/{}", self.item),
+            _ => format!("page/{}", self.of(name).about),
+        }
+    }
+
     async fn restrict(&mut self, by: &By, on: bool) {
         let target = match by {
             By::Nothing => return,
@@ -230,20 +241,20 @@ impl Wiki {
             By::Acl(target) => target.clone(),
             By::Home(name) => format!("page/{}", self.of(name).home),
             By::Subject(name) if on => {
-                let path = format!("/acl/page/{}", self.of(name).about);
+                let path = format!("/acl/{}", self.subject(name));
                 let body = json!({"restrictions": {"read": {"group": "board"}}, "talk": true,
                                   "token": self.token});
                 let r = self.alice.rest("PUT", &path, Some(body)).await;
                 assert!(r.status.is_success(), "{}", r.body);
                 return;
             }
-            By::Subject(name) => format!("page/{}", self.of(name).about),
+            By::Subject(name) => self.subject(name),
         };
         board_only(&mut self.alice, &self.token, &target, on).await;
     }
 
     /// Fails unless each restriction leaves out the discussions it names here and no other.
-    async fn check(&mut self, when: &str, by: &[(By, &[&str])]) {
+    pub(super) async fn check(&mut self, when: &str, by: &[(By, &[&str])]) {
         for (by, hidden) in by {
             self.restrict(by, true).await;
             let shown = self.shown().await;
@@ -257,15 +268,20 @@ impl Wiki {
 
     /// Runs the migration on the instance as `sql` makes it, which is as it was before it.
     async fn migrate(&self, sql: &str) {
+        self.migrated_by(MIGRATION, sql).await;
+    }
+
+    /// The same of another migration.
+    pub(super) async fn migrated_by(&self, migration: &str, sql: &str) {
         drain(&self.database).await;
         self.db.batch_execute(sql).await.unwrap();
         // Twice, since it may run again.
         for _ in 0..2 {
             let ran = "DELETE FROM ops.migration WHERE name = $1";
-            self.db.execute(ran, &[&MIGRATION]).await.unwrap();
+            self.db.execute(ran, &[&migration]).await.unwrap();
             let mut client = direct(&self.database).await;
             let applied = triplespace_db::migrator().apply(&mut client).await;
-            let ours = ("triplespace-db".to_string(), MIGRATION.to_string());
+            let ours = ("triplespace-db".to_string(), migration.to_string());
             assert_eq!(applied.expect("the migration").applied, [ours]);
         }
         triplespace_projections::common::bump_l0_epoch(&self.db, TENANT)
@@ -276,7 +292,7 @@ impl Wiki {
 
 /// What restricts a discussion.
 #[derive(Debug, Clone)]
-enum By {
+pub(super) enum By {
     Nothing,
     /// `PUT /acl/{target}`.
     Acl(String),
@@ -288,7 +304,7 @@ enum By {
     Name(&'static str),
 }
 
-fn ns(n: i32) -> By {
+pub(super) fn ns(n: i32) -> By {
     By::Acl(format!("namespace/{n}"))
 }
 
@@ -313,6 +329,7 @@ async fn on_everything(w: &mut Wiki) -> Vec<(By, &'static [&'static str])> {
     let about = "SELECT page_id FROM view.entity WHERE tenant = $1 AND id = $2";
     let about: i64 = w.db.query_one(about, &[&TENANT, &id]).await.unwrap().get(0);
     let about = about.cast_unsigned();
+    w.item = id;
     w.talk("item", json!({"kind": "page", "id": about}), about)
         .await;
     // One begun here and moved to another page, and one that another page lists too.
@@ -363,6 +380,7 @@ async fn on_everything(w: &mut Wiki) -> Vec<(By, &'static [&'static str])> {
         (By::Subject("above"), &["cut", "above", "below"]),
         (By::Subject("listed"), &["cut", "listed"]),
         (By::Subject("public"), &["cut", "public", "away"]),
+        (By::Subject("item"), &["cut", "item"]),
         (By::Name("Bob"), &["cut", "user", "note", "account"]),
     ]
 }
@@ -373,10 +391,7 @@ async fn erase_everything(w: &mut Wiki) {
         match t.name {
             "public" | "account" => {}
             "item" => {
-                let id = "SELECT id FROM view.entity WHERE tenant = $1 AND page_id = $2";
-                let page = t.about.cast_signed();
-                let row = w.db.query_one(id, &[&TENANT, &page]).await.unwrap();
-                let id: String = row.get(0);
+                let id = w.item.clone();
                 let log = partition_named(&w.db, "local").await;
                 let parts = json!(["content", "comment", "attestation"]);
                 let body = asked(&w.token, Some(parts));

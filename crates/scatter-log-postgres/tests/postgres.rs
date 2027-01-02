@@ -1924,6 +1924,15 @@ async fn the_reads_other_crates_make_check_the_hash() {
         let all = (from..4).filter(|_| found).collect::<Vec<_>>();
         assert_eq!(offsets, all, "{payload} from {from}");
     }
+    let first = async |payloads: &[&str], from, most| -> Vec<u64> {
+        let records = reads::first_of_payloads(&tx, 41, payloads, from, most).await;
+        records.unwrap().iter().map(|r| r.header().offset).collect()
+    };
+    let both = [PAYLOAD, "scatter:v0/other"];
+    assert_eq!(first(&both, 0, 3).await, [0, 1, 2]);
+    assert_eq!(first(&both, 3, 3).await, [3]);
+    assert_eq!(first(&both, 4, 3).await, [0_u64; 0]);
+    assert_eq!(first(&both[1..], 0, 3).await, [0_u64; 0]);
 
     rewritten(
         &tx,
@@ -1969,6 +1978,8 @@ async fn the_reads_other_crates_make_check_the_hash() {
         refused(erased.unwrap_err());
         let records = reads::of_payload_from(&tx, 41, payload, 0).await;
         refused(records.unwrap_err());
+        let first = reads::first_of_payloads(&tx, 41, &[payload], 0, 9).await;
+        refused(first.unwrap_err());
         let since = reads::appended_since(&tx, 41, payload, 0).await;
         refused(since.unwrap_err());
     }

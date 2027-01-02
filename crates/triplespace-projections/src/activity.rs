@@ -959,6 +959,13 @@ fn acl_event(
             if suppressed(a) { "suppress" } else { "delete" },
             if event { "event" } else { "revision" },
         ),
+        // An undeletion of the talk page that a deletion had taken changes the deletion, and
+        // is no second one of the subject (09 §6.2).
+        (_, Some(a), _)
+            if moderation(a) && !a.talk && previous.is_some_and(|p| moderation(p) && p.talk) =>
+        {
+            ("protect", "modify")
+        }
         (_, Some(a), _) if moderation(a) => {
             (if suppressed(a) { "suppress" } else { "delete" }, "delete")
         }
@@ -1028,7 +1035,8 @@ pub(crate) fn newly_confidential(
 }
 
 /// An ACL record as the log event of 09 §4.3: `protect/protect`, `protect/modify` or
-/// `protect/unprotect`; `delete/delete` or `delete/restore`; `delete/revision` for a
+/// `protect/unprotect`; `delete/delete` or `delete/restore`, and `protect/modify` where the
+/// talk page alone comes back from a deletion; `delete/revision` for a
 /// `record` target; `suppress/…` when the writer marked the record a suppression; and
 /// `suppress/hide-user` for an actor. The previous record under the key tells a change
 /// from a first restriction, and what a retirement undid.
@@ -1967,6 +1975,32 @@ mod tests {
         .seal(1, 0);
         assert_eq!(crate::threads::text(&record).as_deref(), Some("p\u{fffd}p"));
         assert_eq!(thread_columns(&record).unwrap().size, Some(3));
+    }
+
+    // 09 §4.4, §6.2 (0023 A36): what a deletion took beside its subject comes back with a
+    // change of it, which is no second deletion of the subject and no undeletion.
+    #[test]
+    fn a_talk_page_undeleted_alone_changes_its_subjects_deletion() {
+        use scatter_actors::acl::{Acl, Target as AclTarget};
+        let deletion = |talk: bool, group: &str| -> Acl {
+            serde_json::from_value(json!({
+                "target": "acl:entity:Q7",
+                "restrictions": {"read": {"group": group}},
+                "read_kind": "moderation",
+                "talk": talk,
+            }))
+            .unwrap()
+        };
+        let target = AclTarget::Entity("Q7".into());
+        let event = |acl: Option<&Acl>, previous: Option<&Acl>| {
+            acl_event(&target, acl, previous, false, false)
+        };
+        let (with, without) = (deletion(true, "sysop"), deletion(false, "sysop"));
+        assert_eq!(event(Some(&with), None), ("delete", "delete"));
+        assert_eq!(event(Some(&without), Some(&with)), ("protect", "modify"));
+        // Taking the talk page after all is a deletion, of the talk page.
+        assert_eq!(event(Some(&with), Some(&without)), ("delete", "delete"));
+        assert_eq!(event(None, Some(&without)), ("delete", "restore"));
     }
 
     // 09 §9.7; 0118 A24, A25: an ACL record withdraws dumps when it puts something behind

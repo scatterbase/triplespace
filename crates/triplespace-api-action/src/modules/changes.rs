@@ -337,6 +337,9 @@ async fn run(
                     return Ok(());
                 };
                 feed.set = set;
+                // What was written on a deleted page or a deleted talk page is the
+                // deletion group's to read, its events everyone's (16 §4.1; 0023 A35).
+                feed.filters.live_only = ctx.caller.require("deletedhistory").is_err();
             }
         }
     }

@@ -559,6 +559,40 @@ pub async fn of_payload_from<C: PgClient>(
         .collect()
 }
 
+/// The first `most` records of any of the payload types at offset `from` of the partition or
+/// after it, in offset order: for a reader that goes through all of them a part at a time.
+///
+/// # Errors
+///
+/// The database's, or a hash function this release does not compute.
+pub async fn first_of_payloads<C: PgClient>(
+    client: &C,
+    partition: u64,
+    payloads: &[&str],
+    from: u64,
+    most: u32,
+) -> Result<Vec<Record>, StoreError> {
+    let rows = query(
+        client,
+        "SELECT p.name, p.hash, r.\"offset\", r.header, r.body FROM log.partition p
+           LEFT JOIN LATERAL (SELECT * FROM log.record
+                               WHERE partition = $1 AND \"offset\" >= $3 AND payload_type = ANY($2)
+                               ORDER BY \"offset\" LIMIT $4) r ON true
+          WHERE p.partition = $1 ORDER BY r.\"offset\"",
+        &[
+            &partition_to_db(partition),
+            &payloads,
+            &to_db(from)?,
+            &i64::from(most),
+        ],
+    )
+    .await?;
+    checked(rows, int(2))?
+        .iter()
+        .map(|r| record_from(r.get(3), r.get(4)))
+        .collect()
+}
+
 /// The keys of the records at offsets `from` up to `to`, each once.
 ///
 /// # Errors

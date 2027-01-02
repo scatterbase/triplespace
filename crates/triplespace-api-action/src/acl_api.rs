@@ -353,10 +353,11 @@ pub async fn write(
         .contains_key(scatter_actors::acl::READ)
         .then_some(ReadKind::Confidential);
     acl.restrictions = restrictions;
-    // `talk`: a page's confidential restriction takes its talk page and threads (09 §4.4).
+    // `talk`: a page's or an entity's confidential restriction takes its talk page and the
+    // threads there (09 §4.4).
     match body.get("talk").and_then(Value::as_bool) {
         Some(t) => {
-            if t && !matches!(target, Target::Page(_)) {
+            if t && !matches!(target, Target::Page(_) | Target::Entity(_)) {
                 return Err(ApiError::says(
                     "badbody",
                     "ts-apierror-only-pages-have-talk",

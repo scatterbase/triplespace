@@ -33,12 +33,16 @@ mod backlog;
 mod battery;
 #[path = "moderation/clocks.rs"]
 mod clocks;
+#[path = "moderation/entity_talk.rs"]
+mod entity_talk;
 #[path = "moderation/erasure.rs"]
 mod erasure;
 #[path = "moderation/erasure_basis.rs"]
 mod erasure_basis;
 #[path = "moderation/erasure_copies.rs"]
 mod erasure_copies;
+#[path = "moderation/first_thread.rs"]
+mod first_thread;
 #[path = "moderation/gone.rs"]
 mod gone;
 #[path = "moderation/gone_talk.rs"]

@@ -227,7 +227,7 @@ sources = "[0012](../decisions/0012-api-requirements.md) §4 ([0055](../decision
 [[module]]
 kind = "action"
 modules = ["action=undelete"]
-changes = "Pages, threads and entity pages. With `timestamps` or `revisions`, the partial form of [0023](../decisions/0023-moderation.md) §3, which keeps back no entity's latest revision (A32); `revisions` counts those restored and `ts-kept` lists the others. Gains `fileids`. Addresses a redirect page itself"
+changes = "Pages, threads, talk pages and entity pages. `pageid` chooses among deleted pages that had one title, and alone names a talk page that has none. A talk page comes back whole, whether its own deletion or its subject's took it ([0023](../decisions/0023-moderation.md) A36). With `timestamps` or `revisions`, the partial form of [0023](../decisions/0023-moderation.md) §3, which keeps back no entity's latest revision (A32); `revisions` counts those restored and `ts-kept` lists the others. Gains `fileids`. Addresses a redirect page itself"
 sources = "[0023](../decisions/0023-moderation.md) §8; [0039](../decisions/0039-files-and-media.md) §17; [0051](../decisions/0051-page-redirects.md) §7"
 
 [[module]]

@@ -9,7 +9,7 @@
 //!   where someone else has edited since it is listed and left alone;
 //! - a post in someone else's thread is **hidden**: its `text` part goes under a `record`
 //!   ACL (0023 §5);
-//! - with `deletetalk`, a deleted page's talk page goes with it, and with
+//! - with `deletetalk`, the talk page of a deleted page or entity goes with it, and with
 //!   `hide_summaries`, the edit summary of each of the target's records under the
 //!   selection is hidden, its `comment` part under a `record` ACL, which needs
 //!   `deleterevision`.
@@ -96,7 +96,7 @@ pub struct NukeRequest {
     /// The reason, for the records' comments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// Whether a deleted page's talk page goes with it, as `action=delete`'s
+    /// Whether the talk page of a deleted page or entity goes with it, as `action=delete`'s
     /// `deletetalk` has it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deletetalk: bool,
@@ -638,9 +638,9 @@ pub async fn run<C: GenericClient + Partitions>(
                     report.left.push(leave(format!("deleting it {why}")));
                     continue;
                 }
-                let talk = match (&target, c.group) {
-                    (Target::Page(page), Group::CreatedPage) if request.deletetalk => {
-                        match takes_talk(client, tenant, &who, *page, now()).await? {
+                let talk = match c.group {
+                    Group::CreatedPage | Group::CreatedEntity if request.deletetalk => {
+                        match takes_talk(client, tenant, &who, &target, now()).await? {
                             Ok(talk) => talk,
                             Err(why) => {
                                 report

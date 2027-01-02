@@ -322,6 +322,47 @@ pub async fn entity_revisions<C: PgClient>(
     target_revisions(client, tenant, target_kind::ENTITY, id).await
 }
 
+/// A talk page's revisions, oldest first: those of the threads attached to it that are not
+/// deleted themselves (16 §6.1), as `prop=revisions` and `prop=deletedrevisions` list them.
+/// A write's read of its target.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn talk_revisions<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    talk: u64,
+) -> Result<Vec<TargetRevision>, Error> {
+    Ok(client
+        .query(
+            "SELECT a.revid, a.partition, a.\"offset\", a.source,
+                    (EXTRACT(EPOCH FROM a.time) * 1000000)::bigint
+             FROM view.activity a
+             WHERE a.tenant = $1 AND a.target_kind = $2 AND a.revid IS NOT NULL
+               AND a.target_id IN (
+                 SELECT t.thread_id::text FROM view.thread_attachment t
+                 JOIN view.page p ON p.tenant = t.tenant AND p.page_id = t.thread_id
+                 WHERE t.tenant = $1 AND t.talk_page_id = $3 AND NOT p.deleted)
+             ORDER BY a.\"offset\"",
+            &[&tenant, &target_kind::PAGE, &db(talk)],
+        )
+        .await?
+        .iter()
+        .map(target_revision)
+        .collect())
+}
+
+fn target_revision(r: &tokio_postgres::Row) -> TargetRevision {
+    TargetRevision {
+        revid: un(r.get(0)),
+        partition: partition_from_db(r.get(1)),
+        offset: un(r.get(2)),
+        source: r.get(3),
+        time: un(r.get(4)),
+    }
+}
+
 async fn target_revisions<C: PgClient>(
     client: &C,
     tenant: &str,
@@ -339,13 +380,7 @@ async fn target_revisions<C: PgClient>(
         )
         .await?
         .iter()
-        .map(|r| TargetRevision {
-            revid: un(r.get(0)),
-            partition: partition_from_db(r.get(1)),
-            offset: un(r.get(2)),
-            source: r.get(3),
-            time: un(r.get(4)),
-        })
+        .map(target_revision)
         .collect())
 }
 

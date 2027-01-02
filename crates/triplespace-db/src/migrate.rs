@@ -824,7 +824,7 @@ mod tests {
         assert_eq!(names[6], "scatter-log-postgres/0007_partition_attached");
         assert_eq!(names[7], "scatter-log-postgres/0008_partition_truncate");
         assert_eq!(names[8], "triplespace-db/0001_ops");
-        assert!(names.last().unwrap().ends_with("0113_source_types"));
+        assert!(names.last().unwrap().ends_with("0115_entity_talk"));
         assert_eq!(LOCK, i64::from_be_bytes(*b"migrates"));
         assert_eq!(checksum("").len(), 64);
         assert_ne!(checksum("a"), checksum("b"));

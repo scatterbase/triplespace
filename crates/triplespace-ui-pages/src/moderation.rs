@@ -39,8 +39,11 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
 use serde_json::Value;
+use triplespace_client::rights::Deletion;
 use triplespace_client::settings::Saved;
-use triplespace_client::{Incoming, ProtectForm, Protection, Restriction};
+use triplespace_client::{
+    ClientError, Incoming, Lookup, ProtectForm, Protection, Restriction, SiteInfo,
+};
 
 use triplespace_ui_kit::Site;
 use triplespace_ui_kit::choice::Choice;
@@ -51,6 +54,7 @@ use triplespace_ui_kit::features::Feature;
 use triplespace_ui_kit::frame::{Page, title_url};
 use triplespace_ui_kit::i18n::Messages;
 use triplespace_ui_kit::pages::{self, Context, Params};
+use triplespace_ui_kit::titles;
 
 /// What the form shows when it comes back: a notice, and what was typed.
 #[derive(Debug, Default)]
@@ -403,8 +407,9 @@ pub struct DeletePage {
     pub token: String,
     /// The reason.
     pub reason: FieldRow,
-    /// **Also delete the talk page**.
-    pub talk: CheckRow,
+    /// **Also delete the talk page**, where the page has one of its own: a talk page and a
+    /// thread have none.
+    pub talk: Option<CheckRow>,
     /// **Delete**.
     pub submit: ButtonModel,
     /// Back to the page.
@@ -1058,11 +1063,11 @@ async fn delete_page(
         action: format!("/w/index.php?title={}&action=delete", title_url(title)),
         token: token.value.value.clone(),
         reason: reason_row(m, "ts-delete-reason", reason),
-        talk: CheckRow {
+        talk: has_talk(title, &cx.site).then(|| CheckRow {
             class: "ts-protect__talk".into(),
             control: ControlModel::check("ts-delete-talk", "talk", talk, m.get("ts-delete-talk")),
             help: m.get("ts-delete-talk-help"),
-        },
+        }),
         submit: submit(&m.get("ts-delete-submit"), Action::Destructive),
         cancel: link_to(
             format!("/wiki/{}", title_url(title)),
@@ -1077,6 +1082,46 @@ async fn delete_page(
         ..Page::default()
     });
     pages::with_cookies(r, &token.set_cookies)
+}
+
+/// Whether a title has a talk page beside it that a deletion may take (09 §4.4).
+fn has_talk(title: &str, site: &SiteInfo) -> bool {
+    !crate::discussion::may_be_discussion(title, site) && titles::talk_of(title, site).is_some()
+}
+
+/// The deletion of a title, and the title it is logged under: its own, or for a talk page
+/// that went with its subject (`talk`; 09 §4.4), the subject's, which is logged of the
+/// subject alone. `None` where there is none the viewer may see, and for a talk page that
+/// stands, having been undeleted by itself (09 §6.2).
+async fn deletion_shown(
+    site: &Site,
+    cx: &mut Context,
+    incoming: &Incoming,
+    title: &str,
+) -> Result<Option<(Deletion, String)>, ClientError> {
+    let subject = crate::discussion::subject_of(title, &cx.site);
+    let own = site
+        .client()
+        .deletion_of(incoming, title, subject.is_some())
+        .await?;
+    cx.inputs.push(own.cache);
+    if let Some(own) = own.value {
+        return Ok(Some((own, title.to_string())));
+    }
+    let Some(subject) = subject else {
+        return Ok(None);
+    };
+    let deletion = site.client().deletion_of(incoming, &subject, false).await?;
+    cx.inputs.push(deletion.cache);
+    let Some(deletion) = deletion.value.filter(|d| d.talk) else {
+        return Ok(None);
+    };
+    let talk = site.client().page_info(incoming, title).await?;
+    cx.inputs.push(talk.cache);
+    Ok(match talk.value {
+        Lookup::Found(_) => None,
+        _ => Some((deletion, subject)),
+    })
 }
 
 fn deletion_refusal(m: &Messages, code: &str, info: &str) -> String {
@@ -1240,7 +1285,9 @@ async fn post_undelete(
 /// The view of a deleted title (19 §6.3), or `None` where the viewer may see no deletion
 /// of it: the banner naming who deleted it, when and why; for the deletion group the
 /// newest deleted revision's content under it; and the Undelete form for a holder of
-/// `undelete`. An entity's deleted content is not shown: `deletedrevisions` has none for it.
+/// `undelete`. An entity's deleted content is not shown, since `deletedrevisions` has none
+/// for it: the form is there for any holder of the right, and the API says to whom there is
+/// nothing to undelete. A talk page that its subject's deletion took shows that deletion.
 pub async fn deleted(
     site: &Site,
     cx: &mut Context,
@@ -1266,7 +1313,8 @@ pub async fn deleted_choosing(
 }
 
 /// [`deleted`], with the revisions listed where `choose`, and for a form that came back:
-/// `kept` is the revisions that were ticked.
+/// `kept` is the revisions that were ticked. A talk page's are its threads', and it comes
+/// back whole (09 §6.2), so there are none to choose among.
 #[allow(clippy::too_many_arguments)]
 async fn deleted_with(
     site: &Site,
@@ -1282,12 +1330,10 @@ async fn deleted_with(
     if !cx.features.has(Feature::Delete) {
         return None;
     }
-    let deletion = match site.client().deletion_of(incoming, title).await {
-        Ok(d) => d,
+    let (d, logged) = match deletion_shown(site, cx, incoming, title).await {
+        Ok(d) => d?,
         Err(e) => return Some(pages::api_failed(cx, headers, &e)),
     };
-    cx.inputs.push(deletion.cache);
-    let d = deletion.value?;
     let m = &cx.m;
     let by =
         d.by.clone()
@@ -1300,7 +1346,7 @@ async fn deleted_with(
             m.with("ts-deleted-banner", &[&by, &d.time, &d.reason])
         },
         log: link_to(
-            format!("/wiki/Special:Log?type=delete&page={}", title_url(title)),
+            format!("/wiki/Special:Log?type=delete&page={}", title_url(&logged)),
             m.get("ts-deleted-log-link"),
         ),
         content_html: None,
@@ -1328,14 +1374,18 @@ async fn deleted_with(
         }
     }
     let mut cookies = Vec::new();
-    if member && cx.holds("undelete") {
+    let talk = crate::discussion::subject_of(title, &cx.site).is_some();
+    let entity = !talk
+        && titles::prefix_of(title, &titles::table(&cx.site))
+            .is_some_and(|(ns, _)| ns.is_entity_namespace());
+    if (member || entity) && cx.holds("undelete") {
         let token = match site.client().token(incoming, "csrf").await {
             Ok(t) => t,
             Err(e) => return Some(pages::api_failed(cx, headers, &e)),
         };
         cx.inputs.push(token.value.cache);
         cookies = token.set_cookies;
-        let listed = if choose {
+        let listed = if choose && !talk {
             match site.client().deleted_revisions(incoming, title).await {
                 Ok(l) => {
                     cx.inputs.push(l.cache);

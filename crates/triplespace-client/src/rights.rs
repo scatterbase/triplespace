@@ -1015,17 +1015,23 @@ impl Client {
     }
 
     /// The newest `delete` log event of a title (`list=logevents&letype=delete&letitle=`),
-    /// if the viewer may see one: what a deleted page shows in place of its content.
+    /// if the viewer may see one: what a deleted page shows in place of its content. The log
+    /// of a talk page (`talk`) has the events of its threads too (16 §6.1), and the
+    /// deletion of one of them is not the talk page's.
     pub async fn deletion_of(
         &self,
         incoming: &Incoming,
         title: &str,
+        talk: bool,
     ) -> Result<Fetched<Option<Deletion>>, ClientError> {
+        // The `Thread` namespace (14 §1.2).
+        const THREAD: i64 = 214;
+        let limit = if talk { 50 } else { 1 };
         let r = self
             .get(
                 incoming,
                 &format!(
-                    "/w/api.php?action=query&list=logevents&letype=delete&letitle={}&lelimit=1&format=json&formatversion=2",
+                    "/w/api.php?action=query&list=logevents&letype=delete&letitle={}&lelimit={limit}&format=json&formatversion=2",
                     q(title)
                 ),
             )
@@ -1033,7 +1039,7 @@ impl Client {
         let v = check(&r)?;
         let value = v["query"]["logevents"]
             .as_array()
-            .and_then(|a| a.first())
+            .and_then(|a| a.iter().find(|e| !talk || e["ns"] != THREAD))
             .filter(|e| e["action"] == "delete")
             .map(|e| Deletion {
                 by: e["user"].as_str().map(str::to_string),

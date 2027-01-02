@@ -121,6 +121,32 @@ pub async fn talk_target<C: PgClient>(
     Ok(row.map(|r| (r.get(0), r.get(1))))
 }
 
+/// Whether a page is a deleted talk page without a title: its page was erased whole, or
+/// another page has the title, and it has no row of `view.page` to say that it is deleted
+/// (0126 A85).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn untitled_deleted<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    talk_page: u64,
+) -> Result<bool, Error> {
+    Ok(client
+        .query_opt(
+            "SELECT 1 FROM view.talk_page k
+             JOIN view.gone g ON g.tenant = k.tenant AND g.kind = $3
+              AND g.id = k.page_id::text AND g.deleted
+             WHERE k.tenant = $1 AND k.page_id = $2
+               AND NOT EXISTS (SELECT 1 FROM view.page p
+                               WHERE p.tenant = k.tenant AND p.page_id = k.page_id)",
+            &[&tenant, &db(talk_page), &crate::common::target_kind::PAGE],
+        )
+        .await?
+        .is_some())
+}
+
 /// Who wrote the post that a revision of a thread is: `None` when the revision is no post
 /// of the thread, `Some(None)` when the post names no author.
 ///

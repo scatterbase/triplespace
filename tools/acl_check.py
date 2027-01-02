@@ -2210,6 +2210,100 @@ def deletion(x):
            b.api(action="query", prop="revisions", rvprop="content", titles="Project:Secret"), ["Hush"])
 
 
+def talkdeletion(x):
+    """The talk page of an entity under the entity's restriction and its deletion, and a
+    talk page undeleted by itself (0023 A35, A36; 09 §6.2)."""
+    a, b, carol, anon, mallory = x.alice, x.bob, x.carol, x.anon, x.mallory
+
+    def discussed(word):
+        """An item with a thread on it: its ID, the thread and the talk page."""
+        item = a.new_item(f"About {word}")
+        st, r = a.rest("POST", "/thread", {"target": {"kind": "page", "id": a.page_id(f"Item:{item}")},
+                                           "subject": f"Subject {word}", "text": f"Post {word}.", "token": a.token()})
+        must(f"owner opens a thread on the {word} item", (st, r))
+        return item, r.get("thread"), a.rest("GET", f"/thread/{r.get('thread')}")[1]["home"]["talk_page_id"]
+
+    def probes(item, thread, talk):
+        title = f"Item talk:{item}"
+        return [
+            ("thread", lambda c: c.rest("GET", f"/thread/{thread}")),
+            ("thread history", lambda c: c.rest("GET", f"/page/{thread}/history")),
+            ("parse thread by ID", lambda c: c.api(action="parse", pageid=thread, prop="text|wikitext|displaytitle")),
+            ("talk page threads", lambda c: c.rest("GET", f"/page/{talk}/threads?posts=1")),
+            ("talk page history", lambda c: c.rest("GET", f"/page/{talk}/history")),
+            ("talk page revisions", lambda c: c.api(action="query", prop="revisions", rvprop="content|comment", titles=title)),
+            ("parse talk page", lambda c: c.api(action="parse", page=title, prop="text|wikitext|sections")),
+            ("parse talk page by ID", lambda c: c.api(action="parse", pageid=talk, prop="text|wikitext|sections")),
+            ("site talk page", lambda c: c.raw(f"/wiki/{title}")),
+            ("site item page", lambda c: c.raw(f"/wiki/Item:{item}")),
+            ("recentchanges", lambda c: c.api(action="query", list="recentchanges", rcprop="title|comment", rclimit=500)),
+            ("contributions", lambda c: c.api(action="query", list="usercontribs", ucuser="Alice", uclimit=500)),
+            ("talk page log", lambda c: c.api(action="query", list="logevents", letitle=title, lelimit=500)),
+        ]
+
+    def hidden(when, of, word, who):
+        for c in who:
+            for name, probe in probes(*of):
+                absent(f"talk of an item {when}, {name} as {c.name}", probe(c), [word])
+
+    def refusal(c, **named):
+        """An undeletion's answer without what the request itself named."""
+        r = c.post(action="undelete", token=c.token(), **named)
+        return json.dumps(r.get("error", r), sort_keys=True).replace(str(named.get("pageid")), "ID")
+
+    gone = discussed("zqgone11")
+    carried("the talk page of an item", probes(*gone), a, ["zqgone11"], "talk of an item deleted, {} as *")
+    must("sysop deletes the item with its talk page",
+         b.post(action="delete", title=f"Item:{gone[0]}", deletetalk=1, token=b.token()))
+    hidden("deleted", gone, "zqgone11", (anon, mallory))
+    must("the deletion group reads the thread", b.rest("GET", f"/thread/{gone[1]}"), "zqgone11")
+    for named in ({"title": f"Item talk:{gone[0]}"}, {"pageid": gone[2]}):
+        deny("a user without the right undeletes the talk page",
+             mallory.post(action="undelete", token=mallory.token(), **named))
+    must("sysop undeletes the talk page by its ID alone",
+         b.post(action="undelete", pageid=gone[2], token=b.token()))
+    must("the thread is read again", mallory.rest("GET", f"/thread/{gone[1]}"), "zqgone11")
+    absent("the item stays deleted", anon.api(action="wbgetentities", ids=gone[0]), ["About zqgone11"])
+
+    # Confidential with its talk page, and then deleted by a member.
+    kept = discussed("zqkept22")
+    shown("the talk page of an item", probes(*kept), a, ["zqkept22"],
+          [f"talk of an item {when}, {{}} as *" for when in (
+              "confidential", "confidential and deleted", "confidential and its talk page undeleted",
+              "confidential and undeleted")])
+    must("owner restricts the item with its talk page",
+         a.rest("PUT", f"/acl/entity/{kept[0]}",
+                {"restrictions": {"read": {"group": "board"}}, "talk": True, "token": a.token()}))
+    hidden("confidential", kept, "zqkept22", x.outsiders)
+    must("a member deletes it with its talk page",
+         carol.post(action="delete", title=f"Item:{kept[0]}", deletetalk=1, token=carol.token()))
+    hidden("confidential and deleted", kept, "zqkept22", x.outsiders)
+    never = refusal(b, pageid=987654321)
+    got = refusal(b, pageid=kept[2])
+    if got == never:
+        ok("a sysop outside the group is told what a page ID of nothing is told")
+    else:
+        finding("ALLOWED: a sysop outside the group learns of the talk page by undeleting it", f"{got} for {never}")
+    must("a member undeletes the talk page alone",
+         carol.post(action="undelete", title=f"Item talk:{kept[0]}", token=carol.token()))
+    hidden("confidential and its talk page undeleted", kept, "zqkept22", x.outsiders)
+    must("a member reads the thread", carol.rest("GET", f"/thread/{kept[1]}"), "zqkept22")
+    must("a member undeletes the item", carol.post(action="undelete", title=f"Item:{kept[0]}", token=carol.token()))
+    hidden("confidential and undeleted", kept, "zqkept22", x.outsiders)
+
+    # A talk page the deleter may not know of is left as it is, and nothing says so.
+    apart = discussed("zqapart33")
+    must("owner restricts the talk page alone",
+         a.rest("PUT", f"/acl/page/{apart[2]}", {"restrictions": {"read": {"group": "board"}}, "token": a.token()}))
+    r = b.post(action="delete", title=f"Item:{apart[0]}", deletetalk=1, token=b.token())
+    must("sysop outside the group deletes the item", r)
+    if sorted(r.get("delete", {})) == ["logid", "reason", "title"]:
+        ok("the answer says nothing of the talk page")
+    else:
+        finding("ALLOWED: a deletion's answer tells a sysop of a talk page they may not read", json.dumps(r)[:300])
+    must("a member reads the thread still", carol.rest("GET", f"/thread/{apart[1]}"), "zqapart33")
+
+
 def erasure(x):
     """`POST /record/{partition}/{offset}/erase` (01 §5; 0006 A38): refused without `ts-erase`,
     a sysop included; the owner in `suppress` erases an old revision's text, comment and
@@ -4042,6 +4136,7 @@ SECTIONS = [
     ("includes", includes), ("threads", threads), ("discussions", discussions), ("watching", watching),
     ("stream", stream),
     ("deletion", deletion),
+    ("talkdeletion", talkdeletion),
     ("erasure", erasure),
     ("moves", moves),
     ("projections", projections),

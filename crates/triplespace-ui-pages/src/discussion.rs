@@ -1010,6 +1010,13 @@ async fn talk(
         }
         Err(e) => return pages::api_failed(&cx, headers, &e),
     };
+    // A deleted talk page shows its deletion, as any deleted page does (19 §6.3).
+    if talk_id.is_none()
+        && let Some(r) =
+            crate::moderation::deleted(site, &mut cx, headers, incoming, &prefixed, None).await
+    {
+        return r;
+    }
     // The talk page of a subject that does not exist does not exist either (14 §1.3).
     if subject_id.is_none() && talk_id.is_none() && !user_talk {
         return pages::respond(&cx, headers, StatusCode::NOT_FOUND, |m| Page {

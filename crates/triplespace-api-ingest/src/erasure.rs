@@ -1635,7 +1635,7 @@ async fn erase_thread(
     }
     let offsets: Vec<u64> = targets.iter().map(|(o, _)| *o).collect();
     let stood = if whole {
-        Stood::of_thread(&*cx, tenant, page)
+        Stood::of_thread(&*cx, tenant, page, records)
             .await
             .map_err(EraseError::Store)?
     } else {
