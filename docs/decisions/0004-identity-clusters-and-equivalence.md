@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2027-01-02 (A34)
+- **Updated:** 2027-01-02 (A35)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -352,3 +352,10 @@ Replaced text: none; the sections gain the paragraphs above.
 - **Source:** Direct: Claude, while building the search for a merged ID (James: "Start on wbsearchentities by a merged ID next"), 2027-01-02; unconfirmed
 - **Change:** extends §1 (A30)
 - **Summary:** A text that is the ID of an entity merged into another finds the entity it was merged into, in `wbsearchentities`, in the `goto` of `GET /suggest` and in `GET /resolve`, which A30 left out. Each answers under the target's own ID, and `wbsearchentities` says in `match.text` and `aliases` which ID was typed. Wikibase's hit has the merged ID itself as its `id`, with the target's label; the target was chosen because a search is mostly asked by a picker, which writes the `id` it is given, and a value that names an alias stays as written (A30 (3)). The alias's own ACLs, and those of each ID it leads through, decide as they do for a read: one the caller may not read finds nothing, as an ID that does not exist does. A mirrored entity that the tenant itself merged is found as its target by its ID, though its shared label still finds it. `pageids=` for a merged item is not built: nothing keeps a merged entity's page ID where it can be looked up, so it needs a column and a migration. Chapter text: 04 §4.12. Replaced text: 04 §4.12 (the *Not built* list).
+
+### A35. A merged entity's page is found by its page ID
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building `pageids=` for a merged item (James: "Start on pageids= for a merged item next"), 2027-01-02; unconfirmed
+- **Change:** extends §1 (A30)
+- **Summary:** The page of an entity the tenant merged into another is found by its page ID as by its title, which A30 left out: a merge takes the entity's row out of `view.entity`, and the page ID went with it. The row of `view.retired` keeps it now, in `page_id`, as the record of the redirect has it. The calls made: (1) `pageids=` of `action=query`, `fromid` and `toid` of `action=compare` and a `page` member of an ACL set find the entity, which is where a page ID was read as an entity's before; what each answers, and to whom, is what it answers by title or ID. (2) **Only the tenant's own redirects keep one.** An entity merged upstream has no page here, and a column filled for each of Wikidata's redirects would serve nothing. (3) A migration fills in the rows there are from the log, so that no rebuild is needed. (4) A page ID that an entity has now names that entity before a merged one. Chapter text: 03 §4.4; 04 §4.12. Replaced text: 04 §4.12.

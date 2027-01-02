@@ -3203,7 +3203,7 @@ async fn identity_rows(client: &Client) -> Vec<String> {
     for sql in [
         "SELECT 'link|' || tenant || '|' || a || '|' || b || '|' || tier || '|' || status FROM view.link",
         "SELECT 'block|' || tenant || '|' || a || '|' || b FROM view.different_from",
-        "SELECT 'retired|' || tenant || '|' || entity_id || '|' || coalesce(target, '-') FROM view.retired",
+        "SELECT 'retired|' || tenant || '|' || entity_id || '|' || coalesce(target, '-') || '|' || coalesce(page_id::text, '-') FROM view.retired",
         "SELECT 'cluster|' || tenant || '|' || canonical_id || '|' || inferred FROM view.cluster",
         "SELECT 'member|' || tenant || '|' || namespace || '|' || entity_id FROM view.cluster_member",
     ] {
@@ -3469,6 +3469,11 @@ async fn a_local_merge_makes_an_alias() {
         .await,
         ["Q7>Q6", "Q8>Q6"]
     );
+    // Each keeps the page its ID had, and is found by it (04 §4.1; 03 §4.4).
+    for (page, id) in [(7, Some("Q7")), (8, Some("Q8")), (9, None)] {
+        let found = triplespace_projections::identity::alias_of_page(&client, TENANT, page).await;
+        assert_eq!(found.unwrap().as_deref(), id);
+    }
 
     // The history goes on: Q8 is an item again, and stands for itself.
     let restored = adopt(
@@ -3537,7 +3542,8 @@ async fn a_local_merge_makes_an_alias() {
         .unwrap();
     let live = identity_rows(store.client()).await;
     assert!(
-        live.iter().any(|r| r == &format!("retired|{TENANT}|Q8|Q6")),
+        live.iter()
+            .any(|r| r == &format!("retired|{TENANT}|Q8|Q6|8")),
         "{live:?}"
     );
     p.rebuild(&backend, &store, &ALL, 3).await.unwrap();

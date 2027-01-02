@@ -50,6 +50,15 @@ async fn fresh_database(name: &str) -> String {
         .unwrap()
 }
 
+async fn connect(database: &str) -> tokio_postgres::Client {
+    let config: Config = database.parse().unwrap();
+    let (db, connection) = config.connect(NoTls).await.expect("connect");
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    db
+}
+
 fn enc(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
@@ -422,6 +431,14 @@ impl Browser {
         found["redirects"]["to"].as_str().map(str::to_owned)
     }
 
+    /// The page that has an ID, as `prop=info` tells it.
+    async fn page(&mut self, id: u64) -> Value {
+        let v = self
+            .api(&format!("action=query&prop=info&pageids={id}"))
+            .await;
+        v["query"]["pages"][0].clone()
+    }
+
     async fn merged(&mut self, from: &str, to: &str, ignore: &str) -> Value {
         let mut fields = vec![("fromid", from), ("toid", to)];
         if !ignore.is_empty() {
@@ -593,11 +610,21 @@ async fn a_rollback_takes_a_merge_back() {
         .new_item(&json!({"labels": {"en": term("en", "The Moon")}}))
         .await;
     let (was_from, was_to) = (owner.entity(&from).await, owner.entity(&to).await);
+    let page = was_from["pageid"].as_u64().unwrap();
+    let whole = owner.page(page).await;
+    assert!(whole.get("redirect").is_none(), "{whole}");
     let r = bob.merged(&from, &to, "").await;
     assert_eq!(r["redirected"], 1, "{r}");
     assert_eq!(
         values(&owner.entity(&from).await, &p),
         [("a".to_string(), 1)]
+    );
+    // Its page keeps its ID, and is a redirect (04 §4.1).
+    let merged = owner.page(page).await;
+    assert_eq!(
+        (&merged["title"], &merged["redirect"]),
+        (&whole["title"], &json!(true)),
+        "{merged}"
     );
 
     // The target first: the page the source had is the target's until then.
@@ -613,6 +640,7 @@ async fn a_rollback_takes_a_merge_back() {
         }
     };
     assert_eq!(owner.alias(&from).await, None);
+    assert!(owner.page(page).await.get("redirect").is_none());
     same(&owner.entity(&from).await, &was_from);
     same(&owner.entity(&to).await, &was_to);
 
@@ -629,6 +657,22 @@ async fn a_rollback_takes_a_merge_back() {
     .expect("rebuild");
     assert_eq!((owner.entity(&from).await, owner.entity(&to).await), before);
     assert_eq!(owner.alias(&from).await.as_deref(), Some(to.as_str()));
+    let rebuilt = owner.page(page).await;
+    assert_eq!(rebuilt["redirect"], true, "{rebuilt}");
+
+    // 03 §4.4: a redirect an older server wrote is given its page ID by the migration.
+    let db = connect(&made.database).await;
+    db.batch_execute("UPDATE view.retired SET page_id = NULL")
+        .await
+        .unwrap();
+    assert_eq!(owner.page(page).await["missing"], true);
+    db.batch_execute("DELETE FROM ops.migration WHERE name = '0116_merged_page'")
+        .await
+        .unwrap();
+    drop(db);
+    let mut db = connect(&made.database).await;
+    triplespace_db::migrator().apply(&mut db).await.unwrap();
+    assert_eq!(owner.page(page).await, rebuilt);
 }
 
 // 0084 §2 (A4): what cannot be merged is refused with Wikibase's codes, and written nowhere.

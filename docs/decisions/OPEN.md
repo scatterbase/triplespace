@@ -29,6 +29,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0004 A32](0004-identity-clusters-and-equivalence.md#a32-a-redirect-is-written-by-two-modules-and-taken-back-by-remove) | 2027-01-02 | A redirect is written by two modules and taken back by `remove` |
 | [0004 A33](0004-identity-clusters-and-equivalence.md#a33-an-alias-is-keyed-by-the-id-that-was-asked-for) | 2027-01-02 | An alias is keyed by the ID that was asked for |
 | [0004 A34](0004-identity-clusters-and-equivalence.md#a34-a-search-for-an-aliass-id-finds-its-target) | 2027-01-02 | A search for an alias's ID finds its target |
+| [0004 A35](0004-identity-clusters-and-equivalence.md#a35-a-merged-entitys-page-is-found-by-its-page-id) | 2027-01-02 | A merged entity's page is found by its page ID |
 | [0005 A145](0005-crate-organization.md#a145-the-log-and-the-projection-trait-are-on-the-wasm-list) | 2026-12-30 | The log and the projection trait are on the wasm list |
 | [0006 A41](0006-log-integrity-and-erasure.md#a41-how-a-stale-base-is-patched) | 2026-12-12 | How a stale base is patched |
 | [0006 A46](0006-log-integrity-and-erasure.md#a46-how-the-base-check-is-held-and-refused) | 2026-12-13 | How the base check is held and refused |

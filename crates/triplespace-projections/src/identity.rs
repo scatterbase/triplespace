@@ -776,7 +776,7 @@ async fn restore(cx: &PgCx, tenant: &str, record: &Record) -> Result<Vec<String>
         links,
         blocks,
         alias,
-    } = left_under(cx, record).await?;
+    } = left_under(cx, tenant, record).await?;
     let mut seeds = Vec::new();
     for ((a, b), offsets) in links {
         for offset in offsets {
@@ -808,14 +808,22 @@ async fn restore(cx: &PgCx, tenant: &str, record: &Record) -> Result<Vec<String>
             seeds.extend([a, b]);
         }
     }
-    if let Some((from, to, offset)) = alias {
+    if let Some((from, to, offset, page)) = alias {
         let target = indexable(&[&to]).then_some(&to);
         let put = cx
             .execute(
-                "INSERT INTO view.retired (tenant, entity_id, target, \"partition\", \"offset\")
-                 VALUES ($1, $2, $3, $4, $5)
+                "INSERT INTO view.retired (tenant, entity_id, target, \"partition\", \"offset\",
+                                           page_id)
+                 VALUES ($1, $2, $3, $4, $5, $6)
                  ON CONFLICT (tenant, entity_id) DO NOTHING",
-                &[&tenant, &from, &target, &partition, &offset],
+                &[
+                    &tenant,
+                    &from,
+                    &target,
+                    &partition,
+                    &offset,
+                    &target.and(page),
+                ],
             )
             .await
             .map_err(|e| sql(&e))?;
@@ -831,11 +839,11 @@ async fn restore(cx: &PgCx, tenant: &str, record: &Record) -> Result<Vec<String>
 struct Left {
     links: BTreeMap<(String, String), Vec<i64>>,
     blocks: BTreeMap<(String, String), i64>,
-    alias: Option<(String, String, i64)>,
+    alias: Option<(String, String, i64, Option<i64>)>,
 }
 
 /// The records left under `record`'s key, folded in their order, for [`restore`].
-async fn left_under(cx: &PgCx, record: &Record) -> Result<Left, String> {
+async fn left_under(cx: &PgCx, tenant: &str, record: &Record) -> Result<Left, String> {
     let h = record.header();
     let Some(key) = h.key.as_deref() else {
         return Ok(Left::default());
@@ -844,7 +852,7 @@ async fn left_under(cx: &PgCx, record: &Record) -> Result<Left, String> {
     let mut blocks: BTreeMap<(String, String), i64> = BTreeMap::new();
     // Whether the key is retired, and to what: a redirect and the whole state that
     // brings the ID back are records of the retired ID's key too.
-    let mut alias: Option<(String, String, i64)> = None;
+    let mut alias: Option<(String, String, i64, Option<i64>)> = None;
     for (_, left) in scatter_log_postgres::log::read_by_key(cx, h.partition, key)
         .await
         .map_err(|e| e.to_string())?
@@ -870,6 +878,7 @@ async fn left_under(cx: &PgCx, record: &Record) -> Result<Left, String> {
                     from.as_str().to_string(),
                     to.as_str().to_string(),
                     offset_db(&left)?,
+                    page_of(tenant, &left)?,
                 ));
                 continue;
             }
@@ -1079,7 +1088,8 @@ async fn local_record(
 }
 
 /// Marks `id` retired on `tenant` (`''` for a shared mirror): an alias of `target`, or with
-/// none, deleted upstream. A target that the index cannot hold is none (03 §4.3).
+/// none, deleted upstream. A target that the index cannot hold is none (03 §4.3). Of a
+/// tenant's own redirect the row keeps the page's ID, by which [`alias_of_page`] finds it.
 async fn retire(
     cx: &PgCx,
     tenant: &str,
@@ -1089,17 +1099,33 @@ async fn retire(
 ) -> Result<(), String> {
     let target = target.filter(|t| indexable(&[t]));
     let partition = scatter_log_postgres::ids::partition_to_db(record.header().partition);
+    let page = target.and(page_of(tenant, record)?);
     cx.execute(
-        "INSERT INTO view.retired (tenant, entity_id, target, \"partition\", \"offset\")
-         VALUES ($1, $2, $3, $4, $5)
+        "INSERT INTO view.retired (tenant, entity_id, target, \"partition\", \"offset\", page_id)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (tenant, entity_id) DO UPDATE
            SET target = EXCLUDED.target, \"partition\" = EXCLUDED.\"partition\",
-               \"offset\" = EXCLUDED.\"offset\"",
-        &[&tenant, &id, &target, &partition, &offset_db(record)?],
+               \"offset\" = EXCLUDED.\"offset\", page_id = EXCLUDED.page_id",
+        &[
+            &tenant,
+            &id,
+            &target,
+            &partition,
+            &offset_db(record)?,
+            &page,
+        ],
     )
     .await
     .map_err(|e| sql(&e))?;
     Ok(())
+}
+
+/// The page ID a row of `view.retired` keeps of the record that retired its ID: none in a
+/// shared mirror, since an entity merged upstream has no page here (04 §4.1).
+fn page_of(tenant: &str, record: &Record) -> Result<Option<i64>, String> {
+    let page = record.header().page_id.filter(|_| !tenant.is_empty());
+    page.map(|p| i64::try_from(p).map_err(|e| e.to_string()))
+        .transpose()
 }
 
 /// Takes `id` out of the retired IDs of `tenant`; the IDs the change reaches (`id` and
@@ -1838,6 +1864,31 @@ pub async fn retired_to<C: PgClient>(
     ids: &[String],
 ) -> Result<BTreeMap<String, String>, String> {
     Ok(retired_among(client, tenant, ids).await?.0)
+}
+
+/// The entity whose page had this ID until the tenant's own redirect made its ID an alias:
+/// the page is there still, and is the redirect (04 §4.1). Asked of a page ID that no
+/// entity in `view.entity` has.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn alias_of_page<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    page_id: i64,
+) -> Result<Option<String>, tokio_postgres::Error> {
+    if tenant.is_empty() {
+        return Ok(None);
+    }
+    let row = client
+        .query_opt(
+            "SELECT entity_id FROM view.retired WHERE tenant = $1 AND page_id = $2
+             ORDER BY entity_id LIMIT 1",
+            &[&tenant, &page_id],
+        )
+        .await?;
+    Ok(row.map(|r| r.get(0)))
 }
 
 /// Whether the local records under an entity's key from an offset on leave its ID retired by
