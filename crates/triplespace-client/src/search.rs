@@ -22,7 +22,7 @@ pub struct Hit {
     pub label: Option<(String, String)>,
     /// The description to show, with its language.
     pub description: Option<(String, String)>,
-    /// What matched: `label` or `alias`.
+    /// What matched: `label`, `alias` or `entityId`.
     pub match_type: String,
     /// The text that matched, with its language.
     pub match_text: (String, String),

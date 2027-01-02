@@ -64,6 +64,10 @@ const ENTITIES: &[(&str, &str, Option<i64>, &str, bool)] = &[
 const TERMS: &[(&str, &str, i16, &str, &str)] = &[
     (TENANT, "Q9001", 1, "en", "Zylib"),
     (TENANT, "Q9002", 1, "en", "Zylib of Congress"),
+    // Texts that begin with the ID of another entity, and with the entity's own.
+    (TENANT, "Q9001", 3, "en", "Q9001 itself"),
+    (TENANT, "Q9002", 3, "en", "Q9001 papers"),
+    (TENANT, "Q9003", 3, "en", "Q9001 files"),
     (TENANT, "Q9003", 1, "en", "Zylibrarian"),
     (TENANT, "Q9005", 1, "en", "LT"),
     ("", "WDQ9", 1, "en", "Zylibrarything"),
@@ -241,6 +245,30 @@ async fn entities_are_ranked_and_one_per_cluster() {
     let (rest, v) = found(&api, "search=zyli&language=en&limit=2&continue=2").await;
     assert_eq!(rest, ["Q9003", "Q9001"], "{v}");
 
+    // An entity is found by its ID, whatever its label, and by that of any member of its
+    // cluster; it leads what the text begins, and the pages after it neither repeat nor
+    // skip one.
+    let (ids, v) = found(&api, "search=wdq9&language=en").await;
+    assert_eq!(ids, ["Q9005"], "{v}");
+    assert_eq!(
+        v["search"][0]["match"],
+        serde_json::json!({"type": "entityId", "text": "WDQ9"}),
+        "{v}"
+    );
+    assert_eq!(v["search"][0]["label"], "LT", "{v}");
+    let (ids, v) = found(&api, "search=Q9001&language=en").await;
+    assert_eq!(ids, ["Q9001", "Q9002", "Q9003"], "{v}");
+    for (at, id, more) in [(0, "Q9001", true), (1, "Q9002", true), (2, "Q9003", false)] {
+        let query = format!("search=Q9001&language=en&limit=1&continue={at}");
+        let (ids, v) = found(&api, &query).await;
+        assert_eq!(ids, [id], "{v}");
+        assert_eq!(v.get("search-continue").is_some(), more, "{v}");
+    }
+    for id in ["Q9006", "Q9999"] {
+        let (ids, v) = found(&api, &format!("search={id}&language=en")).await;
+        assert!(ids.is_empty(), "a deleted one, and one there is not: {v}");
+    }
+
     // The requested language and its fallbacks: `de-at` reads German, then `mul` and
     // English; `strictlanguage` reads the language alone.
     let (ids, v) = found(&api, "search=zylibrari&language=de-at").await;
@@ -303,6 +331,7 @@ async fn the_search_reads_an_index_without_descriptions() {
         &["en".to_string()],
         "zylib",
         &["item".to_string()],
+        None,
         50,
         0,
     )

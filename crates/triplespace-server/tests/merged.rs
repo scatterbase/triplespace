@@ -449,6 +449,45 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
     let (_, v, _) = anon.rest("/labels?ids=Q2&language=en").await;
     assert!(v["labels"]["Q2"].to_string().contains("Kept"), "{v}");
 
+    // 04 §4.12 (0004 A34). Searched for, it finds the target, by the ID that was typed; and
+    // the search box and the resolver go there.
+    for (typed, from) in [("Q2", "Q2"), ("q3", "Q3"), ("Merged%20twice%20(Q3)", "Q3")] {
+        let path =
+            format!("/w/api.php?action=wbsearchentities&search={typed}&language=en&format=json");
+        let g = anon.get(&path).await;
+        let v: Value = serde_json::from_str(&g.body).unwrap();
+        assert_eq!(v["search"].as_array().unwrap().len(), 1, "{v}");
+        let hit = &v["search"][0];
+        assert_eq!(hit["id"], "Q1", "{v}");
+        assert_eq!(hit["title"], "Item:Q1", "{v}");
+        assert_eq!(hit["label"], "Kept", "{v}");
+        assert_eq!(
+            hit["match"],
+            json!({"type": "entityId", "text": from}),
+            "{v}"
+        );
+        assert_eq!(hit["aliases"], json!([from]), "{v}");
+        let tags = g.headers["cache-tag"].to_str().unwrap();
+        for id in ["Q1", "Q2", from] {
+            assert!(tags.contains(&format!("entity:{id}")), "{id}: {tags}");
+        }
+    }
+    let goes = json!({"kind": "entity", "id": "Q1", "title": "Item:Q1"});
+    let (_, v, tags) = anon.rest("/suggest?q=Q3").await;
+    assert_eq!(v["goto"], goes, "{v}");
+    assert!(tags.contains("entity:Q2"), "{tags}");
+    let (status, v, tags) = anon.rest("/resolve?q=Q3").await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["id"], "Q1", "{v}");
+    assert!(tags.contains("entity:Q2"), "{tags}");
+    // Not as another type, and not where the redirects lead to no entity.
+    for query in ["search=Q2&type=property", "search=Q7&type=item"] {
+        let v = anon
+            .api(&format!("action=wbsearchentities&language=en&{query}"))
+            .await;
+        assert_eq!(v["search"], json!([]), "{query}: {v}");
+    }
+
     // What is the ID's own stays there: its history, and what still names it.
     let (status, own, _) = anon.rest("/entity/Q2/history").await;
     assert_eq!(status, StatusCode::OK, "{own}");
@@ -562,6 +601,9 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
         format!("{REST}/labels?ids=Q5&language=en"),
         "/w/api.php?action=wbgetclaims&entity=Q5&format=json".into(),
         "/w/api.php?action=query&prop=info&titles=Item:Q5&redirects=1&format=json".into(),
+        "/w/api.php?action=wbsearchentities&search=Q5&language=en&format=json".into(),
+        format!("{REST}/suggest?q=Q5"),
+        format!("{REST}/resolve?q=Q5"),
     ] {
         let g = anon.get(&path).await;
         let tags = g.headers.get("cache-tag");
@@ -572,6 +614,10 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
         );
         assert_ne!(g.status, StatusCode::FOUND, "{path}");
     }
+    let v = owner
+        .api("action=wbsearchentities&search=Q5&language=en")
+        .await;
+    assert_eq!(v["search"][0]["id"], "Q6", "{v}");
     let v = owner.api("action=wbgetentities&ids=Q5").await;
     assert_eq!(
         v["entities"]["Q5"]["redirects"],
@@ -594,6 +640,10 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
     assert!(v["entities"]["Q3"].get("missing").is_some(), "{v}");
     let (status, _, _) = anon.rest("/entity/Q3/page").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let v = anon
+        .api("action=wbsearchentities&search=Q3&language=en")
+        .await;
+    assert_eq!(v["search"], json!([]), "{v}");
     let (status, _, _) = anon.rest("/entity/Q3/history").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
@@ -615,6 +665,10 @@ async fn a_merged_id_is_answered_as_a_redirect_to_its_target() {
     assert!(v["entities"]["Q3"].get("missing").is_some(), "{v}");
     let (status, _, _) = anon.rest("/entity/Q3/page").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let v = anon
+        .api("action=wbsearchentities&search=Q3&language=en")
+        .await;
+    assert_eq!(v["search"], json!([]), "{v}");
     let (status, _, _) = anon.rest("/entity/Q3/history").await;
     assert_eq!(status, StatusCode::OK);
 

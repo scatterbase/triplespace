@@ -546,6 +546,9 @@ def leaks(x):
         ("wbformatvalue of it", lambda c: c.api(action="wbformatvalue", generate="text/html", datavalue=json.dumps({"type": "wikibase-entityid", "value": {"entity-type": "item", "id": gem}})), CONTENT + ["href"]),
         ("wbformatvalue with it as a unit", lambda c: c.api(action="wbformatvalue", generate="text/plain", datavalue=json.dumps({"type": "quantity", "value": {"amount": "+1", "unit": gem}})), CONTENT),
         ("wbsearchentities label", lambda c: c.api(action="wbsearchentities", search="Hidden", language="en"), [gem, "Hidden Gem", "secretdesc"]),
+        ("wbsearchentities ID", lambda c: c.api(action="wbsearchentities", search=gem, language="en"), CONTENT + ["pageid"]),
+        ("REST suggest of its ID", lambda c: c.rest("GET", f"/suggest?q={gem}"), CONTENT + ["goto"]),
+        ("REST resolve of its ID", lambda c: c.rest("GET", f"/resolve?q={gem}"), CONTENT + ["title"]),
         ("wbsearchentities description", lambda c: c.api(action="wbsearchentities", search="secretdesc", language="en"), [gem, "Hidden Gem"]),
         ("prop=info item title", lambda c: c.api(action="query", prop="info", titles=f"Item:{gem}"), CONTENT + ["lastrevid"]),
         ("templates", lambda c: c.api(action="query", prop="templates", titles="Project:Open"), CONTENT),
@@ -3813,6 +3816,11 @@ def merges(x):
     for who in x.outsiders:
         r = who.api(action="wbgetentities", ids=bare_hidden)
         absent(f"{who.name} reads where a confidential redirect leads", r, [word, hidden])
+        for name, probe in (
+                ("wbsearchentities", lambda q, w=who: w.api(action="wbsearchentities", search=q, language="en")),
+                ("suggest", lambda q, w=who: w.rest("GET", f"/suggest?q={q}")),
+                ("resolve", lambda q, w=who: w.rest("GET", f"/resolve?q={q}"))):
+            absent(f"{who.name} looks a confidential redirect up with {name}", probe(bare_hidden), [word, hidden])
 
 
 def statements(x):

@@ -1744,7 +1744,7 @@ async fn a_value_no_index_can_hold_stops_no_projection() {
         for (lang, label) in wide.into_iter().chain([("de", &text)]) {
             let (chain, types) = ([lang.to_string()], ["item".to_string()]);
             let hidden = Hidden::default();
-            let (found, _) = hits(client, TENANT, &hidden, &chain, label, &types, 5, 0)
+            let (found, _) = hits(client, TENANT, &hidden, &chain, label, &types, None, 5, 0)
                 .await
                 .unwrap();
             let ids: Vec<&str> = found.iter().map(|h| h.id.as_str()).collect();

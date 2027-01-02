@@ -303,6 +303,29 @@ pub async fn labels_in<C: PgClient>(
         .collect())
 }
 
+/// What of an entity a search matched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Matched {
+    /// A label.
+    Label,
+    /// An alias.
+    Alias,
+    /// Its ID, or one that stands for it.
+    Id,
+}
+
+impl Matched {
+    /// Wikibase's name for it: `match.type` in `wbsearchentities`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Label => "label",
+            Self::Alias => "alias",
+            Self::Id => "entityId",
+        }
+    }
+}
+
 /// An entity a search found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
@@ -312,11 +335,11 @@ pub struct Hit {
     pub entity_type: String,
     /// Its page ID.
     pub page_id: i64,
-    /// Whether an alias matched, rather than a label.
-    pub alias: bool,
-    /// The language of the text that matched.
+    /// What matched.
+    pub matched: Matched,
+    /// The language of the text that matched: empty for an ID, which is in none.
     pub lang: String,
-    /// The text that matched.
+    /// The text that matched: of an ID, the one asked for, whichever entity it stands for.
     pub text: String,
     /// The label to display, `(language, text)`, in the first language of the chain
     /// that has one.
@@ -332,7 +355,7 @@ pub const CANDIDATES: i64 = 2000;
 /// `search` in a language of `chain`, from `offset`, at most `limit`; and whether there
 /// are more. One per cluster, the best first: an exact match, then the most referred to,
 /// then the shortest text. A long text is found by the start of it, which is what its row
-/// holds (03 §4.3).
+/// holds (03 §4.3). `except` is an entity to leave out: one the caller lists already.
 ///
 /// The kinds are written out in the statement, not passed to it: `term_prefix` leaves
 /// descriptions out (03 §4.3; 0082 A3), and Postgres uses it only for a query it can see
@@ -349,6 +372,7 @@ pub async fn hits<C: PgClient>(
     chain: &[String],
     search: &str,
     types: &[String],
+    except: Option<&str>,
     limit: u32,
     offset: u32,
 ) -> Result<(Vec<Hit>, bool), Error> {
@@ -387,6 +411,7 @@ pub async fn hits<C: PgClient>(
              )
              SELECT c.id, c.type, c.page_id, c.kind, c.lang, c.text
              FROM c
+             WHERE c.id IS DISTINCT FROM $12
              ORDER BY c.exact DESC,
                       (SELECT coalesce(sum(n.refs), 0) FROM view.entity_ref_count n
                        WHERE n.tenant IN ($1, '')
@@ -411,6 +436,7 @@ pub async fn hits<C: PgClient>(
                 &CANDIDATES,
                 &i64::from(offset),
                 &hidden.graph_list(),
+                &except,
             ],
         )
         .await?;
@@ -423,7 +449,11 @@ pub async fn hits<C: PgClient>(
             id,
             entity_type: r.get(1),
             page_id: r.get(2),
-            alias: r.get::<_, i16>(3) == 3,
+            matched: if r.get::<_, i16>(3) == 3 {
+                Matched::Alias
+            } else {
+                Matched::Label
+            },
             lang: r.get(4),
             text: r.get(5),
             label,
@@ -506,7 +536,7 @@ pub async fn readable_rows<C: PgClient>(
 }
 
 /// The entity to name for `id`, if this viewer may read it: its cluster's canonical member
-/// where the viewer may read that, else itself. Its ID and type.
+/// where the viewer may read that, else itself. Its ID, type and page ID.
 ///
 /// # Errors
 ///
@@ -516,7 +546,7 @@ pub async fn canonical_readable<C: PgClient>(
     tenant: &str,
     hidden: &Hidden,
     id: &str,
-) -> Result<Option<(String, String)>, Error> {
+) -> Result<Option<(String, String, i64)>, Error> {
     if hidden.every_entity() {
         return Ok(None);
     }
@@ -527,10 +557,10 @@ pub async fn canonical_readable<C: PgClient>(
     let row = client
         .query_opt(
             &format!(
-                "SELECT r.id, r.type
+                "SELECT r.id, r.type, r.page_id
                  FROM view.entity e
                  JOIN LATERAL (
-                   SELECT x.id, x.type FROM view.entity x
+                   SELECT x.id, x.type, x.page_id FROM view.entity x
                    WHERE x.tenant IN ($1, '') AND x.id IN (e.canonical_id, e.id) AND {x}
                    ORDER BY (x.id = e.canonical_id) DESC, (x.tenant = $1) DESC
                    LIMIT 1) r ON true
@@ -547,7 +577,7 @@ pub async fn canonical_readable<C: PgClient>(
             ],
         )
         .await?;
-    Ok(row.map(|r| (r.get(0), r.get(1))))
+    Ok(row.map(|r| (r.get(0), r.get(1), r.get(2))))
 }
 
 /// An entity that refers to another.

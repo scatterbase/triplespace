@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2027-01-01 (A54)
+- **Updated:** 2027-01-02 (A55)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -538,3 +538,10 @@ Replaced text: none.
 - **Summary:** A tenant's own site aliases (0026 A21) are applied when an entity is read, with the lists of hosts and after L1, so a change of them is a change of what every answer about an entity says, and is treated as a change of the lists is (A53): the tenant's L0 epoch moves and its tag is queued with the reason `setting`. L0 holds the aliases beside the lists. Chapter text: 03 §9.6, §12.2.
 
 Replaced text: none.
+
+### A55. `wbsearchentities` finds an entity by its ID
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building the search for a merged ID, 2027-01-02; unconfirmed
+- **Change:** extends §7, §8
+- **Summary:** A text that is an entity's ID, or whose last word is, finds that entity of the `type` asked for, as Wikibase's does, before the entities whose label or alias begins with the text. §7 left an ID to the title resolver, which serves the site's search box; a client of `wbsearchentities` has no other call, and one of Wikibase's documented examples is a search for an ID. The hit has `match.type` `entityId` and no language. Any member of a cluster finds it, as at every entry point (0004 A27). Two differences from Wikibase, which reads the last word of any text: the last word of an address is not read, because the `Q42` of a Wikidata address is not this wiki's; and a Domain's bare key is not an ID here (0017 §1). `list=search` is as it was. Chapter text: 03 §11.2, §11.6. Replaced text: 03 §11.2.

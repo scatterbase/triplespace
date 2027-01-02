@@ -714,6 +714,12 @@ async fn mirrored_items_are_redirected_or_linked() {
     let r = bob.merged("WDQ43", "WDQ42", "").await;
     assert_eq!(r["redirected"], 1, "{r}");
     assert_eq!(owner.alias("WDQ43").await.as_deref(), Some("WDQ42"));
+    // Searched for by its ID it finds the other, though the mirror holds it still (0004 A34).
+    let v = owner
+        .api("action=wbsearchentities&search=WDQ43&language=en")
+        .await;
+    assert_eq!(v["search"][0]["id"], "WDQ42", "{v}");
+    assert_eq!(v["search"][0]["match"]["text"], "WDQ43", "{v}");
     let adams = owner.entity("WDQ42").await;
     assert_eq!(values(&adams, &p), [("ours".to_string(), 0)]);
     // Upstream's content is not moved.

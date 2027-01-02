@@ -8,6 +8,10 @@
 //!   (`canonical_id`, 0004 §4) where the caller may read it. An exact match leads, then
 //!   the entities most referred to (`view.entity_ref_count`, summed over the cluster:
 //!   03 §4.2), then the shorter text.
+//! - **An entity is found by its ID** too, as in Wikibase, in `wbsearchentities`: the text
+//!   is one, or its last word is ([`searched_ids`]). That hit leads. An ID merged into
+//!   another finds the entity it was merged into (04 §4.12), here, in `GET /suggest`'s
+//!   `goto` and in `GET /resolve` alike ([`named`]).
 //! - **Pages** are found by a prefix of their title on `view.page`, and by the words of
 //!   their title and latest text in `view.page_text`.
 //! - Every result filters by the caller's hidden set (09 §5.3; 03 §11.5): a confidential
@@ -26,11 +30,15 @@
 use std::future::Future;
 use std::time::Duration;
 
+use scatter_wikibase_ids::{IdForm, TriplespaceId as _};
+use scatter_wikibase_model::id::EntityId;
 use serde_json::{Value, json};
-use triplespace_projections::acl_read::Hidden;
+use triplespace_projections::acl_read::{Held, Hidden};
+use triplespace_projections::queries::entities as rows;
 
 use crate::api::Ctx;
-use crate::entity_json::title_of;
+use crate::entity_json::{canonical_in, title_of};
+use crate::modules::entities::parse_id;
 use crate::pages::Site;
 use crate::response::{ApiError, ApiResponse};
 
@@ -72,8 +80,141 @@ pub async fn bounded<T>(
         .map_err(|_| timed_out())?
 }
 
-/// An entity a search found.
-pub use triplespace_projections::queries::entities::Hit as EntityHit;
+/// An entity a search found, and what of it matched.
+pub use triplespace_projections::queries::entities::{Hit as EntityHit, Matched};
+
+/// The IDs a text searched for may name, as Wikibase reads one: the whole text, however
+/// cased, else its last word, as in `Douglas Adams (Q42)`, where that has a digit: a name's
+/// last word may have the shape of a foreign ID. The last word of an address is not read:
+/// the `Q42` another site's ends with is not this wiki's.
+#[must_use]
+pub fn searched_ids(text: &str) -> Vec<String> {
+    let text = text.trim();
+    let word = text
+        .trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
+        .rsplit(|c: char| !c.is_ascii_alphanumeric())
+        .next()
+        .filter(|_| text.chars().any(char::is_whitespace) || text.starts_with('('))
+        .filter(|w| w.bytes().any(|b| b.is_ascii_digit()) && !text.contains("://"));
+    let mut out: Vec<String> = Vec::new();
+    for t in [Some(text), word].into_iter().flatten() {
+        if t.is_empty() || t.chars().any(char::is_whitespace) {
+            continue;
+        }
+        // A key's case is its type's to fold; any other ID is written in capitals.
+        let upper = (!t.contains(':')).then(|| t.to_ascii_uppercase());
+        for form in [Some(t), upper.as_deref()].into_iter().flatten() {
+            if let Ok(id) = parse_id(form)
+                && !out.iter().any(|x| x == id.as_str())
+            {
+                out.push(id.as_str().to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The entity an ID names for a reader ([`named`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    /// The entity: its cluster's canonical member where the reader may read that.
+    pub id: String,
+    /// Its type.
+    pub entity_type: String,
+    /// Its page ID.
+    pub page_id: i64,
+    /// The ID that names it, in its normal form.
+    pub asked: String,
+    /// Where that ID was merged into another, the IDs between, in order. An answer changes
+    /// when one of them, or the ID asked for, comes to stand for something else.
+    pub through: Vec<String>,
+}
+
+impl Named {
+    /// The IDs an answer that names the entity depends on, each once: itself, the ID that
+    /// was asked for and those between.
+    #[must_use]
+    pub fn about(&self) -> Vec<String> {
+        let mut out = vec![self.id.clone()];
+        for id in std::iter::once(&self.asked).chain(&self.through) {
+            if !out.contains(id) {
+                out.push(id.clone());
+            }
+        }
+        out
+    }
+}
+
+/// The first of `ids` that names an entity the reader may read, and that entity: the
+/// canonical member of its cluster, and for an ID that was merged into another (04 §4.1,
+/// §4.12), or is a key-mapped provider's own, the entity it stands for. An alias the reader
+/// may not read, or that leads through one, names nothing (0004 A30).
+///
+/// # Errors
+///
+/// The database's.
+// 04 §4.12 (0004 A30, A34)
+pub async fn named(
+    db: &tokio_postgres::Client,
+    tenant: &str,
+    registry: &scatter_providers::Registry,
+    hidden: &Hidden,
+    ids: &[String],
+) -> Result<Option<Named>, String> {
+    if hidden.every_entity() {
+        return Ok(None);
+    }
+    let sql = |e: tokio_postgres::Error| e.to_string();
+    for raw in ids {
+        let Ok(id) = EntityId::parse(raw) else {
+            continue;
+        };
+        let id = canonical_in(id, registry);
+        if id.form() == IdForm::Foreign && registry.parse_foreign_id(id.as_str()).is_err() {
+            continue;
+        }
+        // An ID the tenant holds itself stands for itself. A mirrored entity the tenant
+        // merged into another has the mirror's row still, and is an alias all the same.
+        let alias = if rows::held_by_tenant(db, tenant, id.as_str())
+            .await
+            .map_err(sql)?
+        {
+            None
+        } else {
+            triplespace_projections::read::alias(db, registry, tenant, &id).await?
+        };
+        let (target, through) = match alias {
+            Some(alias) => {
+                let mut readable = true;
+                for x in std::iter::once(&id).chain(&alias.through) {
+                    let held = Held::read(db, tenant, x.as_str()).await?;
+                    readable &= !hidden.entity(x.as_str(), &held);
+                }
+                if !readable {
+                    continue;
+                }
+                let through = alias.through.iter().map(|x| x.as_str().to_string());
+                (alias.target, through.collect())
+            }
+            None => (id.clone(), Vec::new()),
+        };
+        // The graph serving each is tested as the search tests it (0056 §8): an entity a
+        // restricted graph holds is not held, for this reader.
+        let found = rows::canonical_readable(db, tenant, hidden, target.as_str())
+            .await
+            .map_err(sql)?;
+        if let Some((entity, entity_type, page_id)) = found {
+            return Ok(Some(Named {
+                id: entity,
+                entity_type,
+                page_id,
+                asked: id.as_str().to_string(),
+                through,
+            }));
+        }
+    }
+    Ok(None)
+}
 
 /// The page title of a hit: `Item:Q6`, `Domain:example.org`.
 #[must_use]
@@ -114,7 +255,7 @@ pub fn language_chain(language: &str, strict: bool) -> Vec<String> {
 
 /// The entities of `types` with a label or alias that begins with `search` in a language
 /// of `chain`, from `offset`, at most `limit`; and whether there are more. One per
-/// cluster, the best first (the module's ordering).
+/// cluster, the best first (the module's ordering), less `except`.
 ///
 /// # Errors
 ///
@@ -127,11 +268,12 @@ pub async fn entity_hits(
     chain: &[String],
     search: &str,
     types: &[String],
+    except: Option<&str>,
     limit: u32,
     offset: u32,
 ) -> Result<(Vec<EntityHit>, bool), tokio_postgres::Error> {
     triplespace_projections::queries::entities::hits(
-        db, tenant, hidden, chain, search, types, limit, offset,
+        db, tenant, hidden, chain, search, types, except, limit, offset,
     )
     .await
 }
@@ -170,8 +312,64 @@ async fn prefer_hits(
     Ok(())
 }
 
-/// Runs `wbsearchentities` (compat §4.1): [`entity_hits`] in Wikibase's response shape.
-/// Its public form carries the `Cache-Tag` of each entity it lists.
+/// A page of `wbsearchentities`, from `offset`, at most `limit`, and whether there are more:
+/// the entity of `entity_type` the text names by its ID leads ([`named`]), then
+/// [`entity_hits`] without it. With the page, the IDs that one depends on.
+#[allow(clippy::too_many_arguments)]
+async fn by_id_then_terms(
+    db: &tokio_postgres::Client,
+    tenant: &str,
+    registry: &scatter_providers::Registry,
+    hidden: &Hidden,
+    chain: &[String],
+    search: &str,
+    entity_type: &str,
+    limit: u32,
+    offset: u32,
+) -> Result<(Vec<EntityHit>, bool, Vec<String>), ApiError> {
+    let named = named(db, tenant, registry, hidden, &searched_ids(search))
+        .await
+        .map_err(ApiError::internal)?
+        .filter(|n| n.entity_type == entity_type);
+    let types = [entity_type.to_string()];
+    let except = named.as_ref().map(|n| n.id.as_str());
+    // The hit by ID is the first of the list, so each page after it starts one term later.
+    let leads = named.is_some() && offset == 0;
+    let (mut hits, more) = entity_hits(
+        db,
+        tenant,
+        hidden,
+        chain,
+        search,
+        &types,
+        except,
+        limit - u32::from(leads),
+        offset - u32::from(named.is_some() && !leads),
+    )
+    .await?;
+    let about = named.as_ref().map(Named::about).unwrap_or_default();
+    if let Some(n) = named.filter(|_| leads) {
+        let (label, description) = rows::display_terms(db, tenant, &n.id, chain).await?;
+        hits.insert(
+            0,
+            EntityHit {
+                id: n.id,
+                entity_type: n.entity_type,
+                page_id: n.page_id,
+                matched: Matched::Id,
+                lang: String::new(),
+                text: n.asked,
+                label,
+                description,
+            },
+        );
+    }
+    Ok((hits, more, about))
+}
+
+/// Runs `wbsearchentities` (compat §4.1): the entity the text names by its ID, then
+/// [`entity_hits`], in Wikibase's response shape. Its public form carries the `Cache-Tag`
+/// of each entity it lists, and of each ID a merged one leads through.
 pub async fn wbsearchentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     ctx.caller.require("read")?;
     let search = ctx.params.required("search")?.to_string();
@@ -189,14 +387,16 @@ pub async fn wbsearchentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let chain = language_chain(&language, ctx.params.flag("strictlanguage"));
     let prefer = ctx.params.list("prefer");
     let c: &Ctx = ctx;
-    let (hits, more) = bounded(c.db(), c.app.pools(), async {
-        let (mut hits, more) = entity_hits(
+    let registry = c.registry().await?;
+    let (hits, more, about) = bounded(c.db(), c.app.pools(), async {
+        let (mut hits, more, about) = by_id_then_terms(
             c.db(),
             &c.tenant.slug,
+            registry,
             &hidden,
             &chain,
             &search,
-            std::slice::from_ref(&entity_type),
+            &entity_type,
             limit,
             offset,
         )
@@ -206,9 +406,11 @@ pub async fn wbsearchentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 .await
                 .map_err(ApiError::internal)?;
         }
-        Ok((hits, more))
+        Ok((hits, more, about))
     })
     .await?;
+    ctx.subjects
+        .extend(about.into_iter().map(crate::http_cache::Subject::Entity));
     let base = ctx.tenant.base.trim_end_matches('/').to_string();
     let public = ctx.tenant.public_base.trim_end_matches('/').to_string();
     let mut results = Vec::new();
@@ -225,12 +427,12 @@ pub async fn wbsearchentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             "url": format!("{public}/wiki/{}", scatter_titles::underscored(&title)),
             "concepturi": format!("{base}/entity/{}", h.id),
             "display": {},
-            "match": {
-                "type": if h.alias { "alias" } else { "label" },
-                "language": h.lang,
-                "text": h.text,
-            },
+            "match": {"type": h.matched.name(), "text": h.text},
         });
+        // An ID is in no language, and Wikibase names none for it.
+        if h.matched != Matched::Id {
+            entry["match"]["language"] = json!(h.lang);
+        }
         if let Some(l) = &h.label {
             entry["label"] = json!(l.1);
             entry["display"]["label"] = json!({"value": l.1, "language": l.0});
@@ -239,7 +441,7 @@ pub async fn wbsearchentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             entry["description"] = json!(d.1);
             entry["display"]["description"] = json!({"value": d.1, "language": d.0});
         }
-        if h.alias {
+        if h.matched != Matched::Label {
             entry["aliases"] = json!([h.text]);
         }
         results.push(entry);
@@ -616,6 +818,7 @@ pub async fn search(
             &chain,
             &text,
             &types,
+            None,
             wanted,
             0,
         )
@@ -747,6 +950,38 @@ mod tests {
         assert_eq!(language_chain("en", false), ["en", "mul"]);
         assert_eq!(language_chain("de", true), ["de"]);
         assert_eq!(language_chain("mul", false), ["mul"]);
+    }
+
+    // 03 §11.6 (0014 A55): a text that is an ID, or ends in one, however cased.
+    #[test]
+    fn a_text_names_the_id_it_is_or_ends_in() {
+        let first = |t: &str| searched_ids(t).first().cloned();
+        for (text, id) in [
+            ("Q42", "Q42"),
+            (" q42 ", "Q42"),
+            ("wdq42", "WDQ42"),
+            ("Item:Q42", "Q42"),
+            ("domain:Example.ORG", "domain:example.org"),
+            ("(Q42)", "Q42"),
+            ("Douglas Adams (Q42)", "Q42"),
+            ("Douglas Adams q42", "Q42"),
+        ] {
+            assert_eq!(first(text).as_deref(), Some(id), "{text}");
+        }
+        for text in [
+            "",
+            "Douglas Adams",
+            "see https://www.wikidata.org/wiki/Q42",
+            "Q",
+        ] {
+            assert!(
+                searched_ids(text).is_empty(),
+                "{text}: {:?}",
+                searched_ids(text)
+            );
+        }
+        let address = searched_ids("https://www.wikidata.org/wiki/Q42");
+        assert!(!address.iter().any(|id| id == "Q42"), "{address:?}");
     }
 
     #[test]

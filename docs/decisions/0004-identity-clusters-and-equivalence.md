@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2027-01-02 (A33)
+- **Updated:** 2027-01-02 (A34)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -345,3 +345,10 @@ Replaced text: none; the sections gain the paragraphs above.
 - **Source:** Direct: Claude, while building `wbmergeitems`, whose check with WikibaseIntegrator found it, 2027-01-02; unconfirmed
 - **Change:** corrects §1
 - **Summary:** `wbgetentities` answers an alias under the ID that was asked for, with the target's `id` inside and `redirects` beside it, as Wikibase does (`GetEntities` passes the requested ID to `ResultBuilder::addEntityRevision`, which keys by it). The first part of SCA-610 keyed it by the target's ID and said that was Wikibase's way, and WikibaseIntegrator, which looks its entity up by the ID it asked for, could not read a merged item. `ts-visibility` and `ts-badges` use the same key. `Special:EntityData` keys by the target, as Wikibase does there. Chapter text: 04 §4.12, which did not say the key. Replaced text: 04 §4.12.
+
+### A34. A search for an alias's ID finds its target
+
+- **Date:** 2027-01-02
+- **Source:** Direct: Claude, while building the search for a merged ID (James: "Start on wbsearchentities by a merged ID next"), 2027-01-02; unconfirmed
+- **Change:** extends §1 (A30)
+- **Summary:** A text that is the ID of an entity merged into another finds the entity it was merged into, in `wbsearchentities`, in the `goto` of `GET /suggest` and in `GET /resolve`, which A30 left out. Each answers under the target's own ID, and `wbsearchentities` says in `match.text` and `aliases` which ID was typed. Wikibase's hit has the merged ID itself as its `id`, with the target's label; the target was chosen because a search is mostly asked by a picker, which writes the `id` it is given, and a value that names an alias stays as written (A30 (3)). The alias's own ACLs, and those of each ID it leads through, decide as they do for a read: one the caller may not read finds nothing, as an ID that does not exist does. A mirrored entity that the tenant itself merged is found as its target by its ID, though its shared label still finds it. `pageids=` for a merged item is not built: nothing keeps a merged entity's page ID where it can be looked up, so it needs a column and a migration. Chapter text: 04 §4.12. Replaced text: 04 §4.12 (the *Not built* list).

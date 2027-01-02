@@ -24,7 +24,8 @@
 //! - **Pages** match by a prefix of their title, over every namespace that holds pages
 //!   unless the text begins with a namespace prefix.
 //! - **`goto`** is present when the text names an entity by its ID or key (`Q42`,
-//!   `wdq42`, `Item:Q42`, `wikipedia.org`), which resolves through its cluster, or is the
+//!   `wdq42`, `Item:Q42`, `wikipedia.org`), which resolves through its cluster and, where
+//!   it was merged into another, to that one (04 §4.12), or is the
 //!   exact title of a page; the entity is tried first (10 §3.3). The index is not asked
 //!   for it.
 //! - `language` is the chain, most wanted first, separated by `|`; where it is absent,
@@ -36,7 +37,6 @@
 use axum::extract::{Extension, RawQuery, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
-use scatter_wikibase_ids::IdForm;
 use serde_json::{Value, json};
 use triplespace_api_action::auth::{Caller, bearer};
 use triplespace_api_action::forwarded::Origin;
@@ -50,7 +50,6 @@ use triplespace_api_action::{App, entity_json, tenant};
 use triplespace_projections::acl_read::{Hidden, Viewer};
 
 use crate::entity_route::{error, internal};
-use scatter_wikibase_ids::TriplespaceId as _;
 
 /// The kinds of entity suggested, in the order of their groups.
 pub const KINDS: [&str; 3] = ["item", "property", "domain"];
@@ -110,61 +109,13 @@ fn candidate_ids(q: &str) -> Vec<String> {
     out
 }
 
-/// The entity a text names, where the instance holds it and the caller may read it: the
-/// canonical member of its cluster, as `(id, type)`.
-async fn named_entity(
-    db: &tokio_postgres::Client,
-    tenant: &str,
-    registry: &scatter_providers::Registry,
-    hidden: &Hidden,
-    q: &str,
-) -> Result<Option<(String, String)>, tokio_postgres::Error> {
-    first_held(db, tenant, registry, hidden, candidate_ids(q)).await
-}
-
-/// The first of `ids` the instance holds and the caller may read: the canonical member of
-/// its cluster, as `(id, type)`.
-pub(crate) async fn first_held(
-    db: &tokio_postgres::Client,
-    tenant: &str,
-    registry: &scatter_providers::Registry,
-    hidden: &Hidden,
-    ids: Vec<String>,
-) -> Result<Option<(String, String)>, tokio_postgres::Error> {
-    if hidden.every_entity() {
-        return Ok(None);
-    }
-    for raw in ids {
-        let Ok(id) = scatter_wikibase_model::id::EntityId::parse(&raw) else {
-            continue;
-        };
-        let id = entity_json::canonical_in(id, registry);
-        if id.form() == IdForm::Foreign && registry.parse_foreign_id(id.as_str()).is_err() {
-            continue;
-        }
-        // The graph serving each is tested as the search tests it (0056 §8): an entity a
-        // restricted graph holds is not held, for this caller.
-        let found = triplespace_projections::queries::entities::canonical_readable(
-            db,
-            tenant,
-            hidden,
-            id.as_str(),
-        )
-        .await?;
-        if found.is_some() {
-            return Ok(found);
-        }
-    }
-    Ok(None)
-}
-
 /// One entity hit, as the response lists it.
 fn entity_entry(h: &EntityHit, registry: &scatter_providers::Registry) -> Value {
     let mut entry = json!({
         "id": h.id,
         "title": search::hit_title(h),
         "match": {
-            "type": if h.alias { "alias" } else { "label" },
+            "type": h.matched.name(),
             "language": h.lang,
             "text": h.text,
         },
@@ -249,9 +200,9 @@ async fn suggestions(
     // names, the pages whose titles begin with it, and each kind's entities.
     let found = search::bounded(client, app.pools(), async {
         let db = |e: tokio_postgres::Error| ApiError::internal(e);
-        let named = named_entity(client, tenant, registry, hidden, q)
+        let named = search::named(client, tenant, registry, hidden, &candidate_ids(q))
             .await
-            .map_err(db)?;
+            .map_err(ApiError::internal)?;
         let (pages, _) =
             search::page_title_hits(client, tenant, site, hidden, q, Some(Vec::new()), limit, 0)
                 .await
@@ -265,6 +216,7 @@ async fn suggestions(
                 chain,
                 q,
                 &[kind.to_string()],
+                None,
                 limit,
                 0,
             )
@@ -284,7 +236,9 @@ async fn suggestions(
     };
 
     // Go to: the entity the text names, else the page it is the exact title of.
-    if let Some((id, entity_type)) = named {
+    if let Some(named) = named {
+        about.extend(named.about());
+        let (id, entity_type) = (named.id, named.entity_type);
         let title = scatter_wikibase_model::id::EntityId::parse(&id).map_or_else(
             |_| id.clone(),
             |e| {
@@ -295,7 +249,6 @@ async fn suggestions(
                 .1
             },
         );
-        about.push(id.clone());
         body["goto"] = json!({"kind": "entity", "id": id, "title": title});
     } else if let Some(p) = pages.iter().find(|p| search::names_page(site, q, p)) {
         body["goto"] = json!({
@@ -497,7 +450,7 @@ mod tests {
             id: "WDQ42".into(),
             entity_type: "item".into(),
             page_id: 7,
-            alias: true,
+            matched: search::Matched::Alias,
             lang: "en".into(),
             text: "DNA".into(),
             label: Some(("en".into(), "Douglas Adams".into())),
