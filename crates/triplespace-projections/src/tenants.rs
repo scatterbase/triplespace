@@ -83,21 +83,25 @@ pub async fn tenants<C: GenericClient>(
     Ok(registered(&rows))
 }
 
-/// The [`tenants`] requests are answered for: every one, and none while the mark of a
-/// rebuild that has not finished stands (03 §6.1; 0013 A133), read in the same statement,
-/// so that a request finds a tenant only where the views were whole when it looked.
+/// The [`tenants`] requests are answered for, and `None` while the mark of a rebuild that
+/// has not finished stands (03 §6.1; 0013 A133), read in the same statement, so that a
+/// request finds a tenant only where the views were whole when it looked, and knows which it
+/// was where it finds none.
 pub async fn served<C: GenericClient>(
     client: &C,
-) -> Result<Vec<TenantEntry>, tokio_postgres::Error> {
+) -> Result<Option<Vec<TenantEntry>>, tokio_postgres::Error> {
     let rows = client
         .query(
+            // A row without a tenant says that the mark stands.
             "SELECT code, config FROM view.registry
              WHERE tenant = '' AND kind = 'tenant' AND NOT EXISTS (SELECT 1 FROM ops.rebuild)
+             UNION ALL SELECT NULL, NULL FROM ops.rebuild
              ORDER BY code",
             &[],
         )
         .await?;
-    Ok(registered(&rows))
+    let marked = rows.iter().any(|r| r.get::<_, Option<&str>>(0).is_none());
+    Ok((!marked).then(|| registered(&rows)))
 }
 
 /// What refuses to read views that are not [`whole`] says.

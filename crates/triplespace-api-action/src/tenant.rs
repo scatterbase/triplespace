@@ -86,11 +86,16 @@ pub fn at_auth(app: &App, origin: &Origin, headers: &HeaderMap) -> bool {
 }
 
 /// Every registered tenant, and none while a rebuild has not finished the views (0013
-/// A133).
+/// A133), which the request then notes: the rebuild may have ended by the time its answer is
+/// looked at ([`crate::rebuilding`]).
 pub async fn registered<C: GenericClient>(
     client: &C,
 ) -> Result<Vec<TenantEntry>, tokio_postgres::Error> {
-    triplespace_projections::tenants::served(client).await
+    let served = triplespace_projections::tenants::served(client).await?;
+    if served.is_none() {
+        crate::lease::note_refused();
+    }
+    Ok(served.unwrap_or_default())
 }
 
 fn served(t: &TenantEntry, public_base: String, host: String) -> Tenant {
