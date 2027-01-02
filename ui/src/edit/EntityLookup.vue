@@ -91,6 +91,7 @@ async function search( value: string ): Promise<void> {
 		const hits = ( body.search ?? [] ) as {
 			id: string;
 			display?: { label?: { value: string }; description?: { value: string } };
+			match?: { type: string };
 		}[];
 		const found: MenuItemData[] = hits.map( ( h ) => ( {
 			value: h.id,
@@ -98,7 +99,10 @@ async function search( value: string ): Promise<void> {
 			description: h.display?.description?.value ?? null,
 			supportingText: h.id
 		} ) );
-		if ( typedId( query ) === query && !found.some( ( f ) => f.value === query ) ) {
+		// The search finds an entity by its ID, and by one merged into it, which is then not
+		// offered beside it.
+		const byId = hits.some( ( h ) => h.match?.type === 'entityId' );
+		if ( typedId( query ) === query && !byId && !found.some( ( f ) => f.value === query ) ) {
 			found.unshift( { value: query, label: query } );
 		}
 		items.value = found;

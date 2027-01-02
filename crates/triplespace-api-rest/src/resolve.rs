@@ -17,7 +17,8 @@
 //!    is mirrored, and `fetching` says so. A string the source's grammar refuses has
 //!    `invalid`, why.
 //! 1. **An entity ID** the instance holds (`WDQ65`, `Item:Q6`, `domain:example.org`),
-//!    reached through its cluster: `kind: entity`.
+//!    reached through its cluster, and through the redirect of one that was merged into
+//!    another (04 §4.12): `kind: entity`.
 //! 2. **A notation key** (`osm:amenity=cafe`), the one bare key that resolves (0029 A9),
 //!    and a remote key (`wikimedia:enwiki-p12`), whose host's name is in the table of
 //!    scheme names (0110 §1): `kind: entity`.
@@ -52,7 +53,6 @@ use triplespace_api_action::{App, entity_json, tenant};
 use triplespace_projections::resolvers::{self, Found, Keyed};
 
 use crate::entity_route::{error, internal};
-use crate::suggest::first_held;
 
 /// The longest string resolved.
 pub const MAX_TEXT: usize = 512;
@@ -299,11 +299,18 @@ pub async fn handle(
         };
         body["id"] = json!(id);
         body["external"] = json!(source_external(source, &id, registry));
-        let mut held =
-            match first_held(client, &tenant.slug, registry, &hidden, vec![id.clone()]).await {
-                Ok(h) => h,
-                Err(e) => return internal(&e),
-            };
+        let mut held = match search::named(
+            client,
+            &tenant.slug,
+            registry,
+            &hidden,
+            std::slice::from_ref(&id),
+        )
+        .await
+        {
+            Ok(h) => h,
+            Err(e) => return internal(&e),
+        };
         if held.is_none() {
             // The local item minted for it, a member of its cluster (05 §6.6; 04 §4).
             let linked =
@@ -311,15 +318,18 @@ pub async fn handle(
                     Ok(l) => l,
                     Err(e) => return internal(&e),
                 };
-            held = match first_held(client, &tenant.slug, registry, &hidden, linked).await {
+            held = match search::named(client, &tenant.slug, registry, &hidden, &linked).await {
                 Ok(h) => h,
                 Err(e) => return internal(&e),
             };
         }
         let mut tags = vec![http_cache::Subject::Entity(id.clone())];
-        if let Some((target, entity_type)) = held {
-            body["target"] = json!({"id": target, "title": title(&target, &entity_type)});
-            tags.push(http_cache::Subject::Entity(target.clone()));
+        if let Some(target) = held {
+            body["target"] = json!({
+                "id": target.id,
+                "title": title(&target.id, &target.entity_type),
+            });
+            tags.extend(target.about().into_iter().map(http_cache::Subject::Entity));
         } else if let Ok(eid) = EntityId::parse(&id) {
             let queued =
                 triplespace_api_ingest::shallow::queue_read(client, registry, &tenant.slug, &eid)
@@ -360,18 +370,23 @@ pub async fn handle(
     }
     ids.extend(notation_id(&q));
     ids.extend(remote_id(&q));
-    match first_held(client, &tenant.slug, registry, &hidden, ids).await {
-        Ok(Some((id, entity_type))) => {
+    match search::named(client, &tenant.slug, registry, &hidden, &ids).await {
+        Ok(Some(found)) => {
             let mut body = json!({
                 "q": q,
                 "kind": "entity",
-                "id": id,
-                "title": title(&id, &entity_type),
+                "id": found.id,
+                "title": title(&found.id, &found.entity_type),
             });
             if let Some(p) = page {
                 body["also"] = p;
             }
-            return answer(body, &[http_cache::Subject::Entity(id.clone())]);
+            let tags: Vec<_> = found
+                .about()
+                .into_iter()
+                .map(http_cache::Subject::Entity)
+                .collect();
+            return answer(body, &tags);
         }
         Ok(None) => {}
         Err(e) => return internal(&e),

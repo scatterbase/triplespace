@@ -28,6 +28,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0004 A31](0004-identity-clusters-and-equivalence.md#a31-a-retired-propertys-statements-are-served-under-its-target) | 2027-01-02 | A retired property's statements are served under its target |
 | [0004 A32](0004-identity-clusters-and-equivalence.md#a32-a-redirect-is-written-by-two-modules-and-taken-back-by-remove) | 2027-01-02 | A redirect is written by two modules and taken back by `remove` |
 | [0004 A33](0004-identity-clusters-and-equivalence.md#a33-an-alias-is-keyed-by-the-id-that-was-asked-for) | 2027-01-02 | An alias is keyed by the ID that was asked for |
+| [0004 A34](0004-identity-clusters-and-equivalence.md#a34-a-search-for-an-aliass-id-finds-its-target) | 2027-01-02 | A search for an alias's ID finds its target |
 | [0005 A145](0005-crate-organization.md#a145-the-log-and-the-projection-trait-are-on-the-wasm-list) | 2026-12-30 | The log and the projection trait are on the wasm list |
 | [0006 A41](0006-log-integrity-and-erasure.md#a41-how-a-stale-base-is-patched) | 2026-12-12 | How a stale base is patched |
 | [0006 A46](0006-log-integrity-and-erasure.md#a46-how-the-base-check-is-held-and-refused) | 2026-12-13 | How the base check is held and refused |
@@ -127,6 +128,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0014 A52](0014-caches-and-search.md#a52-an-erasure-moves-the-l0-epoch) | 2026-12-29 | An erasure moves the L0 epoch |
 | [0014 A53](0014-caches-and-search.md#a53-a-change-of-the-lists-of-hosts-moves-the-l0-epoch-and-queues-the-tenants-tag) | 2027-01-01 | A change of the lists of hosts moves the L0 epoch and queues the tenant's tag |
 | [0014 A54](0014-caches-and-search.md#a54-a-change-of-a-tenants-site-aliases-moves-its-l0-epoch-and-queues-its-tag) | 2027-01-01 | A change of a tenant's site aliases moves its L0 epoch and queues its tag |
+| [0014 A55](0014-caches-and-search.md#a55-wbsearchentities-finds-an-entity-by-its-id) | 2027-01-02 | `wbsearchentities` finds an entity by its ID |
 | [0015 A70](0015-record-format-and-partition-registry.md#a70-the-instances-page-range) | 2026-12-08 | The instance's page range |
 | [0015 A78](0015-record-format-and-partition-registry.md#a78-revision-and-page-ids-are-taken-under-the-partitions-lock) | 2026-12-27 | Revision and page IDs are taken under the partition's lock |
 | [0016 A57](0016-permissions-and-access-control.md#a57-a-hidden-username-is-seen-by-the-suppression-group) | 2026-12-30 | A hidden username is seen by the suppression group |

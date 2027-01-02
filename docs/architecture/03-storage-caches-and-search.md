@@ -2064,12 +2064,12 @@ Field semantics follow WikibaseCirrusSearch where a field exists there, so that 
 
 ### 11.2 Queries
 
-*Sources: [0014](../decisions/0014-caches-and-search.md) §7; [0053](../decisions/0053-mirrored-pages.md) §7.*
+*Sources: [0014](../decisions/0014-caches-and-search.md) §7, A55; [0053](../decisions/0053-mirrored-pages.md) §7.*
 
 | Route | Query |
 |---|---|
 | `GET /suggest?q=` ([0010](../decisions/0010-site-ui.md) §3) | One `msearch` with a request per kind: items and properties, foreign entities by type, keyed entities, and pages. Entities match `labels.{lang}.prefix` with the viewer's language fallback chain, rescored by `incoming_links` and `sitelink_count`; pages match `title.prefix`. If the input parses as an ID or a key, the title resolver's answer is the first suggestion and the index is not asked for it. |
-| `wbsearchentities` | The entity request of `/suggest`, with `type` and `language` as given and the same continuation as Wikibase |
+| `wbsearchentities` | The entity the text names by its ID, from the title resolver, then the entity request of `/suggest`, with `type` and `language` as given and the same continuation as Wikibase |
 | `list=search` | Full text over both indexes, with `srnamespace` selecting which. Entity results use `labels_all` and `descriptions`; page results use `text` and `title`. `haswbstatement:` is honoured, and `hastemplate:` reads `view.transclusion` ([0042](../decisions/0042-template-expansion-and-parsoid.md) §17). |
 | `list=prefixsearch` | `title.prefix` on `pages`, and `labels.{lang}.prefix` on `entities` for entity namespaces |
 
@@ -2116,7 +2116,7 @@ The search indexer is a tier-3 consumer (§6.1), with its own queue, rate and la
 
 ### 11.6 Postgres fallback
 
-*Sources: [0014](../decisions/0014-caches-and-search.md) §8; [0056](../decisions/0056-security-model.md) §8; [0082](../decisions/0082-source-form-and-the-shared-view.md) §2, §6, A3.*
+*Sources: [0014](../decisions/0014-caches-and-search.md) §8, A55; [0056](../decisions/0056-security-model.md) §8; [0082](../decisions/0082-source-form-and-the-shared-view.md) §2, §6, A3.*
 
 Where OpenSearch is absent, the same routes are served from Postgres:
 
@@ -2127,6 +2127,8 @@ Where OpenSearch is absent, the same routes are served from Postgres:
 | `list=search` | A `tsvector` column on a `view.page_text` table with a GIN index, together with the title prefix; entities by `term_prefix` for an entity namespace named in `srnamespace` |
 
 **Entities.** The languages read for a requested language are itself, each shorter prefix of its code (`de-at`, then `de`), then `mul` and `en`; `strictlanguage`, and `mul` itself, read the one language. `/suggest` takes the whole chain from its caller, as `GET /labels` does, and reads the site's language this way where none is given. A result is one per identity cluster: the cluster's canonical member ([04](04-entities-and-identifiers.md) §4) where the caller may read it, else the member that matched; it carries the text that matched, whichever member's it was, and its own label and description. An exact match of the whole text comes first, then the entities that most entities refer to, then the shorter text. The count is the reference counter of §4.2: `view.entity_ref_count` for the tenant and for the shared rows, summed over the result's cluster; it lags an edit by the worker (§4.3). Each candidate's count costs index lookups only: one in no cluster counts its own references, and a clustered one finds its members through `entity_cluster` (§4.2), so a search that ranks all 2,000 candidates reads no table whole. The ranking is among the 2,000 best-matching terms, exact and shortest first: without an index ordered by the count, ordering every entity that begins with a letter by it is a scan, which is what the search index (§11.1) is for. Mirrored entities are found with local ones, through the shared rows of `view.term`, which hold a mirrored entity's terms in the instance's term languages (§5).
+
+**An entity by its ID.** `wbsearchentities` also finds the entity of its `type` whose ID the text is, however cased, or ends in, as `Douglas Adams (Q42)` does ([0014](../decisions/0014-caches-and-search.md) A55). That hit leads the list, with `match: {type: "entityId", text}` and the ID as its one entry of `aliases`, as in Wikibase, and is not listed again by its label. Any member of a cluster finds it, and an ID merged into another finds the entity it was merged into ([04](04-entities-and-identifiers.md) §4.12). The last word of an address is not read, since another site's `Q42` is not this wiki's.
 
 **Pages.** `view.page_text` holds one row per page: the words of its title, without the namespace, at weight A, and of its latest stored text at weight D, in Postgres's `simple` configuration, which lower-cases words and does nothing else. The page projection writes it with the page's links, on every revision and move; it is log-replayed with `view.page`. Only the first 256 KiB of a text are indexed, which keeps any page under the megabyte a `tsvector` may hold; what a longer page says after that is not found by its words. `list=search` matches a page whose row holds every word asked for (`websearch_to_tsquery`: quoted phrases, `or`, `-word`), or whose title begins with the text; an exact title leads, then a title that begins with the text, then the rank of the words, the title's above the text's. `srwhat=title` matches titles alone and `srwhat=text` words alone. Redirects are not listed. `srnamespace=*` means every namespace that holds document pages, as it does for `list=prefixsearch`; entities are listed, before pages, only for an entity namespace it names. A page's `snippet` is cut from its stored text around the first word found, with tags, link brackets, emphasis and heading marks taken out; the fallback does not render the page. `list=prefixsearch` does not search the entity namespaces: entities are found by their labels ([19](19-site-ui.md) §2.1).
 

@@ -276,7 +276,6 @@ route GET /record/{}/{}/time
 route GET /repo/{}
 route GET /reports
 route GET /reports/{}
-route GET /resolve
 route GET /resolvers
 route GET /resolvers/{}/{}
 route GET /schema/{}/report
