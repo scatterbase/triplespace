@@ -431,14 +431,41 @@ pub async fn handle(
             Ok(r) => r,
             Err(e) => return internal(&e),
         };
-        // An ID the instance holds nothing under may be a key-mapped provider's item.
+        // An ID the instance holds nothing under may be a key-mapped provider's item, or one
+        // merged into another (04 §4.1), which is asked of all of them at once.
         let held: BTreeSet<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        let unheld: Vec<String> = ids
+            .iter()
+            .filter(|id| !held.contains(id.as_str()))
+            .cloned()
+            .collect();
+        let merged = if unheld.is_empty() {
+            BTreeMap::new()
+        } else {
+            match triplespace_projections::identity::retired_to(client, &tenant.slug, &unheld).await
+            {
+                Ok(m) => m,
+                Err(e) => return internal(&e),
+            }
+        };
+        let reader = app.l0().reader(client);
         let mut aliases: BTreeMap<String, String> = BTreeMap::new();
         for (_, id) in &asked {
-            if held.contains(id.as_str()) || id.form() != IdForm::Foreign {
+            if held.contains(id.as_str()) {
                 continue;
             }
-            match read::mapped_alias(&app.l0().reader(client), registry, &tenant.slug, id).await {
+            let target = if merged.contains_key(id.as_str()) {
+                if hidden.entity(id.as_str(), &acl_read::Held::default()) {
+                    continue;
+                }
+                let alias = read::alias(&reader, registry, &tenant.slug, id).await;
+                alias.map(|a| a.map(|a| a.target))
+            } else if id.form() == IdForm::Foreign {
+                read::mapped_alias(&reader, registry, &tenant.slug, id).await
+            } else {
+                continue;
+            };
+            match target {
                 Ok(Some(target)) => {
                     aliases.insert(id.as_str().to_string(), target.as_str().to_string());
                 }

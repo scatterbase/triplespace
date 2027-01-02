@@ -45,7 +45,7 @@ use triplespace_api_action::http_cache::{self, Keep};
 use triplespace_projections::acl_read::Hidden;
 use triplespace_projections::refs::{MAIN, QUALIFIER, REFERENCE};
 
-use crate::entity_route::{self, error, internal};
+use crate::entity_route::{self, Merged, error, internal};
 
 /// Referrers to a page when `limit` is not given.
 pub const DEFAULT_LIMIT: i64 = 50;
@@ -136,7 +136,9 @@ pub async fn handle(
         Err(e) => return internal(&e),
     };
     let client: &tokio_postgres::Client = &pooled;
-    let r = match entity_route::resolve(&app, client, &origin, &headers, &id_text).await {
+    let r = match entity_route::resolve(&app, client, &origin, &headers, &id_text, Merged::Itself)
+        .await
+    {
         Ok(r) => r,
         Err(r) => return r,
     };

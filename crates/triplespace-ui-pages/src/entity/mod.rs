@@ -42,6 +42,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use scatter_wikibase_fusion::badges::BadgeRegistry;
+use scatter_wikibase_ids::TriplespaceId as _;
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::statement::{Snak, SnakKind, Statement};
@@ -592,11 +593,11 @@ pub async fn serve(
         }
         return missing(&cx, headers, &title);
     };
-    let visibility = bundle.visibility;
-    let datatypes = bundle.datatypes;
-    let badges = bundle.badges;
-    let redirected = bundle.redirected;
-    let provenance = bundle.provenance;
+    let mut visibility = bundle.visibility;
+    let mut datatypes = bundle.datatypes;
+    let mut badges = bundle.badges;
+    let redirected_from = bundle.redirected_from;
+    let mut provenance = bundle.provenance;
     let parsed = match Entity::from_value(bundle.entity) {
         Ok(p) => p,
         Err(e) => {
@@ -607,12 +608,32 @@ pub async fn serve(
             );
         }
     };
-    let entity = parsed.entity;
-    // The API answers an alias (`Item:XDQ9`, a key-mapped provider's own ID) with the
-    // entity it stands for; the page lives at that entity's own title (05 §4.1).
+    let mut entity = parsed.entity;
+    // The API answers an alias with the entity it stands for: an item merged into another
+    // (04 §4.1), or a key-mapped provider's own ID (`Item:XDQ9`; 05 §4.1). The page lives
+    // at that entity's own title.
     let own = page_title(entity.id.as_str(), entity.entity_type.name());
-    if redirected && own != title {
-        return pages::redirect_to_with(&cx, &own, query);
+    let mut merged_away = false;
+    if let Some(from) = redirected_from
+        && own != title
+    {
+        // The revisions of a merged item are its own, and are read where they were made
+        // (0004 A30). A key-mapped provider's ID has none: they are the keyed entity's.
+        let past = TabName::of(query) == TabName::History || diff::Ask::of(query).is_some();
+        let merged = EntityId::parse(&from)
+            .ok()
+            .filter(|_| entity.id.keyed_parts().is_none());
+        match merged {
+            Some(from) if past && !render && cx.features.has(Feature::History) => {
+                entity = Entity::new(from, entity.entity_type);
+                visibility = None;
+                datatypes.clear();
+                badges.clear();
+                provenance = None;
+                merged_away = true;
+            }
+            _ => return pages::redirect_to_with(&cx, &own, query),
+        }
     }
     // A diff, a comparison or an old revision (19 §3.7–3.8): MediaWiki's `diff=` and
     // `oldid=` on the entity's title.
@@ -720,7 +741,7 @@ pub async fn serve(
     let roles = site_roles(&cx.site);
     // A mirrored entity is edited too: the editor corrects or replaces what a mirror owns
     // (19 §4.7).
-    let editable = cx.user.is_some() && cx.features.has(Feature::Edit);
+    let editable = cx.user.is_some() && cx.features.has(Feature::Edit) && !merged_away;
     let r = Render {
         m: &cx.m,
         site: &cx.site,

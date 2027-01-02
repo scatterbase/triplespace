@@ -8,7 +8,7 @@ use triplespace_projections::common::Partitions as _;
 use crate::api::Ctx;
 use crate::entity_json::canonical_in;
 use crate::modules::entities::{check_form, entity_json_tagged, parse_id};
-use crate::modules::write::{guid_entity, no_such_entity};
+use crate::modules::write::{guid_entity, no_such_entity, unresolved_redirect};
 use crate::response::{ApiError, ApiResponse};
 
 /// What a request asks of the entity's statements.
@@ -125,6 +125,9 @@ pub async fn wbgetclaims(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let (served, tags) = entity_json_tagged(ctx, &id, id.as_str()).await?;
     if served.get("missing").is_some() {
         return Err(no_such_entity(id.as_str()));
+    }
+    if let Some(to) = served.pointer("/redirects/to").and_then(Value::as_str) {
+        return Err(unresolved_redirect(id.as_str(), to));
     }
     // Only of an entity the caller may read: which IDs are its exact matches says what
     // cluster it is in.

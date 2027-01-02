@@ -362,7 +362,7 @@ pub async fn award(ctx: &mut Ctx, id: &str) -> Result<(Stored, Status), ApiError
         return Err(missing());
     }
     let entity_id = super::entities::parse_id(id).map_err(|_| missing())?;
-    let entity = super::entities::entity_json(ctx, &entity_id, id).await?;
+    let entity = super::entities::entity_json_itself(ctx, &entity_id).await?;
     if entity.get("missing").is_some() {
         return Err(missing());
     }
@@ -550,7 +550,7 @@ pub async fn achievement(ctx: &mut Ctx, id: &str) -> Result<Stored, ApiError> {
         return Err(missing());
     }
     let entity_id = super::entities::parse_id(id).map_err(|_| missing())?;
-    let entity = super::entities::entity_json(ctx, &entity_id, id).await?;
+    let entity = super::entities::entity_json_itself(ctx, &entity_id).await?;
     if entity.get("missing").is_some() {
         return Err(missing());
     }

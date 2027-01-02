@@ -112,7 +112,16 @@ async fn chain_of(ctx: &Ctx, target: &Target) -> Result<Option<Vec<Acl>>, ApiErr
         }
         Target::Entity(id) => {
             // Held by the tenant itself (a mirror's row is the provider's).
-            let exists = queries::entities::held_by_tenant(ctx.db(), tenant, id.as_str()).await?;
+            let exists = queries::entities::held_by_tenant(ctx.db(), tenant, id.as_str()).await?
+                // One merged into another has its own history still, which its ACL governs.
+                || triplespace_projections::identity::retired_to(
+                    ctx.db(),
+                    tenant,
+                    std::slice::from_ref(id),
+                )
+                .await
+                .map_err(internal)?
+                .contains_key(id);
             if !exists && !gone(ctx, scatter_actors::acl::SetMember::Entity(id.clone())).await? {
                 return Ok(None);
             }

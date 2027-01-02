@@ -476,11 +476,15 @@ The rest of what §3 says of a Domain applies unchanged: a remote key exists bec
 
 ### 4.1 Clusters and namespaces
 
-*Sources: [0004](../decisions/0004-identity-clusters-and-equivalence.md) §1, A29; [0009](../decisions/0009-keyed-entity-types-and-domain.md) §8; [0017](../decisions/0017-entity-id-grammar.md) §5; [0036](../decisions/0036-openstreetmap-providers.md) §6; [0048](../decisions/0048-notation.md) §3; [0066](../decisions/0066-lexemes.md) §4.*
+*Sources: [0004](../decisions/0004-identity-clusters-and-equivalence.md) §1, A29, A30; [0009](../decisions/0009-keyed-entity-types-and-domain.md) §8; [0017](../decisions/0017-entity-id-grammar.md) §5; [0036](../decisions/0036-openstreetmap-providers.md) §6; [0048](../decisions/0048-notation.md) §3; [0066](../decisions/0066-lexemes.md) §4.*
 
 IDs that denote the same thing form an **identity cluster**. Each member of a cluster belongs to a **namespace**, meaning whoever minted the ID: the local instance, Wikidata or OpenAlex. The namespace is the provider, not the type code. A Wikidata item can share a cluster with an OpenAlex work (`OAW`) or an OpenAlex author (`OAA`). An entity source a tenant declares is a namespace in this sense too ([0078](../decisions/0078-entity-sources.md) §2).
 
 **Aliases are not members.** An ID retired by a redirect is an alias of its target. This covers an upstream merge recorded in a mirror graph and a local merge. Aliases are resolved to their targets before clusters are built: `view.retired` holds each retired ID with its target, a link that names an alias is a link to its target, through a chain of redirects, and a later state of the ID makes it stand for itself again ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A29).
+
+**An alias holds nothing of its own on the tenant.** An ID the tenant's own redirect retired has no row in the resolved view, whatever was asserted under it before and whatever a mirror holds under it: a read of it is a read of its target (§4.12). Its records stay in the log, and are its history. An ID merged upstream that the tenant has written statements about is the exception: the tenant's graph still holds it, so it stands for itself and answers with those statements, which are not moved to the target ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A30).
+
+**What an alias leads to** is found one redirect at a time, at most eight, through local and upstream redirects alike and a key-mapped provider's own item IDs ([05](05-providers-and-ingest.md) §4.2). Redirects that lead back to the ID lead to no entity, and the ID is answered as one that does not exist ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A30).
 
 **A keyed type is a namespace of its own.** Its keys are minted by the thing itself, not by a provider, and a cluster holds at most one member from it, as from any other namespace. The cluster rules do not apply to the provider mapping of key-mapped providers ([0009](../decisions/0009-keyed-entity-types-and-domain.md) §9, in [05](05-providers-and-ingest.md)): that mapping defines which Domain an upstream item is, so it is resolved by the adapter before any cluster is built.
 
@@ -743,7 +747,7 @@ Conflicts are listed for review, in the same way as the maintenance tooling for 
 
 ### 4.12 Rewriting in responses
 
-*Sources: [0082](../decisions/0082-source-form-and-the-shared-view.md) §3; [0004](../decisions/0004-identity-clusters-and-equivalence.md) §4, §7, A26, A29; [0018](../decisions/0018-tenants.md) §7.*
+*Sources: [0082](../decisions/0082-source-form-and-the-shared-view.md) §3; [0004](../decisions/0004-identity-clusters-and-equivalence.md) §4, §7, A26, A29, A30; [0018](../decisions/0018-tenants.md) §7.*
 
 **A layer on the way out rewrites entity identifiers to the form the consumer prefers.** It is the read-side rewrite that already turns a provider tenant's `Q6` into `LBQ6` or `lb:Q6` for a reader ([0018](../decisions/0018-tenants.md) §5, in [08](08-tenants-and-instances.md); [05](05-providers-and-ingest.md) §6.7), with the cluster map as one more table: where the consumer prefers the local namespace and `WDQ5` has an exact match `Q9`, the response says `Q9`. The store is never rewritten (§4.4); every entry point accepts every form (§2.1); the two together let a consumer round-trip what it was shown without the server remembering what form it gave out.
 
@@ -754,6 +758,16 @@ Conflicts are listed for review, in the same way as the maintenance tooling for 
 **Where it applies:** Action API and REST JSON ([18](18-api.md)); SPARQL result bindings, through the concept-IRI template, since local IRIs dereference ([02](02-graphs-rdf-and-query.md)); search results; and HTML ([19](19-site-ui.md)). It rewrites the entity part of a statement GUID (§4.9) and the entity IDs in `unit`, `globe` and `calendarmodel` (§4.7). It never rewrites inside string literals or URLs. **It runs after the cache:** L1 holds the internal form once per entity version ([03](03-storage-caches-and-search.md)), and the rewrite is applied to a hit on the way out, so there is one cache entry per entity, not one per preference. **Dumps and the update stream are source form** (§4.4): the dump is the internal graph, and a rewritten dump profile, if ever wanted, is a serialization-time pass over a dump and not a stored form.
 
 **`wbgetentities` answers under the requested ID.** A request for a non-canonical member returns the fused body under that ID, with a `canonical` field naming the cluster's canonical member and GUIDs prefixed with the requested ID. The Wikibase redirect shape (`redirects: {from, to}`) is reserved for true redirects: a `redirect` operation or an upstream merge (§4.1). A clustered Wikidata item is therefore never a redirect to a client library.
+
+**An alias is answered as a redirect** ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A30). Where an answer is about an entity as it is now, a request for an alias gets its target under the target's own ID, with `redirects: {from, to}` beside it: `from` is the ID asked for and `to` the last of a chain. That is `wbgetentities`, `Special:EntityData`, `GET /entity/{id}/page`, `/provenance` and `/sitelinks/{host}`; `GET /labels` gives the target's label under the ID asked for. In RDF the alias's concept IRI is `owl:sameAs` the target's. The site sends the alias's page to the target's.
+
+- **What is the alias's own stays its own.** Its history, its changes and comparisons, its page in `action=query`, which is a `redirect`, the list of what refers to it, its ACL and its erasure are about the ID asked for. Erasing an alias never touches its target.
+- **A write is refused**, with Wikibase's `unresolved-redirect`, which names the target and carries the same `redirects`; so is `wbgetclaims`, as in Wikibase. Nothing is written to the target in the alias's name.
+- **A value that names an alias is left as written**, and a reader follows it.
+- **Each ID's own ACLs stand.** An alias that the caller may not read, or that leads through or to an entity they may not read, is answered as one that does not exist, and nothing in the answer, its cache tags included, names the target.
+- **An answer about an alias is tagged** with the ID asked for, each ID it leads through and the target.
+
+Not built: `owl:sameAs` from each alias of an entity in that entity's own RDF, and in a dump's; finding a merged item by its old ID in `wbsearchentities`; `pageids=` for one; leaving a mirrored entity that the tenant itself merged out of its search and of `GET /labels`, which still find the shared row.
 
 **What is rewritten, exactly.** A statement GUID is served under the member asked for only where its subject is another member of the cluster; the provenance keeps the GUIDs as stored, and RDF names a mirrored statement after the member that holds it. `prefer` names namespaces as `local`, a provider code, or a keyed type's or source's name, compared without case. A rewritten value's snak hash is recomputed over the value served ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A26). The `unit`, `globe` and `calendarmodel` of a value are rewritten as entity values are; `wbsearchentities` takes `prefer` and names each hit by the exact match it selects; and in a cluster an inferred link joins, a GUID is still served under the member asked for, while a value is rewritten only to a member the links of tiers 1 and 2 connect it to ([0004](../decisions/0004-identity-clusters-and-equivalence.md) A29).
 

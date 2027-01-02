@@ -34,7 +34,7 @@
       "get": {
         "operationId": "getEntityProvenance",
         "summary": "Where an entity and each of its statements come from",
-        "description": "Which graphs hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph; the graphs that assert each statement of the resolved view; the local corrections; who minted the ID; retention; the canonical ID (ADR 0003 §6, ADR 0012 §5). Fields whose projections are not built yet (cluster members, constraint results, the backlink count) are absent. A valid keyed ID that no graph holds answers with an empty provenance, as `wbgetentities` serves an empty entity for it (ADR 0009 §4).",
+        "description": "Which graphs hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph; the graphs that assert each statement of the resolved view; the local corrections; who minted the ID; retention; the canonical ID (ADR 0003 §6, ADR 0012 §5). Fields whose projections are not built yet (cluster members, constraint results, the backlink count) are absent. A valid keyed ID that no graph holds answers with an empty provenance, as `wbgetentities` serves an empty entity for it (ADR 0009 §4). An ID merged into another answers for that entity (chapter 04 §4.12).",
         "parameters": [
           {
             "name": "id",
@@ -133,7 +133,7 @@
       "get": {
         "operationId": "getEntityPage",
         "summary": "The page bundle: an entity and its provenance in one response",
-        "description": "Everything an entity page is drawn from but the labels of what it links to: the entity's JSON as `wbgetentities` serves it, with every part and language, and the provenance response of `GET /entity/{id}/provenance`, which carries the identity-line facts (who minted the ID, the canonical ID, each graph's sync state and history policy, retention). With `GET /labels` it lets an entity page reach its first byte within four API calls (ADR 0012 A70; chapter 19 §5.1). It answers as `/provenance` does for an entity that is absent or not the caller's to read, and is cached as the entity is: its `ETag` changes when the entity's resolved state does. A valid keyed ID that no graph holds answers with an empty entity, as `wbgetentities` does (ADR 0009 §4).",
+        "description": "Everything an entity page is drawn from but the labels of what it links to: the entity's JSON as `wbgetentities` serves it, with every part and language, and the provenance response of `GET /entity/{id}/provenance`, which carries the identity-line facts (who minted the ID, the canonical ID, each graph's sync state and history policy, retention). With `GET /labels` it lets an entity page reach its first byte within four API calls (ADR 0012 A70; chapter 19 §5.1). It answers as `/provenance` does for an entity that is absent or not the caller's to read, and is cached as the entity is: its `ETag` changes when the entity's resolved state does. A valid keyed ID that no graph holds answers with an empty entity, as `wbgetentities` does (ADR 0009 §4). An ID merged into another answers with that entity, and `redirects` says so (chapter 04 §4.12).",
         "parameters": [
           {
             "name": "id",
@@ -232,7 +232,7 @@
       "get": {
         "operationId": "getLabels",
         "summary": "The labels of up to 1,000 entities in a language chain",
-        "description": "Bulk labels (ADR 0012 A70; chapter 19 §5.1): for each ID given, its label in the first language of the chain that has one, and nothing else. An ID with no label in the chain, or that names no entity, is left out of the answer. Each ID is resolved through its identity cluster: where the entity has no label in a language, the cluster's canonical member's is taken, then another member's. A keyed entity's derived label stands in for a `mul` label it lacks. A remote page or revision with no label in the chain takes its page's title, read from its site and cached (ADR 0110 A11). Each label's `origin` says where it comes from. **The public form only**: an entity under a `read` restriction, a deleted one, and every entity of a private wiki is left out, whoever asks, so the response depends on its URL alone and is cacheable by language and not by viewer. It carries no `Cache-Tag` per entity; a label may be stale for as long as `s-maxage` (chapter 20 §6).",
+        "description": "Bulk labels (ADR 0012 A70; chapter 19 §5.1): for each ID given, its label in the first language of the chain that has one, and nothing else. An ID with no label in the chain, or that names no entity, is left out of the answer. Each ID is resolved through its identity cluster: where the entity has no label in a language, the cluster's canonical member's is taken, then another member's. A keyed entity's derived label stands in for a `mul` label it lacks. A remote page or revision with no label in the chain takes its page's title, read from its site and cached (ADR 0110 A11). Each label's `origin` says where it comes from. **The public form only**: an entity under a `read` restriction, a deleted one, and every entity of a private wiki is left out, whoever asks, so the response depends on its URL alone and is cacheable by language and not by viewer. It carries no `Cache-Tag` per entity; a label may be stale for as long as `s-maxage` (chapter 20 §6). An ID merged into another gets that entity's label (chapter 04 §4.12).",
         "parameters": [
           {
             "name": "ids",
@@ -1322,7 +1322,7 @@
       "get": {
         "operationId": "getEntityHistory",
         "summary": "An entity's history",
-        "description": "The entity's history as activity rows (ADR 0012 §5, A71; chapter 19 §3.3): every record keyed to it in any partition the tenant reads — local edits, mirror syncs and log events — newest first unless `dir=newer`, paged with `next`/`continue` as `GET /activity` is. Mirror syncs are included (`syncs` is on for a history, chapter 16 §4.2); `source` narrows the list to one graph, the source switch of chapter 19 §3.5. Until composition writes `view.entity_history`, the rows are the entity's own: cluster members' records and upstream log events are not yet merged in. An entity that does not exist, or that the viewer may not see, answers 404 alike (ADR 0056 §5).",
+        "description": "The entity's history as activity rows (ADR 0012 §5, A71; chapter 19 §3.3): every record keyed to it in any partition the tenant reads — local edits, mirror syncs and log events — newest first unless `dir=newer`, paged with `next`/`continue` as `GET /activity` is. Mirror syncs are included (`syncs` is on for a history, chapter 16 §4.2); `source` narrows the list to one graph, the source switch of chapter 19 §3.5. Until composition writes `view.entity_history`, the rows are the entity's own: cluster members' records and upstream log events are not yet merged in. An entity that does not exist, or that the viewer may not see, answers 404 alike (ADR 0056 §5). An entity merged into another has its own history still, the redirect its newest row (ADR 0004 A30).",
         "parameters": [
           {
             "name": "id",
@@ -1740,7 +1740,7 @@
       "post": {
         "operationId": "eraseEntity",
         "summary": "Erase an entity's revisions",
-        "description": "Erases every change set of the entity in the tenant's `local` partition, in one unit of work, with one `erase` record that names the entity's key (architecture 01 §5.1, §5.3; ADR 0006 A39). With no `parts` the entity is gone from every view, as a rebuild leaves it; its ID is not freed. Needs `ts-erase`; a request made with a session cookie carries its CSRF token as `token` in the body.",
+        "description": "Erases every change set of the entity in the tenant's `local` partition, in one unit of work, with one `erase` record that names the entity's key (architecture 01 §5.1, §5.3; ADR 0006 A39). With no `parts` the entity is gone from every view, as a rebuild leaves it; its ID is not freed. Needs `ts-erase`; a request made with a session cookie carries its CSRF token as `token` in the body. Of an entity merged into another, its own change sets are erased, and nothing of the other (ADR 0004 A30).",
         "parameters": [
           {
             "name": "id",
@@ -2252,7 +2252,7 @@
       "get": {
         "operationId": "getEntityReferrers",
         "summary": "The entities that refer to an entity",
-        "description": "The entities whose resolved statements refer to the entity or to another member of its identity cluster (chapter 03 §4.3; chapter 04 §4.4), each with where it refers: as a main snak's property or value, unit, globe or calendar model (`mainsnak`), in a qualifier, in a reference (ADR 0012 A100; chapter 17 §5.3). The tenant's rows and the shared rows are read together, less a shared row whose source the tenant overlays; a referrer that is deleted or that the caller may not read is left out, and the cluster's members are not listed. Paged in ID order: `continue` is given while there are more. Labels are not included; `GET /labels` gives a page of them in one call. The per-property forms of chapter 17 are not served. An entity that does not exist, or that the viewer may not see, answers 404 alike (ADR 0056 §5).",
+        "description": "The entities whose resolved statements refer to the entity or to another member of its identity cluster (chapter 03 §4.3; chapter 04 §4.4), each with where it refers: as a main snak's property or value, unit, globe or calendar model (`mainsnak`), in a qualifier, in a reference (ADR 0012 A100; chapter 17 §5.3). The tenant's rows and the shared rows are read together, less a shared row whose source the tenant overlays; a referrer that is deleted or that the caller may not read is left out, and the cluster's members are not listed. Paged in ID order: `continue` is given while there are more. Labels are not included; `GET /labels` gives a page of them in one call. The per-property forms of chapter 17 are not served. An entity that does not exist, or that the viewer may not see, answers 404 alike (ADR 0056 §5). Of an entity merged into another, these are the ones that still name it.",
         "parameters": [
           {
             "name": "id",
@@ -2363,7 +2363,7 @@
       "get": {
         "operationId": "getEntitySitelink",
         "summary": "An item's link to a host",
-        "description": "The item's sitelink to the host, in the caller's resolved view: a mirror's link is given as the tenant's own is, and one the wiki leaves out of its pages is not given (chapter 06 §4.4, §4.5; ADR 0026 §7). An entity that does not exist, or that the viewer may not see, answers 404 alike (ADR 0056 §5).",
+        "description": "The item's sitelink to the host, in the caller's resolved view: a mirror's link is given as the tenant's own is, and one the wiki leaves out of its pages is not given (chapter 06 §4.4, §4.5; ADR 0026 §7). An entity that does not exist, or that the viewer may not see, answers 404 alike (ADR 0056 §5). An ID merged into another answers for that entity.",
         "parameters": [
           {
             "name": "id",
@@ -2461,7 +2461,7 @@
       "put": {
         "operationId": "putEntitySitelink",
         "summary": "Set an item's link to a host",
-        "description": "Gives the item the link, in place of any it has to the host. It is the write `action=wbsetsitelink` makes, with its checks and its rights, but the link is replaced whole: `badges` left out means none of the wiki's own, where `wbsetsitelink` keeps those there are (ADR 0026 A22). The badges a mirror gives the page stand, and `badges` that leave one out are refused (ADR 0026 A23).",
+        "description": "Gives the item the link, in place of any it has to the host. It is the write `action=wbsetsitelink` makes, with its checks and its rights, but the link is replaced whole: `badges` left out means none of the wiki's own, where `wbsetsitelink` keeps those there are (ADR 0026 A22). The badges a mirror gives the page stand, and `badges` that leave one out are refused (ADR 0026 A23). An ID merged into another is refused with `unresolved-redirect`, which names the entity to use (ADR 0004 A30).",
         "parameters": [
           {
             "name": "id",
@@ -13009,7 +13009,7 @@
           },
           "redirects": {
             "type": "object",
-            "description": "Only where the ID given is a key-mapped provider's own item ID and the entity is the keyed one it was written under (chapter 05 §4.1).",
+            "description": "Only where the ID given is an alias of the entity: an ID merged into it (chapter 04 §4.12), or a key-mapped provider's own item ID, whose entity is the keyed one it was written under (chapter 05 §4.1).",
             "required": [
               "from",
               "to"

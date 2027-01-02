@@ -24,7 +24,7 @@ use triplespace_api_action::App;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_projections::feed::TargetSet;
 
-use crate::entity_route;
+use crate::entity_route::{self, Merged};
 
 /// The handler.
 pub async fn handle(
@@ -41,10 +41,13 @@ pub async fn handle(
             Ok(c) => c,
             Err(e) => return entity_route::internal(&e),
         };
-        let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text).await {
-            Ok(r) => r,
-            Err(r) => return r,
-        };
+        let r =
+            match entity_route::resolve(&app, &client, &origin, &headers, &id_text, Merged::Itself)
+                .await
+            {
+                Ok(r) => r,
+                Err(r) => return r,
+            };
         let members = match triplespace_projections::identity::members(
             &**client,
             &r.tenant.slug,

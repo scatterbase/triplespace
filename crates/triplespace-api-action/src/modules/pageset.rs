@@ -22,6 +22,9 @@ use crate::response::ApiError;
 pub struct PageAsk {
     /// The entity, for an entity page.
     pub id: Option<EntityId>,
+    /// For the page of an entity merged into another, which entity that is, and the page's
+    /// latest revision, which is the redirect (04 §4.1).
+    pub merged: Option<(EntityId, u64)>,
     /// The page's row, for a document page.
     pub doc: Option<Page>,
     /// The page ID.
@@ -38,6 +41,7 @@ impl PageAsk {
     fn document(site: &Site, page: Page, only_revid: Option<u64>) -> Self {
         Self {
             id: None,
+            merged: None,
             page_id: page.page_id,
             ns: i64::from(page.ns),
             title: site.prefixed(page.ns, &page.title),
@@ -221,17 +225,30 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
     }
 
     for (id, only_revid, missing) in entities {
-        if let Some(mut ask) = entity_ask(ctx, &id).await? {
-            ask.only_revid = only_revid;
-            set.pages.push(ask);
-        } else {
+        let Some(mut ask) = entity_ask(ctx, &id).await? else {
             set.missing.push(missing);
+            continue;
+        };
+        // `redirects=1` follows a merged entity's page as it does a document's. One whose
+        // target the caller may not read is not followed: nothing says where it leads.
+        if follow
+            && only_revid.is_none()
+            && let Some((to, _)) = &ask.merged
+            && let Some(target) = entity_ask(ctx, to).await?
+        {
+            set.redirects
+                .push(json!({"from": ask.title, "to": target.title}));
+            ask = target;
         }
+        ask.only_revid = only_revid;
+        set.pages.push(ask);
     }
     Ok(set)
 }
 
-/// An entity's page, or `None` where the entity does not exist or is deleted.
+/// An entity's page, or `None` where the entity does not exist or is deleted. One merged into
+/// another has its page still, with the revisions made there, the redirect the last of them
+/// (0004 A30).
 pub async fn entity_ask(ctx: &Ctx, id: &EntityId) -> Result<Option<PageAsk>, ApiError> {
     let current = read::current(ctx.db(), ctx.app.order(), &ctx.tenant.slug, id)
         .await
@@ -247,6 +264,7 @@ pub async fn entity_ask(ctx: &Ctx, id: &EntityId) -> Result<Option<PageAsk>, Api
             let (ns, title) = title_of(id, &c.resolved.entity.entity_type);
             Some(PageAsk {
                 id: Some(id.clone()),
+                merged: None,
                 doc: None,
                 page_id: c.page_id,
                 ns,
@@ -254,8 +272,40 @@ pub async fn entity_ask(ctx: &Ctx, id: &EntityId) -> Result<Option<PageAsk>, Api
                 only_revid: None,
             })
         }
-        _ => None,
+        None => merged_ask(ctx, id).await?,
     })
+}
+
+/// The page of an entity merged into another in the tenant's local graph. One merged upstream
+/// has no revisions here, and no page.
+async fn merged_ask(ctx: &Ctx, id: &EntityId) -> Result<Option<PageAsk>, ApiError> {
+    let tenant = ctx.tenant.slug.as_str();
+    let registry = ctx.registry().await?;
+    let Some(alias) = read::alias(&ctx.reader(), registry, tenant, id)
+        .await
+        .map_err(ApiError::internal)?
+    else {
+        return Ok(None);
+    };
+    let newest = triplespace_projections::revisions::newest(ctx.db(), tenant, id)
+        .await
+        .map_err(ApiError::internal)?;
+    let Some((page_id, revid)) = newest.and_then(|h| Some((h.page_id?, h.revid?))) else {
+        return Ok(None);
+    };
+    let entity_type = scatter_wikibase_model::entity::EntityType::parse(
+        id.implied_entity_type().unwrap_or("item"),
+    );
+    let (ns, title) = title_of(id, &entity_type);
+    Ok(Some(PageAsk {
+        id: Some(id.clone()),
+        merged: Some((alias.target, revid)),
+        doc: None,
+        page_id,
+        ns,
+        title,
+        only_revid: None,
+    }))
 }
 
 /// A document page's page.

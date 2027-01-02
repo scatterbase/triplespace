@@ -58,8 +58,9 @@ pub struct Bundle {
     pub datatypes: BTreeMap<String, String>,
     /// Who may read it, where it is restricted (19 §1.3).
     pub visibility: Option<crate::pages::Visibility>,
-    /// Whether the ID asked for is an alias of this entity (05 §4.1).
-    pub redirected: bool,
+    /// The ID asked for, where it is an alias of this entity: one merged into it (04 §4.1),
+    /// or a key-mapped provider's own item ID (05 §4.1).
+    pub redirected_from: Option<String>,
     /// The `class` badges of the entity and of the properties its statements use, by ID
     /// (06 §6.2).
     pub badges: BTreeMap<String, Vec<String>>,
@@ -428,7 +429,10 @@ impl Client {
                         .and_then(|d| serde_json::from_value(d).ok())
                         .unwrap_or_default(),
                     visibility: v.get("visibility").and_then(crate::pages::Visibility::of),
-                    redirected: v.contains_key("redirects"),
+                    redirected_from: v
+                        .get("redirects")
+                        .and_then(|r| r["from"].as_str())
+                        .map(str::to_string),
                     badges: v
                         .remove("badges")
                         .and_then(|b| serde_json::from_value(b).ok())

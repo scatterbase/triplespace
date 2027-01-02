@@ -1791,6 +1791,21 @@ fn target_of<'a>(aliases: &'a BTreeMap<String, String>, id: &'a str) -> &'a str 
     at
 }
 
+/// What a redirect made each of `ids` an alias of on `tenant`, one step along: its target as
+/// the tenant's own redirect has it, else a shared mirror's (04 §4.1). An ID no redirect
+/// retired is not in the map, nor is one upstream deleted.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn retired_to<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    ids: &[String],
+) -> Result<BTreeMap<String, String>, String> {
+    Ok(retired_among(client, tenant, ids).await?.0)
+}
+
 /// Which of the entities upstream deleted (`gone`) a tenant keeps (04 §4.4; 05 §2.1): one
 /// its local graph sets `retain` on, or any without a policy of its own when the tenant's
 /// `retention.default` is `retain`. The shared view keeps none.

@@ -481,6 +481,12 @@ impl EntityProjection {
                 });
             }
         }
+        // An ID the tenant's own redirect retired is an alias of its target and no entity
+        // (04 §4.1): no graph's state is served under it.
+        if local.state.redirect_to.is_some() {
+            contributions.clear();
+            mirror_states = 0;
+        }
         // A local state made for a foreign or a source's ID by an edit, a link or a
         // correction has the type its ID implies or its source declares (05 §6.2). The
         // graph that holds the entity says what it is.
@@ -1238,7 +1244,11 @@ impl EntityProjection {
         )|
          -> Result<Result<LocalRows, &'r Record>, String> {
             let state = crate::revision_state::decode(&state)?;
-            let Some(entity) = &state.entity else {
+            let Some(entity) = state
+                .entity
+                .as_ref()
+                .filter(|_| state.redirect_to.is_none())
+            else {
                 return Ok(Err(last));
             };
             if let Some(rules) = &rules

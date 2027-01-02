@@ -40,9 +40,20 @@ pub(crate) fn no_such_entity(id: &str) -> ApiError {
     ApiError::says("no-such-entity", "wikibase-api-no-such-entity", &[&id]).with("id", json!(id))
 }
 
+/// Wikibase's refusal of an ID that is an alias where an entity itself is needed: an edit,
+/// or a read of its statements alone. It names the entity the ID stands for.
+pub(crate) fn unresolved_redirect(from: &str, to: &str) -> ApiError {
+    ApiError::says(
+        "unresolved-redirect",
+        "ts-apierror-unresolved-redirect",
+        &[&from, &to],
+    )
+    .with("redirects", json!({"from": from, "to": to}))
+}
+
 /// Loads an existing subject; a valid keyed ID no graph holds starts empty (0009 §4), and so
 /// does a source's, of the type its source declares (05 §6.2). An ID that no entity can have
-/// is refused (0009 A20).
+/// is refused (0009 A20), and so is an alias, whose entity the refusal names (0004 A30).
 pub(super) async fn existing(ctx: &Ctx, id: EntityId) -> Result<Subject, ApiError> {
     check_written(&id, ctx.registry().await?)?;
     let before = edit::for_edit(ctx, &id).await?;
@@ -71,7 +82,12 @@ pub(super) async fn existing(ctx: &Ctx, id: EntityId) -> Result<Subject, ApiErro
             .await
             .map_err(ApiError::internal)?,
         ),
-        None => return Err(no_such_entity(id.as_str())),
+        None => {
+            return Err(match super::entities::alias_seen(ctx, &id).await? {
+                Some(alias) => unresolved_redirect(id.as_str(), alias.target.as_str()),
+                None => no_such_entity(id.as_str()),
+            });
+        }
     };
     Ok(Subject { id, before, base })
 }

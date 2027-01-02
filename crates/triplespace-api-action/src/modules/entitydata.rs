@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
 use scatter_wikibase_model::EntityId;
-use scatter_wikibase_model::{Entity, Hasher};
+use scatter_wikibase_model::Hasher;
 use scatter_wikibase_rdf::{Flavor, IriScheme, Namespaces, Renderer, to_ntriples, to_turtle};
 
 use crate::api::Ctx;
@@ -26,7 +26,7 @@ use crate::app::App;
 use crate::auth::Caller;
 use crate::forwarded::Origin;
 use crate::http_cache::{self, Keep};
-use crate::modules::entities::{entity_json, parse_id};
+use crate::modules::entities::{entity_json, entity_json_tagged, parse_id, read_back};
 use crate::params::Params;
 use crate::response::ApiError;
 use crate::tenant;
@@ -207,7 +207,12 @@ async fn rdf(
     // which graphs assert each statement, so that a mirrored statement is named as its
     // upstream names it (0002 A43). An entity with no record of its own (a keyed entity
     // nothing has written to) is rendered from the document.
-    let parsed = Entity::from_value(entity).map_err(|e| e.to_string())?;
+    let alias = entity
+        .pointer("/redirects/from")
+        .and_then(Value::as_str)
+        .and_then(|from| parse_id(from).ok())
+        .map(|from| crate::entity_json::canonical_in(from, registry));
+    let parsed = read_back(entity)?;
     let current = crate::edit::current_read(ctx, &parsed.entity.id)
         .await
         .map_err(|e| format!("{}: {}", e.code, e.info))?;
@@ -242,6 +247,11 @@ async fn rdf(
         .map(|c| triplespace_projections::own_pages::nodes(&mut entity, &c.pages))
         .unwrap_or_default();
     let mut triples = renderer.entity(&entity, page.as_ref());
+    // The ID asked for, where it was merged into this one (04 §4.1): `owl:sameAs`, as
+    // Wikibase adds the redirect it followed.
+    if let Some(from) = alias {
+        triples.push(renderer.redirect(&from, &entity.id));
+    }
     for (node, url) in own {
         triples.extend(triplespace_rdf::document_page(&node, &url));
     }
@@ -260,7 +270,7 @@ async fn rdf(
             if v.get("missing").is_some() {
                 continue;
             }
-            let Ok(mentioned) = Entity::from_value(v) else {
+            let Ok(mentioned) = read_back(v) else {
                 continue;
             };
             let target = mentioned.entity.id.clone();
@@ -329,13 +339,21 @@ pub async fn special_entity_data(
         Ok(id) => id,
         Err(e) => return plain(StatusCode::BAD_REQUEST, format!("{}\n", e.info)),
     };
-    match entity_json(&ctx, &id, id_text).await {
+    let served = entity_json_tagged(&ctx, &id, id_text).await;
+    // An alias is answered with the entity it stands for, and changes with that one.
+    let (served, led) = match served {
+        Ok((v, tags)) if v.get("redirects").is_some() => (Ok(v), tags),
+        Ok((v, _)) => (Ok(v), Vec::new()),
+        Err(e) => (Err(e), Vec::new()),
+    };
+    match served {
         Ok(v) if v.get("missing").is_some() => plain(
             StatusCode::NOT_FOUND,
             format!("no entity {}\n", id.as_str()),
         ),
         Ok(v) => {
-            // Keyed by the entity's own ID: an alias (`XDQ9`) answers as its target.
+            // Keyed by the entity's own ID: an alias (`XDQ9`, or an item merged into
+            // another) answers as its target.
             let key = v
                 .get("id")
                 .and_then(Value::as_str)
@@ -365,7 +383,9 @@ pub async fn special_entity_data(
                 format.content_type(),
                 body,
                 class,
-                &[http_cache::Subject::Entity(id.as_str().to_owned())],
+                &std::iter::once(http_cache::Subject::Entity(id.as_str().to_owned()))
+                    .chain(led)
+                    .collect::<Vec<_>>(),
             )
         }
         Err(ApiError { code, info, .. }) => plain(

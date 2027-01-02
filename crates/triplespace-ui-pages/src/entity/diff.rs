@@ -892,11 +892,25 @@ pub async fn serve(
             }
             Err(e) => return pages::api_failed(&cx, headers, &e),
         };
-        let old = rev
+        let content = rev
             .as_ref()
             .filter(|r| r.title == title)
             .and_then(|r| r.content.as_deref())
-            .and_then(|c| serde_json::from_str::<Value>(c).ok())
+            .and_then(|c| serde_json::from_str::<Value>(c).ok());
+        // The revision that merged the entity into another has no statements to show.
+        if let Some(to) = content.as_ref().and_then(|v| v["redirect"].as_str()) {
+            let to = page_title(to, entity.entity_type.name());
+            return pages::respond(&cx, headers, StatusCode::OK, |m| Page {
+                title: title.clone(),
+                returnto: Some(title.clone()),
+                body: cx.message(
+                    MessageKind::Notice,
+                    &m.with("ts-oldid-redirect", &[&revid.to_string(), &to]),
+                ),
+                ..Page::default()
+            });
+        }
+        let old = content
             .and_then(|v| Entity::from_value(v).ok())
             .map(|p| p.entity);
         let Some(old) = old else {

@@ -2064,6 +2064,10 @@ fn module_parameters(name: &str) -> Vec<Value> {
             Value::Object(multi(parameter(4, "titles", json!("string")), 50)),
             Value::Object(parameter(5, "normalize", json!("boolean"))),
             Value::Object(multi(parameter(6, "sitefilter", json!("string")), 50)),
+            Value::Object(with_default(
+                parameter(7, "redirects", json!(["yes", "no"])),
+                json!("yes"),
+            )),
         ],
         "wbparsevalue" => {
             let parsers: Vec<&str> = [values::DATA_TYPES, values::OLD_PARSERS].concat();

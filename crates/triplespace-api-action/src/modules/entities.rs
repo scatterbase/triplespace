@@ -123,15 +123,71 @@ pub(crate) fn check_form(
     Ok(())
 }
 
-/// The served JSON of one entity, or `missing`. A key-mapped provider's own item ID
-/// (`XDQ9`) is an alias of the keyed entity it was written under (05 §4.1): the answer is
-/// that entity, under its own ID, with Wikibase's `redirects: {from, to}` beside it.
+/// The served JSON of one entity, or `missing`. An alias, which is an ID merged into another
+/// (04 §4.1) or a key-mapped provider's own item ID (`XDQ9`; 05 §4.1), is answered with the
+/// entity it stands for, under that one's own ID, with Wikibase's `redirects: {from, to}`
+/// beside it.
 pub async fn entity_json(ctx: &Ctx, id: &EntityId, as_given: &str) -> Result<Value, ApiError> {
     Ok(entity_json_tagged(ctx, id, as_given).await?.0)
 }
 
+/// A served entity read back, without the `redirects` beside it where it was asked for by an
+/// alias, which is no part of an entity.
+pub(crate) fn read_back(
+    mut served: Value,
+) -> Result<scatter_wikibase_model::entity::ParsedEntity, String> {
+    if let Some(fields) = served.as_object_mut() {
+        fields.remove("redirects");
+    }
+    scatter_wikibase_model::entity::Entity::from_value(served).map_err(|e| e.to_string())
+}
+
+/// [`entity_json()`] of the entity `id` itself: `missing` for an alias, for what is said of
+/// one ID and not of the entity it was merged into.
+pub async fn entity_json_itself(ctx: &Ctx, id: &EntityId) -> Result<Value, ApiError> {
+    let v = entity_json(ctx, id, id.as_str()).await?;
+    Ok(if v.get("redirects").is_some() {
+        json!({"id": id.as_str(), "missing": ""})
+    } else {
+        v
+    })
+}
+
+/// What `id`, an ID no graph holds on the tenant, is an alias of, where the caller may read
+/// both it and the entity it stands for.
+pub(crate) async fn alias_seen(ctx: &Ctx, id: &EntityId) -> Result<Option<read::Alias>, ApiError> {
+    let registry = ctx.registry().await?;
+    let Some(alias) = read::alias(&ctx.reader(), registry, &ctx.tenant.slug, id)
+        .await
+        .map_err(ApiError::internal)?
+    else {
+        return Ok(None);
+    };
+    let Some(target) = edit::current_read(ctx, &alias.target).await? else {
+        return Ok(None);
+    };
+    let held = crate::pages::Held::of(&target);
+    Ok((alias_readable(ctx, id, &alias.through).await?
+        && crate::pages::entity_readable(ctx, alias.target.as_str(), &held).await?)
+        .then_some(alias))
+}
+
+/// Whether the caller may know of an alias: its own ACLs stand, whatever it was merged into,
+/// and so do those of each ID it leads through.
+async fn alias_readable(ctx: &Ctx, id: &EntityId, through: &[EntityId]) -> Result<bool, ApiError> {
+    for id in [id].into_iter().chain(through) {
+        let held = crate::pages::Held::read(ctx.db(), &ctx.tenant.slug, id.as_str())
+            .await
+            .map_err(ApiError::internal)?;
+        if !crate::pages::entity_readable(ctx, id.as_str(), &held).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// [`entity_json()`], with the cache tags of the entities its values name, whose clusters
-/// decide how they are served (04 §4.12).
+/// decide how they are served (04 §4.12), and of those an alias leads to.
 pub async fn entity_json_tagged(
     ctx: &Ctx,
     id: &EntityId,
@@ -205,19 +261,30 @@ pub async fn entity_json_drawn(
             ))
         }
         None => {
-            let alias = read::mapped_alias(&ctx.reader(), registry, &ctx.tenant.slug, id)
+            // 04 §4.1, §4.12 (0004 A30)
+            let alias = read::alias(&ctx.reader(), registry, &ctx.tenant.slug, id)
                 .await
                 .map_err(ApiError::internal)?;
-            if let Some(target) = alias
-                && let Some(current) = edit::current_read(ctx, &target).await?
-            {
-                let held = crate::pages::Held::of(&current);
-                if !crate::pages::entity_readable(ctx, target.as_str(), &held).await? {
+            if let Some(read::Alias { through, target }) = alias {
+                if !alias_readable(ctx, id, &through).await? {
                     return Ok((missing(), Vec::new(), None));
                 }
-                let mut v = entity_json::present(&current, registry, &ctx.tenant.base);
+                let (mut v, mut tags, _) =
+                    Box::pin(entity_json_drawn(ctx, &target, target.as_str())).await?;
+                // One the caller may not read is not named, in a tag either.
+                if v.get("missing").is_some() {
+                    return Ok((missing(), Vec::new(), None));
+                }
+                // The answer is the target's, and is what it is for as long as each of the
+                // IDs the alias leads through stands for the next.
+                tags.extend(
+                    through
+                        .iter()
+                        .chain([&target])
+                        .map(|i| crate::http_cache::Subject::Entity(i.as_str().to_owned())),
+                );
                 v["redirects"] = json!({"from": as_given, "to": target.as_str()});
-                return Ok((v, Vec::new(), None));
+                return Ok((v, tags, None));
             }
             // Read and not held: queued for its mirror, which the answer does not wait for
             // (0070 §2.1, A13).
@@ -400,6 +467,12 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let props = ctx.params.list("props");
     let languages = ctx.params.list("languages");
     let sites = SiteFilter::of(ctx).await?;
+    // With `no`, a redirect is answered as a deleted entity is.
+    let follow = match ctx.params.get("redirects") {
+        None | Some("yes") => true,
+        Some("no") => false,
+        Some(other) => return Err(ApiError::bad_value("redirects", other)),
+    };
     // Another item can come to have a page without a change to the one that had it, so no
     // purge reaches an answer that a page chose: no shared cache keeps one.
     if ctx.params.get("titles").is_some() {
@@ -442,6 +515,9 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         ctx.subjects
             .push(crate::http_cache::Subject::Entity(id.as_str().to_owned()));
         ctx.subjects.extend(tags);
+        if !follow && v.get("redirects").is_some() {
+            v = json!({"id": given, "missing": ""});
+        }
         if v.get("missing").is_none() {
             if let Some(walk) = walk.as_mut()
                 && let Some((key, found)) = class_badges(ctx, walk, &v, &id).await?
@@ -506,7 +582,7 @@ async fn class_badges(
     served: &Value,
     id: &EntityId,
 ) -> Result<Option<(String, Value)>, ApiError> {
-    let Ok(parsed) = scatter_wikibase_model::entity::Entity::from_value(served.clone()) else {
+    let Ok(parsed) = read_back(served.clone()) else {
         return Ok(None);
     };
     let found = walk

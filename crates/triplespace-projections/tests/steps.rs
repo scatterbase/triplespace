@@ -3544,6 +3544,108 @@ async fn a_local_merge_makes_an_alias() {
     assert_eq!(identity_rows(store.client()).await, live);
 }
 
+// 04 §4.1, §4.12 (0004 §1, A30): an ID the tenant's own redirect retired is no entity of the
+// tenant's: nothing is held under it, whoever held it before, and it stands for its target,
+// through a chain. Redirects that lead back to the ID stand for nothing.
+#[tokio::test]
+async fn a_merged_id_holds_nothing_and_stands_for_its_target() {
+    async fn held(client: &Client, id: &str) -> bool {
+        let id = scatter_wikibase_model::id::EntityId::parse(id).unwrap();
+        triplespace_projections::read::current(
+            client,
+            &triplespace_projections::EntityProjection::default(),
+            TENANT,
+            &id,
+        )
+        .await
+        .unwrap()
+        .is_some()
+    }
+    async fn alias(client: &Client, id: &str) -> Option<(Vec<String>, String)> {
+        let registry = scatter_providers::Registry::default_registry();
+        let id = scatter_wikibase_model::id::EntityId::parse(id).unwrap();
+        triplespace_projections::read::alias(client, registry, TENANT, &id)
+            .await
+            .unwrap()
+            .map(|a| {
+                let through = a.through.iter().map(|i| i.as_str().to_string());
+                (through.collect(), a.target.as_str().to_string())
+            })
+    }
+    async fn versions(client: &Client) -> Vec<String> {
+        let asked = ["Q6", "Q7", "Q8", "XDQ10"].map(str::to_string);
+        triplespace_projections::read::versions(client, TENANT, &asked)
+            .await
+            .unwrap()
+            .into_keys()
+            .collect()
+    }
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let client = seed(client).await;
+    let p = pipeline();
+    let store = PgLog::new(client);
+    for partition in ALL {
+        p.catch_up(&backend, &store, partition, 2).await.unwrap();
+    }
+    let mut client = store.into_inner();
+    for (id, page) in [("Q7", 7), ("Q8", 8)] {
+        let item =
+            json!({"type": "item", "id": id, "labels": {"en": label("en", id)}, "claims": {}});
+        let create = json!({"op": "create", "id": id, "entity": item});
+        let record = draft(PAYLOAD_CHANGESET, id, &create, None, Some(page));
+        client = append_local(client, &backend, &p, record).await;
+    }
+    assert_eq!(versions(&client).await, ["Q6", "Q7", "Q8", "XDQ10"]);
+    assert_eq!(alias(&client, "Q7").await, None);
+
+    // Q8 into Q7 into Q6, and the mirror's XDQ10 into Q6 on this tenant.
+    for (from, to, page) in [("Q8", "Q7", 8), ("Q7", "Q6", 7), ("XDQ10", "Q6", 9)] {
+        let redirect = json!({"op": "redirect", "from": from, "to": to});
+        let record = draft(PAYLOAD_CHANGESET, from, &redirect, None, Some(page));
+        client = append_local(client, &backend, &p, record).await;
+    }
+    assert_eq!(versions(&client).await, ["Q6"]);
+    for (id, through) in [
+        ("Q7", vec![]),
+        ("Q8", vec!["Q7".to_string()]),
+        ("XDQ10", vec![]),
+    ] {
+        assert!(!held(&client, id).await, "{id}");
+        assert_eq!(
+            alias(&client, id).await,
+            Some((through, "Q6".to_string())),
+            "{id}"
+        );
+    }
+    assert!(held(&client, "Q6").await);
+    let rows = "SELECT tenant || '|' || id FROM view.entity WHERE id IN ('Q7', 'Q8', 'XDQ10')
+                UNION ALL SELECT DISTINCT tenant || '|' || entity_id FROM view.term
+                           WHERE entity_id IN ('Q7', 'Q8')";
+    assert_eq!(
+        sorted(&client, rows).await,
+        ["|XDQ10"],
+        "the mirror's own stays"
+    );
+
+    // A rebuild comes to the same.
+    let store = PgLog::new(client);
+    p.rebuild(&backend, &store, &ALL, 3).await.unwrap();
+    let mut client = store.into_inner();
+    assert_eq!(versions(&client).await, ["Q6"]);
+    assert_eq!(sorted(&client, rows).await, ["|XDQ10"]);
+
+    // Q6 into Q8: every one of them leads back to itself.
+    let round = json!({"op": "redirect", "from": "Q6", "to": "Q8"});
+    let record = draft(PAYLOAD_CHANGESET, "Q6", &round, None, Some(6));
+    client = append_local(client, &backend, &p, record).await;
+    for id in ["Q6", "Q7", "Q8", "XDQ10"] {
+        assert_eq!(alias(&client, id).await, None, "{id}");
+    }
+}
+
 const SOURCE: u64 = 0x2007;
 
 // 04 §4.3, §4.4 (0004 §3, §9, A29): a tenant's record names a link property for one of its
